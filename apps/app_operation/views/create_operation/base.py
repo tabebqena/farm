@@ -325,6 +325,8 @@ class OperationCreateView(View):
                 _("%(label)s recorded successfully.")
                 % {"label": self.data["label"]},
             )
+            if request.POST.get("save_and_add_another"):
+                return redirect(request.path), errors
             return redirect("operation_detail_view", pk=op.pk), errors
 
         except Exception as e:

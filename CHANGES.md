@@ -16,6 +16,19 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 ---
 
 
+## 2026-11-09 — Record & add another on operation create forms
+
+### Added
+- The generic operation create form (shared by all simple operation types,
+  including birth and death) now offers a secondary **Record <label> & add
+  another** button alongside the primary **Record <label>** action. It records
+  the operation and returns to a fresh create form for the same operation
+  type/entity, so several operations can be entered without navigating back
+  each time (`OperationCreateView._create_operation`).
+
+---
+
+
 ## 2026-10-18 — Navigation hides virtual/external entities; stakeholder tabs
 
 ### Changed

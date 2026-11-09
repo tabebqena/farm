@@ -52,7 +52,12 @@
               <hr class="my-4" />
               <div class="d-flex justify-content-between align-items-center">
                 <a href="{% url 'entity_detail' primary.pk %}" class="btn btn-link text-muted">{% trans "Cancel" %}</a>
-                <button type="submit" class="btn btn-{{ theme_color }} px-5 fw-bold shadow-sm">{% trans "Record" %} {{ config.label }}</button>
+                <div class="d-flex gap-2">
+                  <button type="submit" name="save_and_add_another" value="1" class="btn btn-outline-{{ theme_color }} px-4 fw-bold shadow-sm">
+                    {% trans "Record" %} {{ config.label }} &amp; {% trans "add another" %}
+                  </button>
+                  <button type="submit" class="btn btn-{{ theme_color }} px-5 fw-bold shadow-sm">{% trans "Record" %} {{ config.label }}</button>
+                </div>
               </div>
             </form>
           </div>
