@@ -1,13 +1,18 @@
 """Request-scoped provenance runtime.
 
-``BaseModel.save()`` calls :func:`record_save` for every write. When a mutating
-request is being traced, that write is attached to the running
-:class:`~apps.app_audit.models.ActionTrace`; a surrounding :func:`derived`
-block tags the write as *auto-created* and records the rule that produced it.
+``BaseModel.save()`` calls :func:`record_save` for every write. For a mutating
+request the middleware stashes a pending :class:`ActionTrace` draft (the raw
+input) on a contextvar; the draft is materialised as a real row by
+:func:`record_save` the **first** time the request writes a tracked row — inside
+the same transaction as that business write. A request that never writes
+anything (failed validation, guard rejection, session-only wizard step) leaves
+no trace at all. A surrounding :func:`derived` block tags a write as
+*auto-created* and records the rule that produced it.
 
 Everything here is a no-op when tracking is disabled (``FARM_TRACKING_ENABLED``)
-or when there is no active trace, and it never raises into the write it
-observes.
+or when there is no pending draft. Audit-write failures are deliberately **not**
+swallowed: the audit row shares the transaction with the business row, so a
+broken audit write fails the whole save instead of silently diverging.
 """
 
 import contextlib
@@ -15,6 +20,7 @@ import contextvars
 import logging
 
 from django.conf import settings
+from django.urls import Resolver404, resolve
 from django.utils import timezone
 
 logger = logging.getLogger("farm")
@@ -23,6 +29,7 @@ _current_trace = contextvars.ContextVar("audit_current_trace", default=None)
 _current_role = contextvars.ContextVar("audit_current_role", default=None)
 _current_reason = contextvars.ContextVar("audit_current_reason", default=None)
 _current_origin = contextvars.ContextVar("audit_current_origin", default="model")
+_pending_draft = contextvars.ContextVar("audit_pending_draft", default=None)
 
 # POST keys that must never be persisted verbatim in the trace payload.
 _REDACTED_FIELDS = {"csrfmiddlewaretoken", "password", "password1", "password2"}
@@ -46,6 +53,26 @@ def _client_ip(request):
     if forwarded:
         return forwarded.split(",")[0].strip() or None
     return request.META.get("REMOTE_ADDR") or None
+
+
+def _resolve_view(request):
+    """Resolve the request URL to ``(view_name, {kwarg: str})``.
+
+    The middleware runs before URL resolution, so ``request.resolver_match`` is
+    usually unset here; fall back to resolving the path directly. Returns
+    ``("", {})`` when the path does not resolve.
+    """
+    resolver = getattr(request, "resolver_match", None)
+    if resolver is None:
+        try:
+            resolver = resolve(request.path)
+        except Resolver404:
+            return "", {}
+    kwargs = {
+        str(key): str(value)
+        for key, value in (getattr(resolver, "kwargs", None) or {}).items()
+    }
+    return getattr(resolver, "url_name", "") or "", kwargs
 
 
 def sanitize_payload(request) -> dict:
@@ -72,34 +99,42 @@ def sanitize_payload(request) -> dict:
 
 
 def start_trace(request):
-    """Create and return the :class:`ActionTrace` for *request* (or ``None``)."""
+    """Build the pending :class:`ActionTrace` draft for *request* (no DB write).
+
+    The draft is materialised by :func:`record_save` the first time the request
+    writes a tracked row. Returns the draft dict, or ``None`` when tracking is
+    off.
+    """
     if not is_enabled():
         return None
-    from .models import ActionTrace, TraceStatus
-
     user = getattr(request, "user", None)
     actor = user if (user is not None and user.is_authenticated) else None
-    resolver = getattr(request, "resolver_match", None)
-    action = getattr(resolver, "view_name", "") if resolver else ""
+    action, view_kwargs = _resolve_view(request)
     group_key = ""
     try:
         group_key = request.session.get("audit_group_key", "") or ""
     except Exception:
         group_key = ""
-    try:
-        return ActionTrace.objects.create(
-            actor=actor,
-            method=request.method,
-            path=(request.path or "")[:512],
-            action=action or "",
-            payload=sanitize_payload(request),
-            status=TraceStatus.IN_PROGRESS,
-            group_key=group_key,
-            ip=_client_ip(request),
-        )
-    except Exception:
-        logger.exception("audit: failed to start trace")
-        return None
+    return {
+        "actor": actor,
+        "method": request.method,
+        "path": (request.path or "")[:512],
+        "action": action,
+        "view_kwargs": view_kwargs,
+        "payload": sanitize_payload(request),
+        "group_key": group_key,
+        "ip": _client_ip(request),
+    }
+
+
+def set_draft(draft):
+    """Bind *draft* as the pending trace; returns a reset token."""
+    return _pending_draft.set(draft)
+
+
+def reset_draft(token):
+    """Restore the previously pending draft."""
+    _pending_draft.reset(token)
 
 
 def set_trace(trace):
@@ -112,9 +147,36 @@ def reset_trace(token):
     _current_trace.reset(token)
 
 
-def set_root(obj):
-    """Point the active trace at the top-level record the action created."""
-    trace = _current_trace.get()
+def _flush_draft(draft):
+    """Materialise *draft* as an :class:`ActionTrace` row and bind it.
+
+    Runs inside the current transaction (the first business write's
+    transaction), so the trace and the write commit — or roll back — together.
+    Raises on failure on purpose: a request whose audit record cannot be
+    persisted must not keep its business writes.
+    """
+    from .models import ActionTrace, TraceStatus
+
+    trace = ActionTrace.objects.create(
+        actor=draft["actor"],
+        method=draft["method"],
+        path=draft["path"],
+        action=draft["action"],
+        view_kwargs=draft["view_kwargs"],
+        payload=draft["payload"],
+        status=TraceStatus.IN_PROGRESS,
+        group_key=draft["group_key"],
+        ip=draft["ip"],
+    )
+    _pending_draft.set(None)
+    _current_trace.set(trace)
+    return trace
+
+
+def set_root(obj, trace=None):
+    """Point *trace* (default: the active trace) at the record the action created."""
+    if trace is None:
+        trace = _current_trace.get()
     if trace is None or obj is None:
         return
     meta = getattr(obj, "_meta", None)
@@ -127,43 +189,21 @@ def set_root(obj):
     trace.root_pk = str(obj.pk)
 
 
-def mark_failed(trace, error, *, field=None, value=None):
-    """Record that the traced action failed (held in memory, saved by the middleware).
+def finish_trace(trace=None, *, status=None, error="", root=None):
+    """Persist the final state of the request's trace (called by the middleware).
 
-    Because the surrounding ``transaction.atomic()`` block may still roll back,
-    the failure is not written here; the middleware persists the final state
-    once the block has exited.
+    No-op when the request never flushed a trace (nothing was written), and it
+    skips the update when the row has been rolled back together with the
+    request's transaction (the existence check below).
     """
-    from .models import TraceStatus
-
+    if trace is None:
+        trace = _current_trace.get()
     if trace is None:
         return
-    trace.status = TraceStatus.FAILED
-    parts = []
-    if field:
-        parts.append(f"field={field}")
-    if value is not None:
-        parts.append(f"value={value!r}")
-    if parts:
-        parts.append(str(error))
-        trace.error = " | ".join(parts)[:5000]
-    else:
-        trace.error = str(error)[:5000]
-
-
-def record_validation_error(error, *, field=None, value=None):
-    """Convenience wrapper around :func:`mark_failed` for the active trace."""
-    mark_failed(_current_trace.get(), error, field=field, value=value)
-
-
-def finish_trace(trace, *, status=None, error="", root=None):
-    """Persist the final state of *trace* (called by the middleware)."""
-    if trace is None:
-        return
-    from .models import TraceStatus
+    from .models import ActionTrace, TraceStatus
 
     if root is not None:
-        set_root(root)
+        set_root(root, trace)
     if status is not None:
         trace.status = status
     elif trace.status == TraceStatus.IN_PROGRESS:
@@ -177,6 +217,9 @@ def finish_trace(trace, *, status=None, error="", root=None):
     except Exception:
         pass
     try:
+        if not ActionTrace.objects.filter(pk=trace.pk).exists():
+            # The request's transaction rolled back; the trace is gone with it.
+            return
         trace.save(
             update_fields=[
                 "status",
@@ -218,8 +261,14 @@ def derived(role, reason_code=None, origin="model"):
 def record_save(instance, kind, origin=None):
     """Record one model save into the audit trail.
 
-    Safe to call for every save: it is a no-op when tracking is off, when the
-    instance belongs to this app, or when no :class:`SaveLog` can be built.
+    On the first tracked write of a traced request this flushes the pending
+    :class:`ActionTrace` draft — inside the same transaction as the business
+    write — so the audit row and the business row commit (or roll back)
+    together. A failed flush or :class:`SaveLog` insert raises on purpose: the
+    audit record must never silently diverge from the data.
+
+    Safe to call for every save: it is a no-op when tracking is off or when the
+    instance belongs to this app.
     """
     if not is_enabled():
         return
@@ -235,23 +284,24 @@ def record_save(instance, kind, origin=None):
     from .serialization import serialize_instance
 
     trace = _current_trace.get()
+    if trace is None:
+        draft = _pending_draft.get()
+        if draft is not None:
+            trace = _flush_draft(draft)
     role = _current_role.get()
     reason = _current_reason.get()
-    try:
-        SaveLog.objects.create(
-            trace=trace,
-            actor=getattr(trace, "actor", None) if trace is not None else None,
-            app_label=concrete.app_label,
-            model=concrete.model_name,
-            object_id=str(instance.pk),
-            object_repr=str(instance)[:255],
-            kind=kind,
-            new_shape=serialize_instance(instance),
-            is_derived=role is not None,
-            role=role or "",
-            reason_code=reason or "",
-            reason_text=reason_text(reason),
-            origin=origin or _current_origin.get(),
-        )
-    except Exception:
-        logger.exception("audit: failed to record save for %s", instance)
+    SaveLog.objects.create(
+        trace=trace,
+        actor=getattr(trace, "actor", None) if trace is not None else None,
+        app_label=concrete.app_label,
+        model=concrete.model_name,
+        object_id=str(instance.pk),
+        object_repr=str(instance)[:255],
+        kind=kind,
+        new_shape=serialize_instance(instance),
+        is_derived=role is not None,
+        role=role or "",
+        reason_code=reason or "",
+        reason_text=reason_text(reason),
+        origin=origin or _current_origin.get(),
+    )

@@ -29,6 +29,7 @@ class ActionTraceAdmin(admin.ModelAdmin):
         "method",
         "path",
         "action",
+        "view_kwargs",
         "payload",
         "status",
         "error",

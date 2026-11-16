@@ -144,33 +144,39 @@ class BaseModel(models.Model):
             f(*f_args, **f_kwargs)
 
     def save(self, *args, **kwargs):
-        """Full-validate, then run post-save tasks, recording the write."""
-        self.full_clean()
-        provenance_kind = kwargs.pop("provenance_kind", None)
-        kind = provenance_kind or ("create" if self._state.adding else "update")
-        rv = super().save(
-            force_insert=kwargs.get("force_insert", False),
-            force_update=kwargs.get("force_update", False),
-            using=kwargs.get("using", None),
-            update_fields=kwargs.get("update_fields", None),
-        )
+        """Validate, save, record provenance and run post-save tasks atomically.
 
-        self._record_provenance(kind)
-        self.post_save(kwargs.get("post_save_tasks", []))
-        return rv
+        The whole sequence runs inside one transaction so the row, its audit
+        ``SaveLog`` (and the ``ActionTrace`` flushed on the first write of a
+        traced request) commit or roll back together.
+        """
+        with db_transaction.atomic():
+            self.full_clean()
+            provenance_kind = kwargs.pop("provenance_kind", None)
+            kind = provenance_kind or ("create" if self._state.adding else "update")
+            rv = super().save(
+                force_insert=kwargs.get("force_insert", False),
+                force_update=kwargs.get("force_update", False),
+                using=kwargs.get("using", None),
+                update_fields=kwargs.get("update_fields", None),
+            )
+
+            self._record_provenance(kind)
+            self.post_save(kwargs.get("post_save_tasks", []))
+            return rv
 
     def _record_provenance(self, kind):
         """Record this save in the audit trail (no-op when tracking is off).
 
-        Delegates to :mod:`apps.app_audit.context`; the provenance layer never
-        raises into the write it observes.
+        Delegates to :mod:`apps.app_audit.context`; on the first tracked write
+        of a request this also flushes the pending ``ActionTrace``. Failures
+        are intentionally **not** swallowed here: the audit write and the
+        business write share the surrounding transaction, so a broken audit
+        write fails the whole save instead of silently diverging.
         """
-        try:
-            from apps.app_audit import context as provenance
+        from apps.app_audit import context as provenance
 
-            provenance.record_save(self, kind)
-        except Exception:  # pragma: no cover - defensive; must never break save
-            logger.exception("provenance: failed to record save for %s", self)
+        provenance.record_save(self, kind)
 
     # ------------------------------------------------------------------ #
     # Soft-delete guard (mirror of DB PROTECT)

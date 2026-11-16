@@ -40,9 +40,12 @@ class TraceStatus(models.TextChoices):
 class ActionTrace(models.Model):
     """One mutating user action (a request) and the input that triggered it.
 
-    Display level 1 (*USERINPUT*). The row is created when a mutating request
-    starts (and committed independently) so a failed action is still recorded
-    even when the surrounding ``transaction.atomic()`` block rolls back.
+    Display level 1 (*USERINPUT*). The row is created lazily: the middleware
+    stashes a draft for every mutating request, and the draft is flushed the
+    first time the request writes a tracked row — inside the same transaction
+    as that write. A request that never writes anything (failed validation,
+    guard rejection, session-only wizard step) leaves no trace, and a rolled
+    back write takes its trace with it.
     """
 
     created_at = models.DateTimeField(_("created at"), auto_now_add=True, db_index=True)
@@ -57,6 +60,7 @@ class ActionTrace(models.Model):
     method = models.CharField(_("method"), max_length=10, blank=True, default="")
     path = models.CharField(_("path"), max_length=512, blank=True, default="")
     action = models.CharField(_("action"), max_length=200, blank=True, default="")
+    view_kwargs = models.JSONField(_("view kwargs"), default=dict, blank=True)
     payload = models.JSONField(_("payload"), default=dict, blank=True)
     status = models.CharField(
         _("status"),

@@ -16,6 +16,24 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 ---
 
 
+## 2026-11-17 — Audit trace written on first save (rollback-safe)
+
+### Changed
+- `ActionTrace` is no longer created eagerly at request start. The middleware now
+  stashes a pending draft (actor, path, resolved view name and URL kwargs,
+  sanitized payload) and the row is flushed the **first** time the request writes
+  a tracked row, inside the same transaction as that business write. Requests
+  that never write anything (failed validation, guard rejections, session-only
+  wizard steps) leave no trace, and a rolled-back write takes its trace with it.
+- `BaseModel.save()` now runs validate → save → provenance record → post-save
+  tasks inside one `transaction.atomic()`, so the business row, its `SaveLog`
+  and the flushed `ActionTrace` commit or roll back together. A failed audit
+  write fails the whole save instead of silently diverging from the data.
+- Added `ActionTrace.view_kwargs` (the resolved URL kwargs) and the resolved
+  view name is now stored on every trace — the groundwork for exporting and
+  re-feeding user actions into a fresh app.
+
+
 ## 2026-11-09 — Record & add another on operation create forms
 
 ### Added
