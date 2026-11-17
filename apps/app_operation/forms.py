@@ -470,6 +470,7 @@ class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
             attrs={
                 "class": "form-control form-control-sm",
                 "placeholder": _("What was this expense?"),
+                "autocomplete": "off",
             }
         ),
     )
@@ -478,7 +479,9 @@ class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
         label=_("Category"),
         queryset=FinancialCategory.objects.none(),
         empty_label="— select —",
-        widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
+        widget=forms.Select(
+            attrs={"class": "form-select form-select-sm", "autocomplete": "off"}
+        ),
     )
 
     amount = forms.DecimalField(
@@ -490,7 +493,10 @@ class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
         max_digits=20,
         widget=forms.NumberInput(
             attrs={
-                "class": "form-control form-control-sm amount-input line-amount-input",
+                "class": (
+                    "form-control form-control-sm amount-input "
+                    "line-amount-input flex-grow-1"
+                ),
                 "step": "0.01",
                 "placeholder": "0.00",
                 "inputmode": "decimal",
@@ -521,6 +527,26 @@ class BaseExpenseLineFormSet(BaseModelFormSet):
     def _construct_form(self, i, **kwargs):
         kwargs["project"] = self.project
         return super()._construct_form(i, **kwargs)
+
+
+EXPENSE_LINES_PREFIX = "lines"
+
+
+def normalize_expense_lines_data(data):
+    """Copy of the formset POST data with the management counters sanitized.
+
+    Expense lines are always brand-new rows, so ``INITIAL_FORMS`` must be 0.
+    A stale or crafted counter would make Django treat the submitted rows as
+    existing records and demand primary keys, failing validation with
+    ``id: This field is required.``
+    """
+    normalized = data.copy()
+    key = f"{EXPENSE_LINES_PREFIX}-INITIAL_FORMS"
+    if hasattr(normalized, "setlist"):
+        normalized.setlist(key, ["0"])
+    else:
+        normalized[key] = "0"
+    return normalized
 
 
 ExpenseLineFormSet = modelformset_factory(

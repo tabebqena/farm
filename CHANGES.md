@@ -33,6 +33,18 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 - The grace-window hard delete ("Undo") now removes the expense lines together
   with the fresh operation.
 
+### Fixed
+- The expense create page no longer pre-fills every previously recorded expense
+  line. The unbound model formset defaulted to `ExpenseLine.objects.all()` (an
+  unbound model formset counts its queryset as initial forms), so existing
+  lines — with their pks — were rendered as starting rows and subsequently
+  rejected on save (`This field is required.` / immutable line). The view now
+  builds the formset with an empty queryset, and the submitted management
+  counters are normalized (`INITIAL_FORMS = 0`) as a guard.
+- Grouped-line rows are numbered from the last row's own index, so cloning a
+  row after adding/removing rows never reuses formset names, and the live grand
+  total reads amounts through `AmountInput` (masked values).
+
 ### Changed
 - `ExpenseOperation.has_category` is now `False`: the operation-level category
   was replaced by per-line categories (the `Operation.category` FK remains, and

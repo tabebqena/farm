@@ -70,3 +70,24 @@ Sale/Purchase item UX but without any inventory machinery.
   zero/negative values flow into the model's `AmountCleanMixin` (a form-level
   rejection leaves `cleaned_data` unset, which crashes the mixin's comparison
   against `None`).
+
+## Post-release fix (2026-11-17): create form pre-filled with old lines
+
+- **Root cause:** `ExpenseCreateView._make_formset()` built the model formset
+  without a `queryset`. `modelformset_factory` defaults to
+  `ExpenseLine.objects.all()`, and `BaseModelFormSet.initial_form_count()`
+  returns `len(self.get_queryset())` for *unbound* formsets — so every existing
+  `ExpenseLine` (with its pk) was rendered as an "initial" row on the create
+  page. On revisit (e.g. browser Back) the server re-rendered those rows, which
+  looked like the browser "restoring" the previous submission; a submit then
+  failed with `id: This field is required.` or the immutability guard.
+- **Fix:** pass `queryset=ExpenseLine.objects.none()` (same pattern as the
+  inventory movement formset); keep `normalize_expense_lines_data()` as a guard
+  that forces `lines-INITIAL_FORMS = 0`, and keep `line.pk = None` so a crafted
+  line id can never re-attach an existing line.
+- Also fixed while diagnosing: row cloning used a broken `\d` regex (a JS
+  string literal parses `'\d'` as `'d'`) and the grand total `parseFloat`d
+  masked amounts — now reads through `AmountInput`.
+- Regression test: `test_get_renders_no_existing_lines_as_initial_rows`.
+- Browser-verified (Selenium): create 3 lines → Back → blank 1-row form →
+  submit again succeeds.

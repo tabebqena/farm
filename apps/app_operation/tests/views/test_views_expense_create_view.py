@@ -72,6 +72,50 @@ class ExpenseCreateViewTests(TestCase):
         self.assertIn("lines-0-description", content)
         self.assertIn(self.category.name, content)
 
+    def test_get_is_marked_no_store(self):
+        """The create page is never cached, so returning to it (e.g. the browser
+        back button) renders a blank form instead of the previous submission."""
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+
+    def test_get_renders_no_existing_lines_as_initial_rows(self):
+        """The unbound formset must start empty.
+
+        Regression: a plain ``modelformset_factory`` defaults its queryset to
+        ``Model.objects.all()``, and an unbound model formset counts that
+        queryset as initial forms — so every previously recorded expense line
+        used to be rendered (with its pk) as a starting row on the create page.
+        """
+        line = ExpenseOperation.create(
+            operation_type=OperationType.EXPENSE,
+            source=self.project,
+            destination=Entity.objects.get(entity_type=EntityType.WORLD),
+            amount=Decimal("42.00"),
+            date=date.today(),
+            description="Earlier expense",
+            officer=self.officer,
+            raw_post={
+                "lines-TOTAL_FORMS": "1",
+                "lines-INITIAL_FORMS": "0",
+                "lines-MIN_NUM_FORMS": "0",
+                "lines-MAX_NUM_FORMS": "1000",
+                "lines-0-description": "Earlier line",
+                "lines-0-category": str(self.category.pk),
+                "lines-0-amount": "42.00",
+            },
+            project=self.project,
+        )
+        existing = line.expense_lines.get()
+
+        content = self.client.get(self.url).content.decode()
+
+        self.assertIn('name="lines-INITIAL_FORMS" value="0"', content)
+        self.assertIn('name="lines-TOTAL_FORMS" value="1"', content)
+        self.assertNotIn(f'name="lines-0-id" id="id_lines-0-id" value="{existing.pk}"', content)
+        self.assertNotIn("Earlier line", content)
+
     def test_get_renders_source_fund_balance(self):
         response = self.client.get(self.url)
 

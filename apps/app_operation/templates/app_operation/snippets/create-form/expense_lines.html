@@ -40,7 +40,9 @@
               </div>
               <div class="col-6 col-md-3">
                 <label class="form-label small text-muted mb-1">{% trans 'Amount' %}</label>
-                {{ line_form.amount }}
+                <div class="d-flex align-items-stretch">
+                  {{ line_form.amount }}
+                </div>
                 {% if line_form.amount.errors %}
                   <div class="invalid-feedback d-block small text-danger">
                     {% for e in line_form.amount.errors %}{{ e }}{% endfor %}
@@ -81,28 +83,48 @@
           return Array.prototype.filter.call(body.querySelectorAll('.line-row'), isVisible)
         }
 
+        function rowIndex(row) {
+          var match = row.innerHTML.match(new RegExp(prefix + '-(\\d+)-'))
+          return match ? parseInt(match[1], 10) : 0
+        }
+
+        function lineAmount(row) {
+          var input = row.querySelector('.line-amount-input')
+          if (!input) return 0
+          if (window.AmountInput) {
+            var n = window.AmountInput.getNumber(input)
+            if (isFinite(n)) return n
+          }
+          var fallback = parseFloat(String(input.value).replace(/,/g, ''))
+          return isNaN(fallback) ? 0 : fallback
+        }
+
         function recalc() {
           var grand = 0
-          visibleRows().forEach(function (row) {
-            var input = row.querySelector('.line-amount-input')
-            var val = input ? parseFloat(input.value) : 0
-            if (isNaN(val)) val = 0
-            grand += val
-          })
+          visibleRows().forEach(function (row) { grand += lineAmount(row) })
           var display = document.getElementById('expense-grand-total')
-          if (display) display.textContent = grand.toFixed(2)
-          if (totalAmountInput) totalAmountInput.value = grand.toFixed(2)
+          if (display) display.textContent = '{{ currency }} ' + grand.toFixed(2)
+          if (totalAmountInput) {
+            if (window.AmountInput) {
+              window.AmountInput.setValue(totalAmountInput, grand.toFixed(2))
+            } else {
+              totalAmountInput.value = grand.toFixed(2)
+            }
+          }
         }
 
         if (addBtn) {
           addBtn.addEventListener('click', function () {
             var rows = visibleRows()
-            var currentCount = parseInt(totalForms.value, 10)
             var lastRow = rows[rows.length - 1]
+            // Number the clone from the last row's own index so row names stay
+            // unique no matter how many rows were added before.
+            var lastIndex = rowIndex(lastRow)
+            var newIndex = lastIndex + 1
             var newRow = lastRow.cloneNode(true)
 
-            var regex = new RegExp('-' + (currentCount - 1) + '-', 'g')
-            newRow.innerHTML = newRow.innerHTML.replace(regex, '-' + currentCount + '-')
+            var regex = new RegExp('-' + lastIndex + '-', 'g')
+            newRow.innerHTML = newRow.innerHTML.replace(regex, '-' + newIndex + '-')
 
             newRow.querySelectorAll('input').forEach(function (input) {
               if (input.type === 'checkbox') {
@@ -116,7 +138,7 @@
             newRow.querySelectorAll('select').forEach(function (sel) { sel.selectedIndex = 0 })
             newRow.classList.remove('d-none')
             body.appendChild(newRow)
-            totalForms.value = currentCount + 1
+            totalForms.value = newIndex + 1
           })
         }
 

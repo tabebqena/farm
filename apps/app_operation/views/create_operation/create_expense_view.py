@@ -9,7 +9,12 @@ from decimal import Decimal
 
 from django.utils.translation import gettext as _
 
-from apps.app_operation.forms import ExpenseLineFormSet
+from apps.app_operation.forms import (
+    EXPENSE_LINES_PREFIX,
+    ExpenseLineFormSet,
+    normalize_expense_lines_data,
+)
+from apps.app_operation.models.expense_line import ExpenseLine
 from apps.app_operation.models.proxies import ExpenseOperation
 
 from .base import OperationCreateView
@@ -22,7 +27,14 @@ class ExpenseCreateView(OperationCreateView):
     formset_error_message = _("Please check the expense lines for errors.")
 
     def _make_formset(self, data=None, instance=None):
-        return ExpenseLineFormSet(data, project=self.project, prefix="lines")
+        if data is not None:
+            data = normalize_expense_lines_data(data)
+        return ExpenseLineFormSet(
+            data,
+            queryset=ExpenseLine.objects.none(),
+            project=self.project,
+            prefix=EXPENSE_LINES_PREFIX,
+        )
 
     def _compute_amount(self, formset, raw_amount):
         if formset is None:

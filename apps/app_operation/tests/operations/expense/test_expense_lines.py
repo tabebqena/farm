@@ -256,6 +256,70 @@ class ExpenseLinesTest(TestCase):
             ).exists()
         )
 
+    def test_submitted_line_id_never_reattaches_existing_line(self):
+        """A ``lines-*-id`` in the payload must not re-attach an existing line
+        to the new operation — a fresh line is always created and the original
+        stays untouched."""
+        op1 = self._create_with_lines(
+            [{"description": "Fuel", "category": self.category.pk, "amount": "100.00"}],
+            "100.00",
+        )
+        existing_line = op1.expense_lines.get()
+
+        data = _lines_post(
+            [
+                {
+                    "description": "Fuel again",
+                    "category": self.category.pk,
+                    "amount": "100.00",
+                }
+            ]
+        )
+        data["lines-0-id"] = str(existing_line.pk)
+
+        op2 = ExpenseOperation.create(
+            operation_type=OperationType.EXPENSE,
+            source=self.project_entity,
+            destination=self.world_entity,
+            amount=Decimal("100.00"),
+            date=date.today(),
+            description="Second expense",
+            officer=self.officer_user,
+            raw_post=data,
+            project=self.project_entity,
+        )
+
+        self.assertNotEqual(op1.pk, op2.pk)
+        line2 = op2.expense_lines.get()
+        self.assertNotEqual(line2.pk, existing_line.pk)
+        self.assertEqual(line2.description, "Fuel again")
+        existing_line.refresh_from_db()
+        self.assertEqual(existing_line.operation_id, op1.pk)
+
+    def test_nonzero_initial_forms_is_normalized(self):
+        """Expense lines are always new rows, so a submitted
+        ``lines-INITIAL_FORMS`` above 0 is reset to 0 instead of making Django
+        demand primary keys for the rows."""
+        data = _lines_post(
+            [{"description": "Fuel", "category": self.category.pk, "amount": "100.00"}]
+        )
+        data["lines-INITIAL_FORMS"] = "3"
+
+        op = ExpenseOperation.create(
+            operation_type=OperationType.EXPENSE,
+            source=self.project_entity,
+            destination=self.world_entity,
+            amount=Decimal("100.00"),
+            date=date.today(),
+            description="Expense after nonzero counters",
+            officer=self.officer_user,
+            raw_post=data,
+            project=self.project_entity,
+        )
+
+        self.assertEqual(op.expense_lines.count(), 1)
+        self.assertEqual(op.expense_lines.get().description, "Fuel")
+
     # ------------------------------------------------------------------
     # Immutability
     # ------------------------------------------------------------------

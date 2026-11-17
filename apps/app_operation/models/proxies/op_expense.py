@@ -86,8 +86,6 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
         """
         from django.db import transaction as db_transaction
 
-        from apps.app_operation.forms import ExpenseLineFormSet
-
         with db_transaction.atomic():
             op = super().create(
                 operation_type=operation_type,
@@ -114,9 +112,17 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
         line, or its total does not match the operation amount (everything
         rolls back thanks to the surrounding atomic block).
         """
-        from apps.app_operation.forms import ExpenseLineFormSet
+        from apps.app_operation.forms import (
+            EXPENSE_LINES_PREFIX,
+            ExpenseLineFormSet,
+            normalize_expense_lines_data,
+        )
 
-        formset = ExpenseLineFormSet(raw_post, project=project, prefix="lines")
+        formset = ExpenseLineFormSet(
+            normalize_expense_lines_data(raw_post),
+            project=project,
+            prefix=EXPENSE_LINES_PREFIX,
+        )
         if not formset.is_valid():
             raise ValidationError("Please check the expense lines for errors.")
         lines = [
@@ -137,5 +143,9 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
             )
         for form in lines:
             line = form.save(commit=False)
+            # Line ids from the submitted form must never re-attach an existing
+            # line (which the immutability guard would reject anyway) — always
+            # force a fresh row.
+            line.pk = None
             line.operation = op
             line.save()

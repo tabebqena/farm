@@ -14,8 +14,10 @@ from django.db import transaction as db_transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from django.views import View
+from django.views.decorators.cache import never_cache
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
 from apps.app_entity.models.category import (
@@ -120,8 +122,14 @@ class OperationCreateView(View):
         self.has_invoice = self.data.get("has_invoice", False)
         self.project = self.data["url_entity"]
 
+    @method_decorator(never_cache)
     def dispatch(self, request, *args, **kwargs):
-        """Resolve the proxy class from the URL and set up the view."""
+        """Resolve the proxy class from the URL and set up the view.
+
+        ``never_cache`` keeps the create page out of the browser cache and the
+        back/forward cache: returning to the page re-renders a blank form
+        instead of showing the previous, already submitted input.
+        """
         logger.debug(
             f"Setting up operation creation view | op_type={kwargs.get('op_type')} | "
             f"pk={kwargs.get('pk')} | user={request.user.username}"
