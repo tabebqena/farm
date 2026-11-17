@@ -118,6 +118,49 @@ class EntityType(models.TextChoices):
     WORLD = "world", _("World")
 
 
+class EntityFile(BaseModel):
+    """A document or image attached to an entity (person or project).
+
+    Each file carries its own date and title; images are displayed inline in
+    the app and every file can be downloaded.
+    """
+
+    entity = models.ForeignKey(
+        "Entity",
+        on_delete=models.PROTECT,
+        related_name="files",
+        verbose_name=_("entity"),
+    )
+    title = models.CharField(_("title"), max_length=200)
+    date = models.DateField(_("date"), default=date_type.today)
+    file = models.FileField(_("file"), upload_to="entity_files/%Y/%m/")
+    officer = models.ForeignKey(
+        get_user_model(),
+        on_delete=models.PROTECT,
+        related_name="entity_files_uploaded",
+        verbose_name=_("officer"),
+        null=True,
+        blank=True,
+    )
+
+    @property
+    def is_image(self) -> bool:
+        """Whether the file is an image browsers can render inline."""
+        from pathlib import Path
+
+        from apps.app_base.uploads import IMAGE_EXTENSIONS
+
+        return Path(self.file.name).suffix.lower() in IMAGE_EXTENSIONS
+
+    def __str__(self):
+        return f"{self.title} ({self.entity})"
+
+    class Meta:
+        verbose_name = _("entity file")
+        verbose_name_plural = _("entity files")
+        ordering = ["-date", "-created_at"]
+
+
 class ContactInfo(ImmutableMixin, BaseModel):
     """Contact details (phone / email / address / website) attached to an entity.
 

@@ -20,6 +20,7 @@ from .category import (
 from .edit_contact_info import EditContactInfoView
 from .edit_stakeholder import EditStakeholderView
 from .entity_detail import EntityDetailView
+from .entity_files import EntityFileDownloadView, EntityFileUploadView
 from .entity_list import EntityListView
 from .person_create import PersonCreateView
 from .person_edit import PersonEditView
@@ -29,6 +30,8 @@ from .project_setup_wizard import project_setup_cancel_view, project_setup_wizar
 __all__ = [
     "EntityListView",
     "EntityDetailView",
+    "EntityFileUploadView",
+    "EntityFileDownloadView",
     "PersonCreateView",
     "PersonEditView",
     "ProjectEditView",

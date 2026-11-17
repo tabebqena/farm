@@ -77,4 +77,15 @@ urlpatterns = [
         views.CategoryBulkAssignView.as_view(),
         name="category_bulk_assign_view",
     ),
+    # Entity files
+    path(
+        "<int:pk>/files/upload/",
+        views.EntityFileUploadView.as_view(),
+        name="entity_file_upload",
+    ),
+    path(
+        "files/<int:pk>/download/",
+        views.EntityFileDownloadView.as_view(),
+        name="entity_file_download",
+    ),
 ]

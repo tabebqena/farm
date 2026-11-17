@@ -70,6 +70,7 @@ class EntityDetailView(View):
             "stock_value": stock_value,
             "active_stakeholders": active_stakeholders,
             "inactive_stakeholders": inactive_stakeholders,
+            "files": entity.files.all(),
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
         }
 

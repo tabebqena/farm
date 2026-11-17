@@ -7,12 +7,19 @@ from django.contrib import admin
 
 from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
 
-from .models import Entity, Stakeholder
+from .models import Entity, EntityFile, Stakeholder
 
 
 @admin.register(Entity)
 class EntityClass(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
     """Admin for :class:`Entity`."""
+
+    ...
+
+
+@admin.register(EntityFile)
+class EntityFileClass(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+    """Admin for :class:`EntityFile`."""
 
     ...
 
