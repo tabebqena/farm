@@ -135,26 +135,30 @@
     </div>
   </form>
 
-  <div class="card shadow-sm">
-    <div class="list-group list-group-flush">
+  <div>
+    <div class="op-list">
       {% for item in operations %}
       {% with op=item.operation %}
       {% if item.year_header %}
-      <div class="list-group-item py-2 bg-body-tertiary border-top border-3 border-dark">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-calendar3 me-2"></i>{{ item.year_header }}</h5>
+      <div class="d-flex align-items-center gap-2 mt-3 mb-2">
+        <span class="fw-bold text-uppercase">{{ item.year_header }}</span>
+        <hr class="flex-grow-1 m-0 border-secondary opacity-50">
       </div>
       {% endif %}
       {% if item.month_header %}
-      <div class="list-group-item py-2 bg-body-secondary border-top border-2 border-secondary">
-        <h6 class="mb-0 fw-semibold text-uppercase">{{ item.month_header|date:"F Y" }}</h6>
+      <div class="d-flex align-items-center gap-2 mt-2 mb-1">
+        <span class="small fw-semibold text-uppercase text-muted">{{ item.month_header|date:"F Y" }}</span>
+        <hr class="flex-grow-1 m-0 border-secondary opacity-25">
       </div>
       {% endif %}
       {% if item.day_header %}
-      <div class="list-group-item py-1 bg-body border-top border-1 border-secondary-subtle">
-        <small class="text-muted fw-semibold"><i class="bi bi-calendar-day me-1"></i>{{ item.day_header|date:"l, j F Y" }}</small>
+      <div class="d-flex align-items-center gap-2 mt-2 mb-1">
+        <small class="text-muted fst-italic">{{ item.day_header|date:"l, j F Y" }}</small>
+        <hr class="flex-grow-1 m-0 border-secondary opacity-10">
       </div>
       {% endif %}
-      <div class="list-group-item p-3 {% if op.is_reversed %}bg-light opacity-75{% endif %}">
+      <div class="card border-0 shadow-sm mb-2 {% if op.is_reversed %}bg-light opacity-75{% endif %}">
+        <div class="card-body p-3">
         <div class="row g-3">
           <!-- Operation identity -->
           <div class="col-12 col-lg-3">
@@ -274,11 +278,14 @@
           </div>
           {% endif %}
         </div>
+        </div>
       </div>
       {% endwith %}
       {% empty %}
-      <div class="list-group-item text-center py-5 text-muted">
-        {% trans 'No operations found for this person.' %}
+      <div class="card border-0 shadow-sm">
+        <div class="card-body text-center py-5 text-muted">
+          {% trans 'No operations found for this person.' %}
+        </div>
       </div>
       {% endfor %}
     </div>

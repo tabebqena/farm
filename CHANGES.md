@@ -22,9 +22,10 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
   bar to restrict by a **date range** (`date_from` / `date_to`) and by one or
   more **operation types** (multi-select). Active filters are preserved across
   pagination, and a **Reset filters** button restores the full history.
-- **Date separators**: the list is grouped by year, month and day, with a
-  distinct separator for each level (thicker year rule, medium month rule,
-  subtle day rule) so long histories are easier to scan.
+- **Date separators**: the list is grouped by year, month and day with thin
+  separator rules plus a muted label for each level (year, then month, then
+  day). Operations render as individual cards with thin spacing between them,
+  so long histories are easier to scan.
 
 ---
 
