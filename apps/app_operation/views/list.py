@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.db.models import Q
 from django.shortcuts import render
+from django.utils.dateparse import parse_date
 from django.views import View
 
 from apps.app_base.logging_utils import logger
@@ -15,6 +16,7 @@ from apps.app_base.navigation import set_entity_navigation
 from farm.shortcuts import get_object_or_404
 from apps.app_entity.models import Entity
 from apps.app_operation.models.operation import Operation
+from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import PROXY_MAP
 
 
@@ -38,10 +40,40 @@ class OperationListView(View):
         )
 
         logger.debug(f"Fetching operations involving entity | entity_id={entity_person.id}")
-        all_operations = (
-            Operation.objects.filter(Q(source=entity_person) | Q(destination=entity_person))
-            .order_by("-date", "-created_at")
+        entity_operations = Operation.objects.filter(
+            Q(source=entity_person) | Q(destination=entity_person)
         )
+
+        # Available operation types for the filter: the ones this entity actually
+        # has, mapped to their human-readable labels, alphabetically sorted.
+        type_labels = dict(OperationType.choices)
+        available_types = set(
+            entity_operations.values_list("operation_type", flat=True).distinct()
+        )
+        operation_type_choices = sorted(
+            (
+                {"value": value, "label": type_labels.get(value, value)}
+                for value in available_types
+            ),
+            key=lambda choice: choice["label"],
+        )
+
+        filters = self._parse_filters(request)
+        filtered_operations = entity_operations
+        if filters["date_from"]:
+            filtered_operations = filtered_operations.filter(
+                date__gte=filters["date_from"]
+            )
+        if filters["date_to"]:
+            filtered_operations = filtered_operations.filter(
+                date__lte=filters["date_to"]
+            )
+        if filters["types"]:
+            filtered_operations = filtered_operations.filter(
+                operation_type__in=filters["types"]
+            )
+
+        all_operations = filtered_operations.order_by("-date", "-created_at")
         logger.debug(f"Operations query executed | count={all_operations.count()}")
 
         proxy_operations = [
@@ -69,15 +101,66 @@ class OperationListView(View):
         except EmptyPage:
             page_obj = paginator.page(paginator.num_pages)
 
+        # Annotate rows with the period boundaries they start so the template
+        # can render distinct year / month / day separators between groups.
+        page_operations = self._annotate_period_headers(page_obj.object_list)
+
+        # Preserve active filters across pagination links.
+        query_params = request.GET.copy()
+        query_params.pop("page", None)
+        querystring = query_params.urlencode()
+
         # Replace the ambiguous "Entity" navigation label with the entity's display name
         set_entity_navigation(request, entity_person)
 
         context = {
             "entity_person": entity_person,
-            "operations": page_obj.object_list,
+            "operations": page_operations,
             "page_obj": page_obj,
             "paginator": paginator,
             "balance": entity_person.balance,
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
+            "operation_type_choices": operation_type_choices,
+            "filters": filters,
+            "querystring": querystring,
         }
         return render(request, "app_operation/operation_list.html", context)
+
+    @staticmethod
+    def _parse_filters(request):
+        """Read and validate date-range and operation-type filters from GET."""
+        valid_types = set(OperationType.values)
+        selected_types = [
+            value
+            for value in request.GET.getlist("types")
+            if value in valid_types
+        ]
+        return {
+            "date_from": parse_date(request.GET.get("date_from", "")),
+            "date_to": parse_date(request.GET.get("date_to", "")),
+            "types": selected_types,
+            "date_from_raw": request.GET.get("date_from", ""),
+            "date_to_raw": request.GET.get("date_to", ""),
+        }
+
+    @staticmethod
+    def _annotate_period_headers(operations):
+        """Flag rows that begin a new year, month or day for separator rendering."""
+        last_year = None
+        last_month = None
+        last_day = None
+        for item in operations:
+            op_date = item["operation"].date
+            if op_date.year != last_year:
+                item["year_header"] = op_date.year
+                last_year = op_date.year
+                last_month = None
+                last_day = None
+            if last_month != (op_date.year, op_date.month):
+                item["month_header"] = op_date.replace(day=1)
+                last_month = (op_date.year, op_date.month)
+                last_day = None
+            if last_day != op_date:
+                item["day_header"] = op_date
+                last_day = op_date
+        return operations

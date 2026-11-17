@@ -96,10 +96,64 @@
     </div>
     
   </div>
+
+  <!-- Filters -->
+  <form method="get" class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="row g-2 align-items-end">
+        <div class="col-12 col-md-3 col-lg-2">
+          <label for="filterDateFrom" class="form-label small fw-bold mb-0">{% trans 'From date' %}</label>
+          <input type="date" id="filterDateFrom" name="date_from" value="{{ filters.date_from_raw }}"
+            class="form-control form-control-sm">
+        </div>
+        <div class="col-12 col-md-3 col-lg-2">
+          <label for="filterDateTo" class="form-label small fw-bold mb-0">{% trans 'To date' %}</label>
+          <input type="date" id="filterDateTo" name="date_to" value="{{ filters.date_to_raw }}"
+            class="form-control form-control-sm">
+        </div>
+        <div class="col-12 col-md-6 col-lg-4">
+          <label for="filterOperationTypes" class="form-label small fw-bold mb-0">{% trans 'Operation type' %}</label>
+          <select id="filterOperationTypes" name="types" multiple size="4"
+            class="form-select form-select-sm">
+            {% for choice in operation_type_choices %}
+            <option value="{{ choice.value }}" {% if choice.value in filters.types %}selected{% endif %}>
+              {{ choice.label }}</option>
+            {% endfor %}
+          </select>
+          <div class="form-text mt-0">{% trans 'Hold Ctrl/Cmd to select multiple.' %}</div>
+        </div>
+        <div class="col-12 col-lg-4 d-flex gap-2">
+          <button type="submit" class="btn btn-primary btn-sm flex-grow-1">
+            <i class="bi bi-funnel me-1"></i>{% trans 'Apply filters' %}
+          </button>
+          <a href="{% url 'operation_list_view' entity_person.pk %}"
+            class="btn btn-outline-secondary btn-sm flex-grow-1">
+            <i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reset filters' %}
+          </a>
+        </div>
+      </div>
+    </div>
+  </form>
+
   <div class="card shadow-sm">
     <div class="list-group list-group-flush">
       {% for item in operations %}
       {% with op=item.operation %}
+      {% if item.year_header %}
+      <div class="list-group-item py-2 bg-body-tertiary border-top border-3 border-dark">
+        <h5 class="mb-0 fw-bold"><i class="bi bi-calendar3 me-2"></i>{{ item.year_header }}</h5>
+      </div>
+      {% endif %}
+      {% if item.month_header %}
+      <div class="list-group-item py-2 bg-body-secondary border-top border-2 border-secondary">
+        <h6 class="mb-0 fw-semibold text-uppercase">{{ item.month_header|date:"F Y" }}</h6>
+      </div>
+      {% endif %}
+      {% if item.day_header %}
+      <div class="list-group-item py-1 bg-body border-top border-1 border-secondary-subtle">
+        <small class="text-muted fw-semibold"><i class="bi bi-calendar-day me-1"></i>{{ item.day_header|date:"l, j F Y" }}</small>
+      </div>
+      {% endif %}
       <div class="list-group-item p-3 {% if op.is_reversed %}bg-light opacity-75{% endif %}">
         <div class="row g-3">
           <!-- Operation identity -->
@@ -235,10 +289,10 @@
       <ul class="pagination justify-content-center mb-0">
         {% if page_obj.has_previous %}
         <li class="page-item">
-          <a class="page-link" href="?page=1" aria-label="First page"><span aria-hidden="true">&laquo;&laquo;</span></a>
+          <a class="page-link" href="?page=1{% if querystring %}&{{ querystring }}{% endif %}" aria-label="First page"><span aria-hidden="true">&laquo;&laquo;</span></a>
         </li>
         <li class="page-item">
-          <a class="page-link" href="?page={{ page_obj.previous_page_number }}" aria-label="Previous page"><span
+          <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if querystring %}&{{ querystring }}{% endif %}" aria-label="Previous page"><span
               aria-hidden="true">&laquo;</span></a>
         </li>
         {% else %}
@@ -260,18 +314,18 @@
         </li>
         {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
         <li class="page-item">
-          <a class="page-link" href="?page={{ num }}">{{ num }}</a>
+          <a class="page-link" href="?page={{ num }}{% if querystring %}&{{ querystring }}{% endif %}">{{ num }}</a>
         </li>
         {% endif %}
         {% endfor %}
 
         {% if page_obj.has_next %}
         <li class="page-item">
-          <a class="page-link" href="?page={{ page_obj.next_page_number }}" aria-label="Next page"><span
+          <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if querystring %}&{{ querystring }}{% endif %}" aria-label="Next page"><span
               aria-hidden="true">&raquo;</span></a>
         </li>
         <li class="page-item">
-          <a class="page-link" href="?page={{ paginator.num_pages }}" aria-label="Last page"><span
+          <a class="page-link" href="?page={{ paginator.num_pages }}{% if querystring %}&{{ querystring }}{% endif %}" aria-label="Last page"><span
               aria-hidden="true">&raquo;&raquo;</span></a>
         </li>
         {% else %}

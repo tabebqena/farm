@@ -15,6 +15,19 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-17 — Operation list filters and date grouping
+
+### Added
+- **Operation list filters**: the entity operation history now has a top filter
+  bar to restrict by a **date range** (`date_from` / `date_to`) and by one or
+  more **operation types** (multi-select). Active filters are preserved across
+  pagination, and a **Reset filters** button restores the full history.
+- **Date separators**: the list is grouped by year, month and day, with a
+  distinct separator for each level (thicker year rule, medium month rule,
+  subtle day rule) so long histories are easier to scan.
+
+---
+
 ## 2026-11-17 — Expense line items (batch expense entry)
 
 ### Added

@@ -3,6 +3,8 @@
 Tests that ensure authorized users can make GET requests to pages without errors.
 """
 
+import datetime
+
 from django.conf import settings
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -23,7 +25,11 @@ class OperationListViewTest(TestCase):
     def setUp(self):
         self.client = Client()
         self.officer = make_user(username="officer_ops", is_staff=True)
-        self.person = Entity.create(EntityType.PERSON, name="Test Person")
+        self.person = Entity.create(
+            EntityType.PERSON,
+            name="Test Person",
+            start_date=datetime.date(2020, 1, 1),
+        )
 
     def test_authorized_user_can_load_operation_list(self):
         """Test that logged-in user can view operation list."""
@@ -166,6 +172,177 @@ class OperationListViewTest(TestCase):
         self.assertFalse(loan_item["fully_settled"])
         self.assertEqual(loan_item["paid"], Decimal("0.00"))
         self.assertEqual(loan_item["remaining"], Decimal("1000.00"))
+
+    def test_operation_list_filters_by_date_range(self):
+        """The list only shows operations inside the requested date range."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import CashInjectionOperation
+
+        world = Entity.create(EntityType.WORLD)
+        old_op = CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date(2024, 1, 15),
+        )
+        new_op = CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date(2024, 6, 10),
+        )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        response = self.client.get(url, {"date_from": "2024-06-01", "date_to": "2024-06-30"})
+
+        self.assertEqual(response.status_code, 200)
+        listed_pks = [item["operation"].pk for item in response.context["operations"]]
+        self.assertIn(new_op.pk, listed_pks)
+        self.assertNotIn(old_op.pk, listed_pks)
+
+    def test_operation_list_filters_by_multiple_operation_types(self):
+        """The list accepts multiple selected operation types."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import (
+            CashInjectionOperation,
+            LoanOperation,
+        )
+
+        world = Entity.create(EntityType.WORLD)
+        creditor = Entity.create(EntityType.PERSON, name="Multiple Filter Creditor")
+        injection = CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date.today(),
+        )
+        loan = LoanOperation.objects.create(
+            source=creditor,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.LOAN,
+            amount=Decimal("100.00"),
+            date=datetime.date.today(),
+        )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        response = self.client.get(
+            url,
+            {"types": [OperationType.CASH_INJECTION, OperationType.LOAN]},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        listed_pks = {item["operation"].pk for item in response.context["operations"]}
+        self.assertEqual(listed_pks, {injection.pk, loan.pk})
+        self.assertEqual(
+            set(response.context["filters"]["types"]),
+            {OperationType.CASH_INJECTION, OperationType.LOAN},
+        )
+
+    def test_operation_list_ignores_invalid_date_filter(self):
+        """An unparseable date is ignored instead of raising an error."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import CashInjectionOperation
+
+        world = Entity.create(EntityType.WORLD)
+        CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date.today(),
+        )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        response = self.client.get(url, {"date_from": "not-a-date"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["operations"]), 1)
+
+    def test_operation_list_annotates_period_headers(self):
+        """Rows starting a new year, month or day carry separator flags."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import CashInjectionOperation
+
+        world = Entity.create(EntityType.WORLD)
+        dates = [
+            datetime.date(2023, 12, 31),
+            datetime.date(2024, 1, 5),
+            datetime.date(2024, 1, 5),
+            datetime.date(2024, 2, 1),
+        ]
+        for op_date in dates:
+            CashInjectionOperation.objects.create(
+                source=world,
+                destination=self.person,
+                officer=self.officer,
+                operation_type=OperationType.CASH_INJECTION,
+                amount=Decimal("100.00"),
+                date=op_date,
+            )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        operations = response.context["operations"]
+        self.assertEqual(len(operations), 4)
+        self.assertEqual(
+            [(item["operation"].date, bool(item.get("year_header")),
+              bool(item.get("month_header")), bool(item.get("day_header")))
+             for item in operations],
+            [
+                (datetime.date(2024, 2, 1), True, True, True),
+                (datetime.date(2024, 1, 5), False, True, True),
+                (datetime.date(2024, 1, 5), False, False, False),
+                (datetime.date(2023, 12, 31), True, True, True),
+            ],
+        )
+        self.assertEqual(operations[0]["year_header"], 2024)
+        self.assertEqual(operations[1]["month_header"], datetime.date(2024, 1, 1))
+
+    def test_operation_list_pagination_preserves_filters(self):
+        """Pagination links keep the active filter parameters."""
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        response = self.client.get(url, {"date_from": "2024-01-01", "types": OperationType.LOAN})
+
+        self.assertEqual(response.status_code, 200)
+        querystring = response.context["querystring"]
+        self.assertIn("date_from=2024-01-01", querystring)
+        self.assertIn("types=LOAN", querystring)
+        self.assertNotIn("page=", querystring)
+
+    def test_operation_list_renders_filter_controls(self):
+        """The page exposes the filter form and reset button."""
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="date_from"')
+        self.assertContains(response, 'name="date_to"')
+        self.assertContains(response, 'name="types"')
+        self.assertContains(response, "Reset filters")
 
     def test_nonexistent_person_returns_404(self):
         """Test that requesting non-existent person returns 404."""
