@@ -186,8 +186,9 @@ class ExpenseCreateTest(TestCase):
     # Category config
     # ------------------------------------------------------------------
 
-    def test_has_category_config_is_true(self):
-        self.assertTrue(ExpenseOperation.has_category)
+    def test_has_category_config_is_false(self):
+        """Expense lines carry categories — the operation itself has none."""
+        self.assertFalse(ExpenseOperation.has_category)
 
     def test_expense_category_can_be_created_and_linked(self):
         cat = _make_expense_category(self.project_entity)
@@ -203,17 +204,17 @@ class ExpenseCreateTest(TestCase):
         )
 
     # ------------------------------------------------------------------
-    # Model-level category enforcement (model-level FK)
+    # Model-level category behaviour
     # ------------------------------------------------------------------
 
-    def test_category_required_missing_category_raises(self):
-        """Expense requires a category at the model level — missing FK is rejected."""
+    def test_operation_category_is_optional(self):
+        """No operation-level category is required — expense lines own theirs."""
         op = self._make_op(category=None)
-        with self.assertRaises(ValidationError):
-            op.save()
+        op.save()
+        self.assertIsNotNone(op.pk)
 
     def test_expense_category_is_stored_on_operation(self):
-        """The selected category is persisted on the operation via the FK."""
+        """A category passed at the model level is still persisted via the FK."""
         op = self._make_op()
         op.save()
 

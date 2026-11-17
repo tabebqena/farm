@@ -6,6 +6,7 @@ Re-exports :class:`Operation`, :class:`OperationType`,
 """
 
 from .attachments import OperationAttachment
+from .expense_line import ExpenseLine
 from .operation import Operation
 from .operation_type import OperationType
 from .period import FinancialPeriod
@@ -30,6 +31,7 @@ __all__ = [
     "OperationType",
     "Operation",
     "OperationAttachment",
+    "ExpenseLine",
     "FinancialPeriod",
     "get_operation_class",
     "PROXY_MAP",

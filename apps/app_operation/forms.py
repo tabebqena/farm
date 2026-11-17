@@ -9,12 +9,15 @@ from decimal import Decimal
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.forms import BaseModelFormSet, modelformset_factory
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.form_logging import LoggingFormMixin
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
+from apps.app_entity.models.category import FinancialCategory
 from apps.app_inventory.models import Product
+from apps.app_operation.models.expense_line import ExpenseLine
 
 
 class PurchaseWizardStep1Form(LoggingFormMixin, forms.Form):
@@ -451,3 +454,79 @@ class EvaluationForm(forms.Form):
             )
         if not self.data and "date" not in kwargs.get("initial", {}):
             self.fields["date"].initial = timezone.now().date()
+
+
+class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
+    """One expense line row: a description, a category and an amount.
+
+    Pass ``project`` (an Entity instance) to restrict the category dropdown to
+    the project's linked active categories.
+    """
+
+    description = forms.CharField(
+        label=_("Description"),
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control form-control-sm",
+                "placeholder": _("What was this expense?"),
+            }
+        ),
+    )
+
+    category = forms.ModelChoiceField(
+        label=_("Category"),
+        queryset=FinancialCategory.objects.none(),
+        empty_label="— select —",
+        widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
+    )
+
+    amount = forms.DecimalField(
+        label=_("Amount"),
+        # Positivity is enforced by the model's AmountCleanMixin — the form
+        # passes the raw decimal through so a zero/negative value surfaces as
+        # a model validation error (not a form-level min_value rejection).
+        decimal_places=2,
+        max_digits=20,
+        widget=forms.NumberInput(
+            attrs={
+                "class": "form-control form-control-sm amount-input line-amount-input",
+                "step": "0.01",
+                "placeholder": "0.00",
+                "inputmode": "decimal",
+            }
+        ),
+    )
+
+    class Meta:
+        model = ExpenseLine
+        fields = ("description", "category", "amount")
+
+    def __init__(self, *args, project=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if project is not None:
+            self.fields["category"].queryset = FinancialCategory.objects.filter(
+                entities_relations__entity=project,
+                entities_relations__is_active=True,
+            )
+
+
+class BaseExpenseLineFormSet(BaseModelFormSet):
+    """Pass the ``project`` down to each :class:`ExpenseLineForm` row."""
+
+    def __init__(self, *args, project=None, **kwargs):
+        self.project = project
+        super().__init__(*args, **kwargs)
+
+    def _construct_form(self, i, **kwargs):
+        kwargs["project"] = self.project
+        return super()._construct_form(i, **kwargs)
+
+
+ExpenseLineFormSet = modelformset_factory(
+    ExpenseLine,
+    form=ExpenseLineForm,
+    formset=BaseExpenseLineFormSet,
+    extra=1,
+    can_delete=True,
+)

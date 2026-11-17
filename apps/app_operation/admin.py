@@ -12,6 +12,7 @@ from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
 from apps.app_entity.models import EntityType
 
 from .models.attachments import OperationAttachment
+from .models.expense_line import ExpenseLine
 from .models.operation import Operation
 from .models.period import FinancialPeriod
 
@@ -81,3 +82,11 @@ class OperationAttachmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
     list_display = ("operation", "title", "date")
     readonly_fields = ("operation",)
+
+
+@admin.register(ExpenseLine)
+class ExpenseLineAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+    """Admin for :class:`ExpenseLine` (read-only view; lines follow their operation)."""
+
+    list_display = ("operation", "description", "category", "amount")
+    readonly_fields = ("operation", "description", "category", "amount")

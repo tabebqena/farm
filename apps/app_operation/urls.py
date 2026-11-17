@@ -145,6 +145,13 @@ urlpatterns = [
         views.sale_submit_view,
         name="sale_submit",
     ),
+    # Expense is created through its dedicated lines-formset view; keep this
+    # route above the generic pattern so the expense URL never falls through.
+    path(
+        "<int:pk>/expense/create",
+        views.ExpenseCreateView.as_view(),
+        name="expense_create_view",
+    ),
     path(
         "<int:pk>/<op_type>/create",
         views.OperationCreateView.as_view(),

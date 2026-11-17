@@ -12,6 +12,7 @@ from django.views import View
 
 from apps.app_base.logging_utils import logger
 from apps.app_operation.models import Operation
+from apps.app_operation.models.operation_type import OperationType
 from farm.shortcuts import get_object_or_404
 
 
@@ -166,6 +167,16 @@ class OperationDetailView(View):
         items, items_data, capital_valuations = self._items_and_valuations(operation)
         adjustments, item_adjustments = self._adjustments(operation)
 
+        expense_lines = (
+            operation.expense_lines.select_related("category")
+            if operation.operation_type == OperationType.EXPENSE
+            else None
+        )
+        logger.debug(
+            f"Expense lines fetched | count={len(expense_lines) if expense_lines else 0} | "
+            f"operation_id={operation.pk}"
+        )
+
         payment = self._payment_balance(operation)
         has_settlement = payment["has_settlement"]
         paid_amount = payment["paid_amount"]
@@ -192,6 +203,7 @@ class OperationDetailView(View):
             "items_data": items_data,
             "capital_valuations": capital_valuations,
             "has_capital_valuation": type(operation).has_capital_valuation,
+            "expense_lines": expense_lines,
             "adjustments": adjustments,
             "item_adjustments": item_adjustments,
             "is_reversed": operation.is_reversed,

@@ -1,0 +1,147 @@
+{% load i18n %}
+{% if formset %}
+  <div class="col-12">
+    {{ formset.management_form }}
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <label class="form-label fw-bold mb-0">{% trans 'Expense Lines' %} <span class="text-danger">*</span></label>
+      <button type="button" class="btn btn-sm btn-outline-{{ theme_color }}" id="add-line-row">
+        <i class="bi bi-plus-lg"></i>
+        {% trans 'Add Line' %}
+      </button>
+    </div>
+    <div class="form-text mb-2">
+      <i class="bi bi-info-circle"></i>
+      {% trans "Record each expense as a line; the total becomes the expense amount. Expense is for services and non-stocked supplies. For stockable inputs (feed, medicine, corn), use Purchase + Consumption so they remain tracked in inventory and valued until used." %}
+    </div>
+
+    <div id="expense-lines-body">
+      {% for line_form in formset %}
+        <div class="card mb-2 line-row{% if line_form.errors %} border-danger{% endif %}">
+          <div class="card-body py-2 px-3">
+            {% for field in line_form.hidden_fields %}{{ field }}{% endfor %}
+            <div class="row g-2 align-items-end">
+              <div class="col-12 col-md-5">
+                <label class="form-label small text-muted mb-1">{% trans 'Description' %}</label>
+                {{ line_form.description }}
+                {% if line_form.description.errors %}
+                  <div class="invalid-feedback d-block small text-danger">
+                    {% for e in line_form.description.errors %}{{ e }}{% endfor %}
+                  </div>
+                {% endif %}
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small text-muted mb-1">{% trans 'Category' %}</label>
+                {{ line_form.category }}
+                {% if line_form.category.errors %}
+                  <div class="invalid-feedback d-block small text-danger">
+                    {% for e in line_form.category.errors %}{{ e }}{% endfor %}
+                  </div>
+                {% endif %}
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small text-muted mb-1">{% trans 'Amount' %}</label>
+                {{ line_form.amount }}
+                {% if line_form.amount.errors %}
+                  <div class="invalid-feedback d-block small text-danger">
+                    {% for e in line_form.amount.errors %}{{ e }}{% endfor %}
+                  </div>
+                {% endif %}
+              </div>
+              <div class="col-12 col-md-1 d-flex justify-content-end">
+                {% if line_form.DELETE %}<div style="display:none">{{ line_form.DELETE }}</div>{% endif %}
+                <button type="button" class="btn btn-sm btn-outline-danger remove-line"><i class="bi bi-trash"></i></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+
+    <div class="d-flex justify-content-end align-items-center mt-2 pe-1">
+      <span class="small text-muted me-2">{% trans 'Grand Total' %}</span>
+      <span id="expense-grand-total" class="amount-total font-monospace fw-bold">{{ currency }} 0.00</span>
+    </div>
+    {% if formset.non_form_errors %}
+      <div class="alert alert-danger mt-3">{{ formset.non_form_errors }}</div>
+    {% endif %}
+  </div>
+
+  <script>
+    ;(function () {
+      document.addEventListener('DOMContentLoaded', function () {
+        var body = document.getElementById('expense-lines-body')
+        var addBtn = document.getElementById('add-line-row')
+        var prefix = '{{ formset.prefix }}'
+        var totalForms = document.querySelector('input[name="' + prefix + '-TOTAL_FORMS"]')
+        var totalAmountInput = document.getElementById('id_total_amount')
+
+        function isVisible(row) { return !row.classList.contains('d-none') }
+
+        function visibleRows() {
+          return Array.prototype.filter.call(body.querySelectorAll('.line-row'), isVisible)
+        }
+
+        function recalc() {
+          var grand = 0
+          visibleRows().forEach(function (row) {
+            var input = row.querySelector('.line-amount-input')
+            var val = input ? parseFloat(input.value) : 0
+            if (isNaN(val)) val = 0
+            grand += val
+          })
+          var display = document.getElementById('expense-grand-total')
+          if (display) display.textContent = grand.toFixed(2)
+          if (totalAmountInput) totalAmountInput.value = grand.toFixed(2)
+        }
+
+        if (addBtn) {
+          addBtn.addEventListener('click', function () {
+            var rows = visibleRows()
+            var currentCount = parseInt(totalForms.value, 10)
+            var lastRow = rows[rows.length - 1]
+            var newRow = lastRow.cloneNode(true)
+
+            var regex = new RegExp('-' + (currentCount - 1) + '-', 'g')
+            newRow.innerHTML = newRow.innerHTML.replace(regex, '-' + currentCount + '-')
+
+            newRow.querySelectorAll('input').forEach(function (input) {
+              if (input.type === 'checkbox') {
+                input.checked = false
+              } else if (input.type === 'hidden') {
+                if (input.name.endsWith('-id')) input.value = ''
+              } else {
+                input.value = ''
+              }
+            })
+            newRow.querySelectorAll('select').forEach(function (sel) { sel.selectedIndex = 0 })
+            newRow.classList.remove('d-none')
+            body.appendChild(newRow)
+            totalForms.value = currentCount + 1
+          })
+        }
+
+        body.addEventListener('click', function (e) {
+          var btn = e.target.closest('.remove-line')
+          if (!btn) return
+          if (visibleRows().length <= 1) return
+          var row = btn.closest('.line-row')
+          var deleteCheckbox = row.querySelector('input[type="checkbox"][name$="-DELETE"]')
+          if (deleteCheckbox) {
+            deleteCheckbox.checked = true
+            row.classList.add('d-none')
+          } else {
+            row.remove()
+            totalForms.value = body.querySelectorAll('.line-row').length
+          }
+          recalc()
+        })
+
+        body.addEventListener('input', function (e) {
+          if (e.target.classList.contains('line-amount-input')) recalc()
+        })
+
+        recalc()
+      })
+    })()
+  </script>
+{% endif %}

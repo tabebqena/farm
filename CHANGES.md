@@ -15,6 +15,34 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-17 — Expense line items (batch expense entry)
+
+### Added
+- **Expense lines**: an expense operation is now created from one or more line
+  items — each with a description, a financial **category** and an amount. The
+  operation amount is the sum of its lines, so related low-amount expenses are
+  recorded, paid and listed as a single obligation ("one row").
+- New `ExpenseLine` model (operation / description / category / amount; the
+  operation and amount are immutable after save) with a dedicated
+  `ExpenseCreateView` + `ExpenseLineFormSet` at `/<project>/expense/create`
+  (add/remove rows, live grand total). The expense detail page shows the lines
+  table with per-line categories.
+- Line integrity: at least one line is required, each line amount is positive,
+  the line total must equal the operation amount, and lines are saved
+  atomically with the operation (an invalid line rolls back everything).
+- The grace-window hard delete ("Undo") now removes the expense lines together
+  with the fresh operation.
+
+### Changed
+- `ExpenseOperation.has_category` is now `False`: the operation-level category
+  was replaced by per-line categories (the `Operation.category` FK remains, and
+  legacy/model-level expenses keep it). The expense create form no longer shows
+  the operation-level category dropdown.
+
+### Spec
+- `docs/operations/op_8_expense.md` updated to contract v3 (line-itemized).
+
+
 ## 2026-11-17 — Audit trace written on first save (rollback-safe)
 
 ### Changed

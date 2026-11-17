@@ -2,7 +2,13 @@
 
 :class:`ExpenseOperation` records an expense against a project / vendor; the
 amount is adjustable and a linked payment transaction is created.
+
+Expense operations are created with one or more :class:`ExpenseLine` rows (a
+description, category and amount each); the operation amount is the sum of its
+lines.
 """
+
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 
@@ -29,7 +35,8 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
     # with insufficient balance; each individual payment is guarded at settlement time.
     check_balance_on_payment = True
     is_partially_payable = True
-    has_category = True
+    # Expense lines carry their own categories — the operation itself has none.
+    has_category = False
     has_invoice = False
     _is_one_shot_operation = False
     has_repayment = False
@@ -65,3 +72,70 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
         """Require the expense destination to be the World entity."""
         if not self.destination.is_world:
             raise ValidationError("Expense destination must be the World entity.")
+
+    @classmethod
+    def create(cls, *, operation_type, source, destination, amount, date,
+               description, officer, amount_paid=None, raw_post=None,
+               project=None, **kwargs):
+        """Create the expense and its mandatory line items in one atomic block.
+
+        Extends the base pipeline: after the operation (and its issuance
+        transaction / optional payment) is created, the submitted
+        :class:`~apps.app_operation.forms.ExpenseLineFormSet` is rebound and
+        saved, and the line total is verified against the operation amount.
+        """
+        from django.db import transaction as db_transaction
+
+        from apps.app_operation.forms import ExpenseLineFormSet
+
+        with db_transaction.atomic():
+            op = super().create(
+                operation_type=operation_type,
+                source=source,
+                destination=destination,
+                amount=amount,
+                date=date,
+                description=description,
+                officer=officer,
+                amount_paid=amount_paid,
+                raw_post=raw_post,
+                project=project,
+                **kwargs,
+            )
+            if raw_post is not None:
+                cls._save_lines(op, raw_post, project)
+            return op
+
+    @classmethod
+    def _save_lines(cls, op, raw_post, project):
+        """Validate the submitted lines and save them against *op*.
+
+        Raises ``ValidationError`` when the formset is invalid, contains no
+        line, or its total does not match the operation amount (everything
+        rolls back thanks to the surrounding atomic block).
+        """
+        from apps.app_operation.forms import ExpenseLineFormSet
+
+        formset = ExpenseLineFormSet(raw_post, project=project, prefix="lines")
+        if not formset.is_valid():
+            raise ValidationError("Please check the expense lines for errors.")
+        lines = [
+            form
+            for form in formset
+            if form.cleaned_data and not form.cleaned_data.get("DELETE")
+        ]
+        if not lines:
+            raise ValidationError("At least one expense line is required.")
+        total = sum(
+            (form.cleaned_data["amount"] for form in lines), Decimal("0.00")
+        )
+        if total != op.amount:
+            raise ValidationError(
+                "Expense lines total (%(total)s) does not match the "
+                "operation amount (%(amount)s)."
+                % {"total": total, "amount": op.amount}
+            )
+        for form in lines:
+            line = form.save(commit=False)
+            line.operation = op
+            line.save()

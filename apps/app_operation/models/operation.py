@@ -1168,10 +1168,11 @@ class Operation(
 
         Physically removes the operation together with the rows created along
         with it: its ledger transactions (linked through a ``GenericForeignKey``
-        so no reverse-FK guard sees them), its invoice items and its inventory
-        movement lines. Only the creating officer may do this, and only within
-        ``settings.OPERATION_DELETE_GRACE_HOURS`` of creation, so the delete is
-        a true "undo" of a fresh mistake — not a removal of settled history.
+        so no reverse-FK guard sees them), its invoice items, its inventory
+        movement lines and its expense lines. Only the creating officer may do
+        this, and only within ``settings.OPERATION_DELETE_GRACE_HOURS`` of
+        creation, so the delete is a true "undo" of a fresh mistake — not a
+        removal of settled history.
 
         Raises ``ValidationError`` when any guard fails. ``PROTECT`` stays as
         the database backstop: any dependent that is not collected here
@@ -1230,6 +1231,7 @@ class Operation(
             list(self.get_all_transactions()),
             list(self.movement_lines.all()),
             list(self.items.all()),
+            list(self.expense_lines.all()),
             [self],
         )
         with db_transaction.atomic():

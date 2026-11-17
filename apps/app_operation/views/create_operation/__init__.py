@@ -10,6 +10,7 @@ from .create_birth_view import BirthCreateView
 from .create_death_view import (
     DeathCreateView,
 )
+from .create_expense_view import ExpenseCreateView
 from .evaluation import EvaluationCreateView
 from .purchase_wizard import (
     cancel_purchase_wizard_view,
@@ -34,6 +35,7 @@ __all__ = [
     "OperationCreateView",
     "BirthCreateView",
     "DeathCreateView",
+    "ExpenseCreateView",
     "cancel_sale_wizard_view",
     "sale_add_item_view",
     "sale_delete_item_view",

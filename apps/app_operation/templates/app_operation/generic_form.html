@@ -46,7 +46,11 @@
                 {% include 'app_operation/snippets/create-form/total-amount.html' %}
                 {% include 'app_operation/snippets/create-form/partial_payment_subform.html' %}
                 {% include 'app_operation/snippets/create-form/category.html' %}
-                {% include 'app_operation/snippets/create-form/invoice_formset.html' %}
+                {% if is_expense_lines %}
+                  {% include 'app_operation/snippets/create-form/expense_lines.html' %}
+                {% else %}
+                  {% include 'app_operation/snippets/create-form/invoice_formset.html' %}
+                {% endif %}
                 {% include 'app_operation/snippets/create-form/description.html' %}
               </div>
               <hr class="my-4" />
@@ -74,7 +78,7 @@
         canPay: {{ config.can_pay|yesno:"true,false" }},
         isPartiallyPayable: {{ config.is_partially_payable|yesno:"true,false" }},
         initialStatus: "{{ config.default_status }}", // e.g., 'ISSUED', 'PAID', 'PARTIAL'
-        formsetPrefix: "items",
+        formsetPrefix: "{{ formset.prefix|default:'items' }}",
         hasCategory: {{ config.has_category|yesno:"true,false" }},
     };
 </script>

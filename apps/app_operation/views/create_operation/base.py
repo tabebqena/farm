@@ -94,6 +94,10 @@ class OperationCreateView(View):
     has_invoice: bool
     project: object
 
+    # Flash message shown when the formset fails validation; subclasses with
+    # their own formset wording (e.g. expense lines) override it.
+    formset_error_message: str | None = None
+
     # ---- lifecycle ----------------------------------------------------------
 
     def _setup_view(self, pk, request):
@@ -195,11 +199,7 @@ class OperationCreateView(View):
             return error_response
 
         # ── 3. Compute amount ─────────────────────────────────────────
-        amount = _compute_amount(
-            self.has_invoice,
-            formset,
-            request.POST.get("amount"),
-        )
+        amount = self._compute_amount(formset, request.POST.get("amount"))
 
         # ── 4. Delegate to model layer ────────────────────────────────
         response, errors = self._create_operation(
@@ -252,7 +252,9 @@ class OperationCreateView(View):
     ):
         """Return an error response when the formset is invalid, else ``None``."""
         if formset and not formset.is_valid():
-            error_msg = _("Please check the items table for errors.")
+            error_msg = self.formset_error_message or _(
+                "Please check the items table for errors."
+            )
             logger.warning(
                 f"Formset validation failed | "
                 f"formset_errors={formset.errors if formset else None} | "
@@ -363,6 +365,10 @@ class OperationCreateView(View):
             project=self.project,
             is_birth=self.canonical_op_type == OperationType.BIRTH,
         )
+
+    def _compute_amount(self, formset, raw_amount):
+        """Compute the operation amount from the formset or raw POST value."""
+        return _compute_amount(self.has_invoice, formset, raw_amount)
 
     def _render_with_errors(
         self,

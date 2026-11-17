@@ -3,7 +3,7 @@
 **Epic:** 11.3 — Payable Operations
 **Type:** Multi-stage, partially payable, category-required
 **Actions:** `create`, `pay`, `adjust`, `reverse`
-**Contract status:** v2 (widened) — all branches recorded, business logic registered, test coverage mapped.
+**Contract status:** v3 (line-itemized) — the expense is created from one or more line items (a description, category and amount each); the operation amount is the sum of its lines and each line carries its own category. All branches recorded, business logic registered, test coverage mapped.
 
 > **Primary source of contract.** This document is the authoritative contract for the **Expense** operation.
 > Every clause below names its implementing code (model → mixin → transaction → view) and its pinning test — as plain names, never links, so renames do not break the spec.
@@ -11,7 +11,7 @@
 > Other operations follow the same structure — see [`_OPERATION_SPEC_TEMPLATE.md`](_OPERATION_SPEC_TEMPLATE.md) and
 > [`op_1_cash_injection.md`](op_1_cash_injection.md) for a fully worked example.
 
-**Concept:** Records an obligation to pay for a service or product purchased from an unregistered (world) vendor. The expense carries a linked `FinancialCategory` so it can be filtered/grouped later. The destination is always the **World** entity and the issuance is **unguarded** — the project payables increase by the issuance amount, and only the individual payments are balance-guarded.
+**Concept:** Records an obligation to pay for a service or product purchased from an unregistered (world) vendor. The expense is created from one or more **line items** (`ExpenseLine` — a description, a `FinancialCategory` and an amount each); the operation amount is the sum of its lines, so related low-amount expenses are recorded and paid as a single obligation. The destination is always the **World** entity and the issuance is **unguarded** — the project payables increase by the issuance amount, and only the individual payments are balance-guarded.
 
 ---
 
@@ -39,9 +39,9 @@
 | `is_partially_payable` | `True` | multiple partial payments allowed |
 | `max_payment_transaction_count` | `-1` | unlimited number of payment txs |
 | `check_balance_on_payment` | `True` | each payment is guarded against the project fund balance |
-| `has_category` | `True` | linked financial category required |
+| `has_category` | `False` | no operation-level category — each expense line carries its own |
 | `has_repayment` | `False` | no repayment action |
-| `has_invoice` | `False` | no invoice items / no inventory movements |
+| `has_invoice` | `False` | no invoice items / no inventory movements (lines are not invoice items) |
 | `is_adjustable` / `is_items_adjustable` | `True` / `False` | amount-adjustable; no item-level adjustment |
 
 ---
@@ -55,6 +55,8 @@ The tables below **register every file that implements this operation**. The spe
 | Concern | Implementing code |
 |---------|-------------------|
 | Proxy class + type-specific config + `clean_source`/`clean_destination` | |
+| Expense line model (`ExpenseLine`: description, category, amount; immutability; positivity) | `apps/app_operation/models/expense_line.py` |
+| Line formset (`ExpenseLineForm` / `ExpenseLineFormSet`) | `apps/app_operation/forms.py` |
 | Proxy registry / URL→class resolution | |
 | Shared `Operation` engine (`clean`, `save`, `create`, `reverse`, `resolve_request`, period assignment, category FK enforcement, reversable tx types) | |
 | Operation type enum | |
@@ -159,7 +161,7 @@ Because the operation is **not one-shot**, settlement is driven by the standalon
 
 ### 5.1 `create`
 
-Entry points: model `ExpenseOperation.save()` (tests) or `Operation.create()` (view). Both converge on `save()` → `full_clean()` → `post_save_tasks` (issuance tx only — no payment, not one-shot).
+Entry points: model `ExpenseOperation.save()` (tests/admin — plain amount, no lines) or `ExpenseOperation.create()` (view — lines formset). Both converge on `save()` → `full_clean()` → `post_save_tasks` (issuance tx only — no payment, not one-shot); the create path additionally saves the expense lines and verifies their total against the amount inside one atomic block.
 
 #### 5.1.1 Validation branches
 
@@ -177,7 +179,11 @@ Entry points: model `ExpenseOperation.save()` (tests) or `Operation.create()` (v
 | VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
 | VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
 | VC12 | Issuance balance exempt | no balance check on create (not one-shot; no payment at save) | never fails | — | `_is_one_shot_operation=False`; issuance is non-cash | structural (see `test_project_fund_balance_unchanged_after_save`) |
-| VC13 | Category required | `category_id` set | `ValidationError` | `"Category is required for this operation."` | `Operation.clean()` (`has_category`) | `ExpenseCreateTest.test_category_required_missing_category_raises` |
+| VC13 | ≥1 line required | at least one non-deleted line submitted | `ValidationError` | `"At least one expense line is required."` | `ExpenseOperation._save_lines` | `ExpenseLinesTest.test_no_lines_rejected` · `ExpenseCreateViewTests.test_post_with_no_lines_shows_error` |
+| VC13a | Line amount positive | each line `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `ExpenseLine.clean()` (`AmountCleanMixin`) | `ExpenseLinesTest.test_line_amount_must_be_positive` · `test_line_model_amount_must_be_positive` |
+| VC13b | Line category required | each line has a category | form error | `"This field is required."` | `ExpenseLineForm.category` | `ExpenseLinesTest.test_line_category_required` |
+| VC13c | Line description required | each line has a description | form error | `"This field is required."` | `ExpenseLineForm.description` | `ExpenseLinesTest.test_line_description_required` |
+| VC13d | Line total == operation amount | `Σ line.amount == op.amount` | `ValidationError` | `"Expense lines total … does not match …"` | `ExpenseOperation._save_lines` | `ExpenseLinesTest.test_lines_total_must_match_operation_amount` |
 | VC14 | Tx entity-type contract | `source.is_project` and `target.is_world` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC15 | Tx operation-type allowed | document is `EXPENSE` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
 | VC16 | Source ≠ target | project ≠ world | always true | `"Source and target funds must be different."` | `Transaction.clean()` | structural (project ≠ world) |
@@ -195,9 +201,12 @@ Entry points: model `ExpenseOperation.save()` (tests) or `Operation.create()` (v
 | SC7 | Not fully settled | `is_fully_settled == False` after create | `amount_settled == 0` | `ExpenseCreateTest.test_is_not_fully_settled_after_creation` |
 | SC8 | Project payables ▲ amount | `project.payables == amount` after create | `Entity.payables` | `ExpenseCreateTest.test_create_project_payables_increase` |
 | SC9 | Project receivables unchanged | `project.receivables == 0.00` | `Entity.receivables` | `ExpenseCreateTest.test_create_project_receivables_unchanged` |
-| SC10 | Category stored on operation | `op.category == selected` after save | `category` FK + `Operation.clean()` | `ExpenseCreateTest.test_expense_category_is_stored_on_operation` |
-| SC11 | No invoice / no movements | `has_invoice=False`; no invoice items; no movement lines | `has_invoice=False` | structural (covered by config flag) |
+| SC10 | Line rows created | one `ExpenseLine` per submitted row, each with its own category | `ExpenseOperation._save_lines` | `ExpenseLinesTest.test_create_with_lines_creates_line_rows` |
+| SC11 | No invoice / no movements | `has_invoice=False`; lines are not invoice items; no movement lines | `has_invoice=False` | structural (covered by config flag) |
 | SC12 | Period auto-assigned | `period` = the project's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
+| SC13 | Lines atomic with the operation | an invalid line rolls back the whole operation | `ExpenseOperation.create()` atomic block | `ExpenseLinesTest.test_invalid_lines_roll_back_the_operation` |
+| SC14 | Lines immutable | line `operation` / `amount` cannot change after save (amount feeds the immutable op amount) | `ExpenseLine` `_immutable_fields` | `ExpenseLinesTest.test_line_amount_is_immutable_after_save` · `test_line_operation_is_immutable_after_save` |
+| SC15 | Lines removed on hard delete | the grace-window undo also removes the expense lines | `Operation.hard_delete()` batches | `ExpenseLinesTest.test_hard_delete_removes_lines` |
 
 ### 5.2 `pay`
 
@@ -280,13 +289,15 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 
 ### 5.5 Immutability
 
-`source`, `destination`, `amount` (and `period`) **cannot be changed after save** — enforced by `ImmutableMixin` via `_immutable_fields`.
+`source`, `destination`, `amount` (and `period`) **cannot be changed after save** — enforced by `ImmutableMixin` via `_immutable_fields`. Each `ExpenseLine`'s `operation` and `amount` are likewise immutable (its `amount` feeds the operation's immutable `amount`); the line `description` and `category` remain editable.
 
 | Branch | Enforced by | Pinned by test |
 |--------|-------------|----------------|
 | `source` changed after save | `ImmutableMixin.save()` | `ExpenseCreateTest.test_source_is_immutable_after_save` |
 | `destination` changed after save | `ImmutableMixin.save()` | `ExpenseCreateTest.test_destination_is_immutable_after_save` |
 | `amount` changed after save | `ImmutableMixin.save()` | `ExpenseCreateTest.test_amount_is_immutable_after_save` |
+| line `amount` changed after save | `ExpenseLine._immutable_fields` | `ExpenseLinesTest.test_line_amount_is_immutable_after_save` |
+| line `operation` changed after save | `ExpenseLine._immutable_fields` | `ExpenseLinesTest.test_line_operation_is_immutable_after_save` |
 
 ---
 
@@ -313,25 +324,25 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 
 | Concern | Behavior |
 |---------|----------|
-| Create route | `POST/GET /<project_pk>/expense/create` → `OperationCreateView` |
+| Create route | `POST/GET /<project_pk>/expense/create` → `ExpenseCreateView` (dedicated; listed above the generic create route) |
 | Source selection | the **Project** from the URL (`_source_role="url"`); no picker |
 | Destination selection | the single **World** entity (`_dest_role="world"`, auto) — no secondary-entity field |
-| Category | **required** dropdown of the project's linked (active) categories; passed as `category_id` into `Operation.create()`; enforced again at model (VC13) |
-| Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model |
-| POST parsing | `OperationDataValidator` — date format, description, category, `amount_paid` |
+| Lines | **required** formset (`ExpenseLineFormSet`, prefix `lines`): one row per expense with a description, a **category** dropdown of the project's linked (active) categories and an amount; at least one row (VC13) |
+| Amount | computed as the sum of the submitted line amounts (no raw amount input; the field is read-only) and validated > 0 at model; `Σ lines == amount` re-verified at model (VC13d) |
+| POST parsing | `OperationDataValidator` — date format, description, `amount_paid` (no operation-level category) |
 | Pay | `POST payment/<pk>/create` → `record_transaction_payment` — partial or full payment; per-payment balance guard |
 | Adjust | `POST <pk>/adjustment-create` → `record_accounting_adjustment` — accounting adjustment (increase/decrease) |
-| List entry | "Expense Issuance" link |
-| Detail | `operation_detail_view` — shows category, transactions, settlement (paid/remaining), pay + reversal actions |
+| List entry | "Expense Issuance" link (points at `expense_create_view`) |
+| Detail | `operation_detail_view` — shows the expense lines table (description, category, amount), transactions, settlement (paid/remaining), pay + reversal actions |
 | Reverse | `operation_reverse_view` — `POST` requires `reversal_reason`; guards already-reversed / is-reversal (VR1/VR2) |
 
 ---
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 issuance balance exempt · VC13 category required · VC14 tx entity-type · VC15 tx op-type · VC16 source≠target
+**create — validation:** VC1 source=project · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 issuance balance exempt · VC13 ≥1 line · VC13a line amount>0 · VC13b line category required · VC13c line description required · VC13d Σ lines == amount · VC14 tx entity-type · VC15 tx op-type · VC16 source≠target
 
-**create — effects:** SC1 issuance tx · SC2 no payment on save · SC3 amounts equal · SC4 direction project→world · SC5 non-cash (fund unchanged) · SC6 remaining == amount · SC7 not fully settled · SC8 payables ▲ · SC9 receivables unchanged · SC10 category stored · SC11 no invoice/movements · SC12 period assigned
+**create — effects:** SC1 issuance tx · SC2 no payment on save · SC3 amounts equal · SC4 direction project→world · SC5 non-cash (fund unchanged) · SC6 remaining == amount · SC7 not fully settled · SC8 payables ▲ · SC9 receivables unchanged · SC10 line rows created · SC11 no invoice/movements · SC12 period assigned · SC13 lines atomic with op · SC14 lines immutable · SC15 lines removed on hard delete
 
 **pay — validation:** VP1 balance per payment · VP2 amount>0 · VP3 amount ≤ remaining (over-payment guard) · VP4 partial allowed · VP5 tx entity/op-type
 
@@ -360,9 +371,23 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | Non-cash issuance | `ExpenseCreateTest.test_project_fund_balance_unchanged_after_save` | SC5, VC12 |
 | Settlement after create | `ExpenseCreateTest.test_amount_remaining_to_settle_equals_full_amount_after_creation` · `test_is_not_fully_settled_after_creation` | SC6, SC7 |
 | Payables/receivables | `ExpenseCreateTest.test_create_project_payables_increase` · `test_create_project_receivables_unchanged` | SC8, SC9 |
-| Category config | `ExpenseCreateTest.test_has_category_config_is_true` · `test_expense_category_can_be_created_and_linked` | config |
-| Category required | `ExpenseCreateTest.test_category_required_missing_category_raises` | VC13 |
-| Category stored | `ExpenseCreateTest.test_expense_category_is_stored_on_operation` | SC10 |
+| Category config | `ExpenseCreateTest.test_has_category_config_is_false` | config |
+| Operation category optional | `ExpenseCreateTest.test_operation_category_is_optional` · `test_expense_category_is_stored_on_operation` (legacy FK still honoured) | VC13 (negative) |
+| Category linking | `ExpenseCreateTest.test_expense_category_can_be_created_and_linked` | config |
+| Lines created | `ExpenseLinesTest.test_create_with_lines_creates_line_rows` · `test_create_with_lines_amount_matches_sum` | SC10 |
+| Lines + ledger | `ExpenseLinesTest.test_create_with_lines_issuance_unchanged` | SC1–SC5 |
+| Model-level plain expense | `ExpenseLinesTest.test_expense_without_raw_post_has_no_lines` | backward compat |
+| Lines required | `ExpenseLinesTest.test_no_lines_rejected` · `ExpenseCreateViewTests.test_post_with_no_lines_shows_error` | VC13 |
+| Line amount | `ExpenseLinesTest.test_line_amount_must_be_positive` · `test_line_model_amount_must_be_positive` | VC13a |
+| Line category | `ExpenseLinesTest.test_line_category_required` | VC13b |
+| Line description | `ExpenseLinesTest.test_line_description_required` | VC13c |
+| Line total == amount | `ExpenseLinesTest.test_lines_total_must_match_operation_amount` | VC13d |
+| Lines atomic | `ExpenseLinesTest.test_invalid_lines_roll_back_the_operation` | SC13 |
+| Line immutability | `ExpenseLinesTest.test_line_amount_is_immutable_after_save` · `test_line_operation_is_immutable_after_save` | SC14, §5.5 |
+| Line description editable | `ExpenseLinesTest.test_line_description_is_editable` | §5.5 (negative) |
+| Hard delete removes lines | `ExpenseLinesTest.test_hard_delete_removes_lines` | SC15 |
+| Create view (lines formset) | `ExpenseCreateViewTests.test_get_renders_the_lines_formset` · `test_get_renders_source_fund_balance` | §8 |
+| Create view POST | `ExpenseCreateViewTests.test_post_creates_expense_with_lines` · `test_post_with_invalid_line_shows_error` | §8 |
 | Non-category op unaffected | `ExpenseCreateTest.test_non_category_operation_does_not_require_category` | VC13 (negative) |
 | Source/dest validation | `ExpenseCreateTest.test_source_must_be_a_project_entity` · `test_destination_must_be_world_entity` · `test_destination_person_entity_raises_validation_error` | VC1, VC2 |
 | Active entities/funds | `ExpenseCreateTest.test_source_must_be_active` · `test_source_fund_must_be_active` | VC3, VC5 |
