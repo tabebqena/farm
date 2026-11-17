@@ -246,6 +246,9 @@ class OperationListViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         listed_pks = {item["operation"].pk for item in response.context["operations"]}
         self.assertEqual(listed_pks, {injection.pk, loan.pk})
+        self.assertContains(response, 'type="checkbox"', count=2)
+        self.assertContains(response, 'value="LOAN"')
+        self.assertContains(response, 'value="CASH_INJECTION"')
         self.assertEqual(
             set(response.context["filters"]["types"]),
             {OperationType.CASH_INJECTION, OperationType.LOAN},
@@ -334,6 +337,21 @@ class OperationListViewTest(TestCase):
 
     def test_operation_list_renders_filter_controls(self):
         """The page exposes the filter form and reset button."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import CashInjectionOperation
+
+        world = Entity.create(EntityType.WORLD)
+        CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date.today(),
+        )
+
         self.client.login(username="officer_ops", password="testpass")
         url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
         response = self.client.get(url)
@@ -342,6 +360,7 @@ class OperationListViewTest(TestCase):
         self.assertContains(response, 'name="date_from"')
         self.assertContains(response, 'name="date_to"')
         self.assertContains(response, 'name="types"')
+        self.assertContains(response, 'type="checkbox"')
         self.assertContains(response, "Reset filters")
 
     def test_nonexistent_person_returns_404(self):
