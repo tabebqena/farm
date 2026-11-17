@@ -11,6 +11,7 @@ from django.utils.html import format_html
 from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
 from apps.app_entity.models import EntityType
 
+from .models.attachments import OperationAttachment
 from .models.operation import Operation
 from .models.period import FinancialPeriod
 
@@ -72,3 +73,11 @@ class FinancialPeriodAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
     @admin.display(boolean=True)
     def is_closed(self, obj):
         return obj.is_closed
+
+
+@admin.register(OperationAttachment)
+class OperationAttachmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+    """Admin for :class:`OperationAttachment`."""
+
+    list_display = ("operation", "title", "date")
+    readonly_fields = ("operation",)

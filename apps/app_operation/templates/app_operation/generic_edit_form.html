@@ -29,8 +29,11 @@
     <div class="row g-3">
       <div class="col-md-12">
         <label for="date" class="form-label fw-bold">{% trans "Operation Date" %}</label>
-        <input type="date" name="date" id="date" class="form-control" value="{{ operation.date|date:'Y-m-d' }}" required />
-        <div class="form-text">{% trans "Changing the date will update all linked ledger entries." %}</div>
+        <input type="date" name="date" id="date" class="form-control" value="{{ operation.date|date:'Y-m-d' }}" required
+               {% if date_min %}min="{{ date_min|date:'Y-m-d' }}"{% endif %}
+               {% if date_max %}max="{{ date_max|date:'Y-m-d' }}"{% endif %}
+               {% if operation.period.is_closed %}disabled{% endif %} />
+        <div class="form-text">{% trans "The date must stay within the operation's financial period." %}</div>
       </div>
 
       <div class="col-12">

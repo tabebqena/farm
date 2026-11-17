@@ -54,6 +54,17 @@
   that maps to `Model.delete()`. If a row genuinely must be removed, it is done
   through the Django admin so the soft-delete guard (PROTECT semantics) and the
   audit log apply.
+- **One exception — grace-window hard delete**: `Operation.hard_delete()`
+  (and its `operation_hard_delete_view` "Undo" button) physically removes a
+  fresh operation together with its creation-batch dependents (ledger
+  transactions, invoice items, movement lines). It is restricted to the
+  creating staff officer, within `OPERATION_DELETE_GRACE_HOURS` of creation,
+  and it is rejected as soon as any later activity exists (adjustments,
+  item adjustments, capital valuations, payments beyond the creation batch,
+  repayments, reversal links). It deletes leaf-up through Django's deletion
+  `Collector` inside one atomic block, with the DB-level `PROTECT`
+  constraints as the final backstop. Do not extend this pattern to other
+  models without discussion.
 
 ## Persistence quirks (will bite you)
 - Every model inherits `BaseModel`, whose `save()` runs `full_clean()` on

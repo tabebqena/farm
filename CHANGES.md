@@ -15,7 +15,6 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
-
 ## 2026-11-17 — Audit trace written on first save (rollback-safe)
 
 ### Changed
@@ -32,6 +31,68 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 - Added `ActionTrace.view_kwargs` (the resolved URL kwargs) and the resolved
   view name is now stored on every trace — the groundwork for exporting and
   re-feeding user actions into a fresh app.
+
+
+## 2026-11-16 — UI cards/filters, payable advances/loans/transfers, file uploads
+
+### Added
+- **Entity list**: entities are now shown as a responsive grid of cards on all
+  screen sizes, with quick All / Persons / Projects filter pills in the head
+  bar (the advanced filter dropdown and search remain).
+- **Operation list**: each row shows a cropped description (60 chars).
+- **Loan disbursement at creation**: the loan create form now offers a full or
+  partial disbursement at creation, like the expense form (`can_pay=True`,
+  `is_partially_payable=True`); the loan remains payable in tranches through
+  the existing payment flow. Each payment is balance-checked against the lender
+  fund.
+- **Operation attachments**: files and images (invoice scans, receipts, …) can
+  be uploaded to any operation from its detail page (`OperationAttachment`,
+  `operation_attachment_upload` / `operation_attachment_download`).
+- **Entity files**: persons and projects accept uploaded files with a title
+  and date (`EntityFile`, `entity_file_upload` / `entity_file_download`);
+  images render inline and every file can be downloaded.
+- Uploads are validated by `apps.app_base.uploads` (extension whitelist,
+  10 MB cap) and served through authenticated download views.
+
+---
+
+## 2026-11-16 — Grace-window hard delete for operations
+
+### Added
+- `Operation.hard_delete()` lets the **creating officer** permanently remove
+  their own operation — together with its creation-batch dependents (ledger
+  transactions, invoice items, inventory movement lines) — within
+  `OPERATION_DELETE_GRACE_HOURS` (default 24, env-overridable) of creation.
+  The delete is rejected once any later activity exists: adjustments, item
+  adjustments, capital valuations, payments beyond the creation batch,
+  repayments, or reversal links. Rows are removed leaf-up through Django's
+  deletion `Collector` inside one atomic block, with the DB-level `PROTECT`
+  constraints as the final backstop; a dedicated audit line is written before
+  the rows disappear.
+- New `operation_hard_delete_view` endpoint plus an **Undo** button on the
+  operation detail page, shown only while the window is open for the
+  operation's own officer.
+
+---
+
+## 2026-11-16 — Operation date edits constrained to the assigned period
+
+### Added
+- The operation edit form's date field is now bounded by the operation's
+  assigned financial period: the input carries `min`/`max` constraints from the
+  period's start/end dates (`OperationUpdateView._date_bounds`,
+  `generic_edit_form.html`).
+- `Operation.clean()` now guards date edits on existing operations: the new
+  date must stay inside the assigned (immutable) period, and any date edit is
+  rejected once that period is closed. Description edits remain allowed
+  regardless. The edit view parses the posted date and surfaces friendly
+  validation errors.
+
+### Fixed
+- Removed the misleading "sync date to linked transactions" claim from the
+  edit view; ledger entries keep their own recorded dates.
+
+---
 
 
 ## 2026-11-09 — Record & add another on operation create forms

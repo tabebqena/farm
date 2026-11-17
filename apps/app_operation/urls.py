@@ -205,4 +205,19 @@ urlpatterns = [
         views.OperationUpdateView.as_view(),
         name="operation_update_view",
     ),
+    path(
+        "<int:pk>/hard-delete/",
+        views.OperationHardDeleteView.as_view(),
+        name="operation_hard_delete_view",
+    ),
+    path(
+        "<int:pk>/attachments/upload/",
+        views.OperationAttachmentUploadView.as_view(),
+        name="operation_attachment_upload",
+    ),
+    path(
+        "attachments/<int:pk>/download/",
+        views.OperationAttachmentDownloadView.as_view(),
+        name="operation_attachment_download",
+    ),
 ]

@@ -385,6 +385,11 @@ MESSAGE_TAGS = {
 
 CURRENCY_SYMBOL = "E£"
 
+# Operation hard-delete grace window (hours). Within this window after creation,
+# the creating officer may permanently delete their own operation (a typo-undo).
+# After the window expires only soft delete (admin) or reversal remain available.
+OPERATION_DELETE_GRACE_HOURS = int(env("OPERATION_DELETE_GRACE_HOURS", "24"))
+
 LOGIN_URL = "login"  # Name of your login URL pattern
 LOGIN_REDIRECT_URL = "/"  # Where to go after success (home unless a next param is given)
 # Where to send users after they log out

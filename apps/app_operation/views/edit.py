@@ -4,7 +4,10 @@
 editable fields.
 """
 
+from datetime import datetime, timedelta
+
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.shortcuts import redirect, render
 from django.views import View
@@ -48,6 +51,25 @@ class OperationUpdateView(View):
 
         return operation, None
 
+    def _date_bounds(self, operation):
+        """Allowed (min, max) dates for the date input, or None when unconstrained."""
+        if not operation.period_id:
+            return None, None
+        period = operation.period
+        return period.start_date, (
+            period.end_date - timedelta(days=1) if period.end_date else None
+        )
+
+    def _context(self, operation):
+        date_min, date_max = self._date_bounds(operation)
+        return {
+            "operation": operation,
+            "config": PROXY_MAP.get(operation.operation_type),
+            "is_update": True,
+            "date_min": date_min,
+            "date_max": date_max,
+        }
+
     def get(self, request, *args, **kwargs):
         """Render the operation edit form."""
         operation, response = self._setup(kwargs["pk"])
@@ -55,12 +77,11 @@ class OperationUpdateView(View):
             return response
         assert operation is not None
 
-        context = {
-            "operation": operation,
-            "config": PROXY_MAP.get(operation.operation_type),
-            "is_update": True,
-        }
-        return render(request, "app_operation/generic_edit_form.html", context)
+        return render(
+            request,
+            "app_operation/generic_edit_form.html",
+            self._context(operation),
+        )
 
     def post(self, request, *args, **kwargs):
         """Update the operation's non-financial fields from the form."""
@@ -80,8 +101,13 @@ class OperationUpdateView(View):
                 old_date = operation.date
 
                 operation.description = request.POST.get("description", "")
-                operation.date = request.POST.get("date")
-                operation.save()  # Mixin will sync the date to linked transactions
+                date_str = request.POST.get("date")
+                if date_str:
+                    try:
+                        operation.date = datetime.strptime(date_str, "%Y-%m-%d").date()
+                    except ValueError:
+                        raise ValidationError("Invalid date format.")
+                operation.save()  # full_clean -> same-period date guard
 
                 logger.debug(
                     f"Operation updated | operation_id={operation.pk} | "
@@ -112,11 +138,13 @@ class OperationUpdateView(View):
                 f"operation_update_failed | Operation:{operation.pk} | "
                 f"user={request.user.username} | error={error_details}"
             )
-            messages.error(request, f"Update Error: {str(e)}")
+            error_text = (
+                " ".join(e.messages) if isinstance(e, ValidationError) else str(e)
+            )
+            messages.error(request, f"Update Error: {error_text}")
 
-        context = {
-            "operation": operation,
-            "config": PROXY_MAP.get(operation.operation_type),
-            "is_update": True,
-        }
-        return render(request, "app_operation/generic_edit_form.html", context)
+        return render(
+            request,
+            "app_operation/generic_edit_form.html",
+            self._context(operation),
+        )

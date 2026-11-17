@@ -35,6 +35,17 @@
       <span class="d-none d-sm-inline">{% trans 'Reverse' %}</span>
     </a>
   {% endif %}
+  {% if can_hard_delete %}
+    <form method="post" action="{% url 'operation_hard_delete_view' operation.pk %}" class="d-flex align-items-center gap-2"
+          onsubmit="return confirm('{% trans "Permanently delete this operation and its ledger entries? This cannot be undone." %}');">
+      {% csrf_token %}
+      <input type="text" name="reason" maxlength="255" class="form-control form-control-sm" placeholder="{% trans 'Reason (optional)' %}" />
+      <button type="submit" class="btn btn-sm btn-outline-danger" title="{% trans 'Permanently delete within the grace window' %}">
+        <i class="bi bi-trash3 me-1"></i>
+        <span class="d-none d-sm-inline">{% trans 'Undo' %}</span>
+      </button>
+    </form>
+  {% endif %}
   <button onclick="window.print()" class="btn btn-outline-dark btn-sm {% if operation.is_reversed or operation.is_reversal %}ms-auto{% endif %}">
     <i class="bi bi-printer"></i>
     <span class="d-none d-sm-inline">{% trans 'Print' %}</span>

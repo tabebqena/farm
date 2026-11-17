@@ -1028,6 +1028,32 @@ class Operation(
                     raise ValidationError(
                         "Cannot create an operation whose date falls within a closed financial period."
                     )
+        # Date edits on existing operations: the period is immutable, so the
+        # new date must stay inside the assigned period, and no date edit is
+        # allowed at all once that period is closed.
+        if self.pk and self.period_id:
+            original_date = (
+                self.__class__.all_objects.only("date").get(pk=self.pk).date
+            )
+            if original_date != self.date:
+                if self.period.is_closed:
+                    logger.error(
+                        f"Cannot edit operation date in closed period | "
+                        f"operation_id={self.pk} | date={self.date} | period={self.period}"
+                    )
+                    raise ValidationError(
+                        "Cannot edit an operation whose financial period is closed."
+                    )
+                if self.date < self.period.start_date or (
+                    self.period.end_date and self.date >= self.period.end_date
+                ):
+                    logger.error(
+                        f"Operation date outside its financial period | "
+                        f"operation_id={self.pk} | date={self.date} | period={self.period}"
+                    )
+                    raise ValidationError(
+                        "Operation date must stay within its financial period."
+                    )
         # Category enforcement — only applies when the proxy opts in via the
         # class-level config (e.g. ExpenseOperation: has_category=True). When a
         # proxy declares a category, selecting one is mandatory.
@@ -1100,6 +1126,136 @@ class Operation(
             f"date={self.date}"
         )
         return result
+
+    # ------------------------------------------------------------------
+    # Hard delete (grace window)
+    # ------------------------------------------------------------------
+
+    def is_delete_window_open(self) -> bool:
+        """True while a hard delete is still within the configured grace window.
+
+        The window runs from ``created_at`` for
+        ``settings.OPERATION_DELETE_GRACE_HOURS`` hours; after it expires the
+        operation can only be reversed or soft-deleted (admin).
+        """
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        grace = timedelta(
+            hours=getattr(settings, "OPERATION_DELETE_GRACE_HOURS", 24)
+        )
+        return timezone.now() - self.created_at <= grace
+
+    def can_be_hard_deleted_by(self, user) -> bool:
+        """Whether *user* may hard-delete this operation right now.
+
+        Presentation-only check used by the detail page; :meth:`hard_delete`
+        re-validates every rule before deleting.
+        """
+        return bool(
+            user
+            and user.is_authenticated
+            and user.is_staff
+            and self.officer_id == user.pk
+            and not self.is_reversed
+            and not self.is_reversal
+            and self.is_delete_window_open()
+        )
+
+    def hard_delete(self, officer, reason="") -> bool:
+        """Hard-delete this operation and its creation-batch dependents.
+
+        Physically removes the operation together with the rows created along
+        with it: its ledger transactions (linked through a ``GenericForeignKey``
+        so no reverse-FK guard sees them), its invoice items and its inventory
+        movement lines. Only the creating officer may do this, and only within
+        ``settings.OPERATION_DELETE_GRACE_HOURS`` of creation, so the delete is
+        a true "undo" of a fresh mistake — not a removal of settled history.
+
+        Raises ``ValidationError`` when any guard fails. ``PROTECT`` stays as
+        the database backstop: any dependent that is not collected here
+        (adjustments, valuations, later payments, reversal mirrors, …) makes
+        the physical delete fail and is reported back as an error.
+        """
+        from django.db import DEFAULT_DB_ALIAS, IntegrityError
+        from django.db import transaction as db_transaction
+        from django.db.models.deletion import Collector, ProtectedError
+
+        if not self.is_delete_window_open():
+            raise ValidationError(
+                "The hard-delete window for this operation has expired."
+            )
+        if officer is None or not officer.is_staff:
+            raise ValidationError("Only staff officers may delete operations.")
+        if self.officer_id != officer.pk:
+            raise ValidationError(
+                "Only the officer who created the operation may delete it."
+            )
+        if self.is_reversed or self.is_reversal:
+            raise ValidationError(
+                "Cannot delete an operation that is reversed or is a reversal."
+            )
+        if self.adjustments.exists():
+            raise ValidationError(
+                "Cannot delete: the operation has accounting adjustments."
+            )
+        if self.item_adjustments.exists():
+            raise ValidationError(
+                "Cannot delete: the operation has invoice item adjustments."
+            )
+        if self.capital_valuations.exists():
+            raise ValidationError(
+                "Cannot delete: the operation has capital valuations."
+            )
+        allowed_payments = 1 if self._is_one_shot_operation else 0
+        payments = getattr(self, "payment_transactions", None)
+        if payments is not None and payments.count() > allowed_payments:
+            raise ValidationError(
+                "Cannot delete: the operation has payment activity."
+            )
+        if (
+            hasattr(self, "repayment_transactions")
+            and self.repayment_transactions.count()
+        ):
+            raise ValidationError(
+                "Cannot delete: the operation has repayment activity."
+            )
+
+        # The deletion collector raises ``ProtectedError`` whenever a PROTECT
+        # dependent still exists, even when that dependent is part of the same
+        # batch — so the rows are removed leaf-up in dependency order, one
+        # model per batch, inside a single atomic block (all-or-nothing).
+        batches = (
+            list(self.get_all_transactions()),
+            list(self.movement_lines.all()),
+            list(self.items.all()),
+            [self],
+        )
+        with db_transaction.atomic():
+            try:
+                for batch in batches:
+                    if not batch:
+                        continue
+                    collector = Collector(using=DEFAULT_DB_ALIAS)
+                    collector.collect(batch)
+                    collector.delete()
+            except (IntegrityError, ProtectedError) as exc:
+                logger.error(
+                    f"Operation hard delete blocked by protected dependents | "
+                    f"operation_id={self.pk} | error={exc}"
+                )
+                raise ValidationError(
+                    "Cannot delete: the operation still has protected dependents."
+                ) from exc
+            audit_logger.info(
+                f"operation_hard_deleted | Operation:{self.pk} | "
+                f"user={officer.username} | type={self.operation_type} | "
+                f"source={self.source} | destination={self.destination} | "
+                f"amount={float(self.amount)} | date={self.date} | "
+                f"reason={reason or ''}"
+            )
+        return True
 
     # ------------------------------------------------------------------
     # Payment processing

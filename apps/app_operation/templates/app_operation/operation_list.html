@@ -131,6 +131,11 @@
                 class="text-dark">{{ op.destination.name }}</span>
               {% endif %}
             </small>
+            {% if op.description %}
+            <small class="text-muted d-block mt-2 text-break fst-italic">
+              <i class="bi bi-chat-left-text me-1"></i>{{ op.description|truncatechars:60 }}
+            </small>
+            {% endif %}
           </div>
 
           <!-- Settlement status -->

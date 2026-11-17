@@ -195,6 +195,9 @@ class OperationDetailView(View):
             "adjustments": adjustments,
             "item_adjustments": item_adjustments,
             "is_reversed": operation.is_reversed,
+            # Grace-window hard delete ("undo") — only the creating officer,
+            # while the window is open and no activity blocks the delete.
+            "can_hard_delete": operation.can_be_hard_deleted_by(request.user),
             # Non-accounting operations have no standalone pay/settle action — render
             # them as one-shot (settled at creation) so the payment UI is hidden.
             "is_one_shot_operation": operation.is_one_shot or not has_settlement,
@@ -208,6 +211,7 @@ class OperationDetailView(View):
                 else operation.get_all_transactions().none()
             ),
             "over_repayment_amount": over_repayment_amount,
+            "attachments": operation.attachments.all(),
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
         }
         return render(request, "app_operation/operation_detail.html", context)

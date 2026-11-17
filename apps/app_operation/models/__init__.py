@@ -5,6 +5,7 @@ Re-exports :class:`Operation`, :class:`OperationType`,
 ``PROXY_MAP``) for convenient import from ``apps.app_operation.models``.
 """
 
+from .attachments import OperationAttachment
 from .operation import Operation
 from .operation_type import OperationType
 from .period import FinancialPeriod
@@ -28,6 +29,7 @@ from .proxies import (
 __all__ = [
     "OperationType",
     "Operation",
+    "OperationAttachment",
     "FinancialPeriod",
     "get_operation_class",
     "PROXY_MAP",

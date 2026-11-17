@@ -12,6 +12,10 @@ from .adjustment import (
     ReverseItemAdjustmentView,
 )
 from .adjustments_list import AdjustmentsListView
+from .attachments import (
+    OperationAttachmentDownloadView,
+    OperationAttachmentUploadView,
+)
 from .create_operation import (
     BirthCreateView,
     DeathCreateView,
@@ -32,6 +36,7 @@ from .create_operation import (
     sale_submit_view,
     sale_wizard_view,
 )
+from .delete import OperationHardDeleteView
 from .detail import OperationDetailView
 from .edit import OperationUpdateView
 from .invoice_items import InvoiceItemsListView
@@ -51,6 +56,8 @@ from .reverse import OperationReverseView
 __all__ = [
     "AdjustmentsListView",
     "InvoiceItemsListView",
+    "OperationAttachmentUploadView",
+    "OperationAttachmentDownloadView",
     "OperationListView",
     "OperationUpdateView",
     "OperationCreateView",
@@ -76,6 +83,7 @@ __all__ = [
     "sale_delete_item_view",
     "sale_submit_view",
     "OperationDetailView",
+    "OperationHardDeleteView",
     "OperationReverseView",
     "RecordTransactionRepaymentView",
     "RecordTransactionPaymentView",

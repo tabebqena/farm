@@ -29,11 +29,11 @@ class LoanOperation(RepayableTransactionMixin, Operation):
     label = "Debt Issuance"
     _source_role = "url"
     _dest_role = "post"
-    can_pay = False
+    can_pay = True
     # Balance check required: the creditor fund is the real payer. Issuance can succeed
     # with insufficient balance; each individual disbursement is guarded at payment time.
     check_balance_on_payment = True
-    is_partially_payable = False
+    is_partially_payable = True
     has_category = False
     _is_one_shot_operation = False
     has_repayment = True
