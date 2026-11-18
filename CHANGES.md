@@ -15,6 +15,21 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-18 — Test media isolation
+
+### Fixed
+- **Tests no longer pollute `media/`**: test-mode settings now point
+  `MEDIA_ROOT` at a throwaway `tempfile.mkdtemp()` directory, so uploads made
+  by the test suite are discarded with the test database instead of
+  accumulating in the real media tree on every run. A new
+  `apps.app_base.tests.test_settings` guard asserts that `MEDIA_ROOT` stays
+  outside `BASE_DIR` during tests.
+- Pruned 184 orphaned uploads (`note_*.txt`, `pic_*.png`, `receipt_*.txt`) left
+  behind by earlier test runs; the three files still referenced by
+  `EntityFile` rows were kept.
+
+---
+
 ## 2026-11-17 — Operation list filters and date grouping
 
 ### Added

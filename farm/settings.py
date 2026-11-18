@@ -12,8 +12,9 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 
 import os
 from pathlib import Path
-from urllib.parse import unquote, urlparse
 import sys
+import tempfile
+from urllib.parse import unquote, urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -496,6 +497,12 @@ if TESTING:
     # Audit writes are off by default in tests (they are exercised explicitly
     # with override_settings(FARM_TRACKING_ENABLED=True)).
     FARM_TRACKING_ENABLED = False
+
+    # Uploads in tests must never land in the real MEDIA_ROOT: the test DB is
+    # rolled back, but the filesystem is not, so every run would leave orphaned
+    # files behind. Each test process (including --parallel workers) gets its
+    # own throwaway tree; the OS temp cleaner reclaims it.
+    MEDIA_ROOT = tempfile.mkdtemp(prefix="farm-test-media-")
 
     # Replace the verbose, file-backed logging config with a minimal console-only
     # one (no RotatingFileHandler I/O, no per-query SQL debug logs).
