@@ -27,6 +27,33 @@ class SerializationTests(TestCase):
         # No FKs on this model, but the shape must always be a dict.
         self.assertIsInstance(relation, dict)
 
+    def test_secret_named_fields_are_masked(self):
+        class _PasswordField:
+            name = "password"
+            is_relation = False
+            many_to_many = False
+
+            def value_from_object(self, obj):
+                return "argon2$whatever"
+
+        class _NameField:
+            name = "name"
+            is_relation = False
+            many_to_many = False
+
+            def value_from_object(self, obj):
+                return "Officer"
+
+        class _Meta:
+            concrete_fields = [_PasswordField(), _NameField()]
+
+        class _Obj:
+            _meta = _Meta()
+
+        shape = serialize_instance(_Obj())
+        self.assertEqual(shape["password"], "<redacted>")
+        self.assertEqual(shape["name"], "Officer")
+
 
 class SanitizePayloadTests(TestCase):
     def test_redacted_and_unserializable_values(self):

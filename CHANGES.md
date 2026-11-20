@@ -15,6 +15,42 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-20 — Audit replay engine (schema migration without dumpdata/loaddata)
+
+### Added
+- **`app_replay`**: a new engine that exports the provenance journal into a
+  portable, checksum-sealed JSON bundle (`farm.audit-replay` v1) and replays it
+  through the real HTTP stack into a fresh database, so a schema change can be
+  migrated by rebuilding the DB (migrate + seed + replay) instead of
+  `dumpdata`/`loaddata`. The audit app records facts; the replay app owns
+  policy, keeping a one-way dependency (`app_replay` → `app_audit`).
+- **`manage.py export_action_traces`** builds the bundle: seed fingerprint
+  (from orphan `SaveLog` rows, scoped to seed-owned models), user accounts
+  (password hashes opt-in via `--include-password-hashes`), "prelude" rows for
+  objects that untraced actions created, and the chronological list of
+  replayable traces with reconstructed wizard sessions (project setup,
+  purchase/sale). Failed, file-upload, admin (opt-out via `--exclude-admin`)
+  and hard-deleted traces are exported as `skipped` with a reason.
+- **`manage.py replay_action_traces`** re-submits every captured action
+  (remapping source primary keys through natural keys, creating users/prelude
+  rows, replaying wizard sessions) and verifies each trace by pairing its new
+  `SaveLog` rows with the source ones; a mismatch reports the form errors.
+  `ReplayRun` rows record each run. `--dry-run`, `--limit`, `--from/--to`,
+  `--stop-on-error`, `--skip-unsupported`, `--allow-existing`, `--run-seed`.
+- Verified end-to-end against the live database: 111 traces replayed, 6
+  skipped (3 file uploads, 3 hard-deleted), 0 failed; the replayed database
+  matches the source on every business field across all models.
+
+### Changed
+- **Audit redaction**: `serialize_instance` now masks credential-named fields
+  (`password`, `token`, `secret`, ...) with `<redacted>` at capture time, so no
+  `SaveLog` — and no exported bundle — ever contains a secret.
+- Replay timestamps are replay time, not source time (accepted drift), and the
+  replay generates fresh provenance: historical `SaveLog` rows are never
+  imported as live rows; the bundle file is the archive.
+
+---
+
 ## 2026-11-18 — Test media isolation
 
 ### Fixed

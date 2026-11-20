@@ -18,6 +18,25 @@ import uuid
 _MAX_STR = 8000
 _MAX_LIST = 200
 
+#: Field names whose values must never be persisted in a ``SaveLog``. A stored
+#: shape outlives the row it describes and travels in replay bundles, so a
+#: credential-shaped field is masked at capture time instead of being filtered
+#: at export time (which would miss every other reader of the journal).
+SECRET_FIELD_NAMES = frozenset(
+    {
+        "password",
+        "password1",
+        "password2",
+        "secret",
+        "token",
+        "api_key",
+        "private_key",
+    }
+)
+
+#: Placeholder written for a masked field value.
+REDACTED = "<redacted>"
+
 
 def _json_safe(value):
     """Coerce *value* into something :class:`~django.db.models.JSONField` accepts."""
@@ -45,7 +64,8 @@ def serialize_instance(obj) -> dict:
 
     Foreign keys are stored as ``{"model": "app.Model", "pk": ...}`` without any
     extra query; many-to-many and reverse relations are skipped (they are not
-    part of the row's own shape).
+    part of the row's own shape). Fields named in :data:`SECRET_FIELD_NAMES` are
+    masked with :data:`REDACTED`.
     """
     data = {}
     try:
@@ -56,6 +76,9 @@ def serialize_instance(obj) -> dict:
     for field in fields:
         try:
             if field.is_relation and field.many_to_many:
+                continue
+            if field.name in SECRET_FIELD_NAMES:
+                data[field.name] = REDACTED
                 continue
             raw = field.value_from_object(obj)
             if field.is_relation:

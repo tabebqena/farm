@@ -161,6 +161,7 @@ INSTALLED_APPS = [
     "apps.app_animal",
     "apps.app_report",
     "apps.app_audit",
+    "apps.app_replay",
 ]
 
 MIDDLEWARE = [
