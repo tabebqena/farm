@@ -15,6 +15,38 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-20 — Two-step replay verification (roundtrip test)
+
+### Added
+- **`manage.py verify_replay_roundtrip`** — the two-step replay test:
+  - Step 1 exports the current database, replays the bundle into a fresh
+    migrated+seeded database and compares the two row by row.
+  - Step 2 exports the replayed database, replays it into a third database
+    and compares all three pair by pair.
+- **`app_replay.compare`** — a raw-sqlite3 row-by-row comparator. Step 1
+  accepts only the documented differences: timestamps (replay time),
+  auto-increment shifts from grace-window hard deletes (an operation-id map
+  built by pairing operations in creation order realigns the `operation_id`
+  columns, `transaction.object_id` and the id-embedding
+  `transaction.description` texts), `app_entity_entityfile` (file-upload
+  traces are skipped on export), the fresh `auth_user` credential/date
+  columns, and the provenance tables. Step 2 compares ids as well and must be
+  byte-identical — the replayed database has no gaps, no skipped traces and
+  no file-upload rows, so replay-of-the-replay is a fixed point.
+- Guards: a database whose journal contains `replay_prelude` rows aborts the
+  pipeline instead of silently dropping them, and step 2 requires the
+  replayed database to export with zero skips.
+- Intermediate files live in `tmp/` and are removed on success (`--keep` to
+  retain them, `--db1` to verify a different source database).
+
+### Changed
+- Applied the previously pending `app_replay` migration to the development
+  database (content type + permission rows only), closing the last
+  environment-only `auth_permission` difference between a database and its
+  replay.
+
+---
+
 ## 2026-11-20 — Deterministic movement batch numbers
 
 ### Changed
