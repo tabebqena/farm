@@ -5,7 +5,6 @@ invoice items, applies the receive movements into inventory, and settles the
 vendor through the purchase payment.
 """
 
-import uuid
 from datetime import datetime
 from decimal import Decimal
 
@@ -228,7 +227,7 @@ class PurchaseOperation(AdjustableTransactionMixin, Operation):
             for item in items_data
             if (item.get("unique_id") or "").strip()
         }
-        group_key = uuid.uuid4().hex[:8]
+        group_key = InventoryMovementLine.next_batch_number(op)
         for item_data, invoice_item in zip(items_data, invoice_items):
             received_qty = Decimal(item_data.get("received_qty", "0"))
             if received_qty <= Decimal("0"):

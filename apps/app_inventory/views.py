@@ -5,7 +5,6 @@ product-template views, and the purchase-receive / sale-dispatch inventory
 movement creation, reversal and deferred-movement registration flows.
 """
 
-import uuid
 from datetime import date as today_date
 
 from django.contrib import messages
@@ -1016,7 +1015,10 @@ class ReverseInventoryMovementLineView(View):
             return response
         try:
             with db_transaction.atomic():
-                line.reverse(officer=request.user, group_key=uuid.uuid4().hex[:8])
+                line.reverse(
+                    officer=request.user,
+                    group_key=InventoryMovementLine.next_batch_number(line.operation),
+                )
             messages.success(request, _("Movement line reversed successfully."))
             return redirect("operation_detail_view", pk=line.operation_id)
         except Exception as e:
@@ -1034,7 +1036,8 @@ class ReverseInventoryMovementLineView(View):
 
 class BatchReverseInventoryMovementLinesView(View):
     """
-    Reverse all non-reversed InventoryMovementLines sharing a ``group_key``.
+    Reverse all non-reversed InventoryMovementLines sharing an operation and a
+    batch number (``group_key``).
     Wraps ``InventoryMovementLine.batch_reverse()`` in an HTTP request/response
     cycle.
     """
@@ -1048,9 +1051,10 @@ class BatchReverseInventoryMovementLinesView(View):
             return redirect("entity_list")
         return None
 
-    def _load_lines(self, group_key):
-        """Load the non-reversed lines sharing the group key."""
+    def _load_lines(self, operation_pk, group_key):
+        """Load the non-reversed lines of *operation_pk* in batch *group_key*."""
         lines = InventoryMovementLine.objects.filter(
+            operation_id=operation_pk,
             group_key=group_key,
             reversal_of__isnull=True,
         ).select_related("operation")
@@ -1058,11 +1062,11 @@ class BatchReverseInventoryMovementLinesView(View):
         if not lines.exists():
             messages.error(
                 self.request,
-                _("No movement lines found for the given group key."),
+                _("No movement lines found for the given batch."),
             )
             return None, redirect("operation_list_view")
 
-        # All lines should belong to the same operation — use the first one
+        # All lines belong to the same operation by construction.
         operation = lines[0].operation
         return lines, None
 
@@ -1071,8 +1075,8 @@ class BatchReverseInventoryMovementLinesView(View):
         response = self._ensure_officer()
         if response is not None:
             return response
-        group_key = kwargs["group_key"]
-        lines, response = self._load_lines(group_key)
+        operation_pk, group_key = kwargs["operation_pk"], kwargs["group_key"]
+        lines, response = self._load_lines(operation_pk, group_key)
         if response is not None:
             return response
         assert lines is not None
@@ -1083,12 +1087,12 @@ class BatchReverseInventoryMovementLinesView(View):
         )
 
     def post(self, request, *args, **kwargs):
-        """Reverse all lines sharing the group key after confirmation."""
+        """Reverse all lines sharing the batch number after confirmation."""
         response = self._ensure_officer()
         if response is not None:
             return response
-        group_key = kwargs["group_key"]
-        lines, response = self._load_lines(group_key)
+        operation_pk, group_key = kwargs["operation_pk"], kwargs["group_key"]
+        lines, response = self._load_lines(operation_pk, group_key)
         if response is not None:
             return response
         assert lines is not None
@@ -1219,7 +1223,7 @@ class RegisterDeferredMovementsView(View):
                 self._deferred_form_context(form, operation),
             )
 
-        group_key = uuid.uuid4().hex[:8]
+        group_key = InventoryMovementLine.next_batch_number(operation)
 
         try:
             with db_transaction.atomic():

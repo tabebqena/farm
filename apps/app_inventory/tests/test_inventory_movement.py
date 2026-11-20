@@ -859,6 +859,90 @@ class InventoryMovementModelContractTest(TestCase):
 
     # --- immutability (IM1–IM4) -------------------------------------------
 
+    def test_next_batch_number_counts_batches_per_operation(self):
+        """The batch number is per-operation, sequential and replay-stable."""
+        purchase = make_operation(
+            source=self.project,
+            destination=self.vendor,
+            officer=self.officer,
+            proxy_class=PurchaseOperation,
+            operation_type=OperationType.PURCHASE,
+        )
+        item = make_invoice_item(purchase, self.template, quantity=Decimal("6.00"))
+        self.assertEqual(
+            InventoryMovementLine.next_batch_number(purchase), 1
+        )
+        for batch in (1, 2):
+            InventoryMovementLine.objects.create(
+                operation=purchase,
+                invoice_item=item,
+                quantity=Decimal("1.00"),
+                date=date.today(),
+                officer=self.officer,
+                group_key=batch,
+            )
+        self.assertEqual(
+            InventoryMovementLine.next_batch_number(purchase), 3
+        )
+
+        # A soft-deleted line's batch number is never reused.
+        stale = InventoryMovementLine.objects.create(
+            operation=purchase,
+            invoice_item=item,
+            quantity=Decimal("1.00"),
+            date=date.today(),
+            officer=self.officer,
+            group_key=3,
+        )
+        stale.delete()
+        self.assertEqual(
+            InventoryMovementLine.next_batch_number(purchase), 4
+        )
+
+    def test_next_batch_number_is_scoped_to_the_operation(self):
+        """Another operation's batches do not influence this one's numbers."""
+        purchase = make_operation(
+            source=self.project,
+            destination=self.vendor,
+            officer=self.officer,
+            proxy_class=PurchaseOperation,
+            operation_type=OperationType.PURCHASE,
+        )
+        other = make_operation(
+            source=self.project,
+            destination=self.vendor,
+            officer=self.officer,
+            proxy_class=PurchaseOperation,
+            operation_type=OperationType.PURCHASE,
+        )
+        item = make_invoice_item(purchase, self.template, quantity=Decimal("1.00"))
+        other_item = make_invoice_item(other, self.template, quantity=Decimal("1.00"))
+        InventoryMovementLine.objects.create(
+            operation=purchase,
+            invoice_item=item,
+            quantity=Decimal("1.00"),
+            date=date.today(),
+            officer=self.officer,
+            group_key=5,
+        )
+        InventoryMovementLine.objects.create(
+            operation=other,
+            invoice_item=other_item,
+            quantity=Decimal("1.00"),
+            date=date.today(),
+            officer=self.officer,
+            group_key=5,
+        )
+        self.assertEqual(InventoryMovementLine.next_batch_number(purchase), 6)
+        self.assertEqual(InventoryMovementLine.next_batch_number(other), 6)
+
+    def test_reverse_without_number_gets_batch_of_one(self):
+        """Reversing a single line without a number makes it a batch of one."""
+        line = self._make_received_line()
+        expected = InventoryMovementLine.next_batch_number(line.operation)
+        reversed_line = line.reverse(officer=self.officer)
+        self.assertEqual(reversed_line.group_key, expected)
+
     def test_movement_line_operation_is_immutable_after_save(self):
         """IM1 — changing ``operation`` after save raises ValidationError."""
         line = self._make_received_line()
@@ -942,7 +1026,7 @@ class InventoryMovementModelContractTest(TestCase):
 
     def test_batch_reverse_by_group_key(self):
         """MS4 — ``batch_reverse`` reverses every non-reversed line sharing a
-        group key and is idempotent on a second pass."""
+        batch number and is idempotent on a second pass."""
         purchase = make_operation(
             source=self.project,
             destination=self.vendor,
@@ -951,7 +1035,7 @@ class InventoryMovementModelContractTest(TestCase):
             operation_type=OperationType.PURCHASE,
         )
         item = make_invoice_item(purchase, self.template, quantity=Decimal("3.00"))
-        group_key = "contractbatch"
+        group_key = 1
         lines = [
             InventoryMovementLine.objects.create(
                 operation=purchase,
@@ -965,10 +1049,19 @@ class InventoryMovementModelContractTest(TestCase):
         ]
 
         created = InventoryMovementLine.batch_reverse(
-            InventoryMovementLine.objects.filter(group_key=group_key),
+            InventoryMovementLine.objects.filter(
+                operation=purchase, group_key=group_key
+            ),
             officer=self.officer,
         )
         self.assertEqual(len(created), 3)
+        self.assertEqual(
+            set(
+                InventoryMovementLine.objects.filter(reversal_of__in=lines)
+                .values_list("group_key", flat=True)
+            ),
+            {2},
+        )
         for line in lines:
             self.assertTrue(
                 InventoryMovementLine.objects.filter(reversal_of=line).exists()
@@ -976,7 +1069,9 @@ class InventoryMovementModelContractTest(TestCase):
 
         # A second pass must not create duplicate reversals.
         created2 = InventoryMovementLine.batch_reverse(
-            InventoryMovementLine.objects.filter(group_key=group_key),
+            InventoryMovementLine.objects.filter(
+                operation=purchase, group_key=group_key
+            ),
             officer=self.officer,
         )
         self.assertEqual(created2, [])

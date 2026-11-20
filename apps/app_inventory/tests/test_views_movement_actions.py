@@ -135,8 +135,8 @@ class MovementActionViewsTest(TestCase):
 
     # --- batch reverse view (MS4) ------------------------------------------
 
-    def _make_grouped_lines(self, group_key="grp123456", count=3):
-        """*count* inbound lines sharing *group_key*."""
+    def _make_grouped_lines(self, group_key=1, count=3):
+        """*count* inbound lines sharing batch number *group_key*."""
         purchase = make_operation(
             source=self.project,
             destination=self.vendor,
@@ -163,11 +163,12 @@ class MovementActionViewsTest(TestCase):
         return purchase
 
     def test_batch_reverse_success(self):
-        """MS4 — a staff POST reverses every line sharing the group key."""
+        """MS4 — a staff POST reverses every line sharing the batch number."""
         purchase = self._make_grouped_lines()
         self.client.login(username="officer_actions", password="testpass")
         url = reverse(
-            "batch_reverse_inventory_movement_lines", kwargs={"group_key": "grp123456"}
+            "batch_reverse_inventory_movement_lines",
+            kwargs={"operation_pk": purchase.pk, "group_key": 1},
         )
 
         response = self.client.post(url)
@@ -177,7 +178,7 @@ class MovementActionViewsTest(TestCase):
             reverse("operation_detail_view", kwargs={"pk": purchase.pk}),
         )
         originals = InventoryMovementLine.objects.filter(
-            group_key="grp123456", reversal_of__isnull=True
+            operation=purchase, group_key=1, reversal_of__isnull=True
         )
         self.assertEqual(originals.count(), 3)
         for line in originals:
@@ -187,10 +188,11 @@ class MovementActionViewsTest(TestCase):
 
     def test_batch_reverse_requires_officer(self):
         """A non-staff user cannot batch-reverse a group."""
-        self._make_grouped_lines()
+        purchase = self._make_grouped_lines()
         self.client.login(username="clerk_actions", password="testpass")
         url = reverse(
-            "batch_reverse_inventory_movement_lines", kwargs={"group_key": "grp123456"}
+            "batch_reverse_inventory_movement_lines",
+            kwargs={"operation_pk": purchase.pk, "group_key": 1},
         )
 
         response = self.client.post(url)

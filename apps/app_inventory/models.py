@@ -613,13 +613,12 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         the caller holds the product locks (``Product.lock_ids``) and runs
         inside an atomic block. Returns the number of lines created.
         """
-        import uuid
         from decimal import Decimal
 
         from apps.app_inventory.models import InventoryMovementLine, ProductTemplate
 
         template = self.product_template
-        group_key = group_key or uuid.uuid4().hex[:8]
+        group_key = group_key or InventoryMovementLine.next_batch_number(operation)
         products = list(self.products.all())
         created_count = 0
 
@@ -1124,12 +1123,13 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
         related_name="reversed_by",
         verbose_name=_("reversal of"),
     )
-    group_key = models.CharField(
-        _("group key"),
-        max_length=32,
-        blank=True,
-        default="",
-        help_text=_("Short hex string grouping lines created together."),
+    group_key = models.PositiveIntegerField(
+        _("batch number"),
+        help_text=_(
+            "Sequential batch number within the operation (1, 2, 3, ...). "
+            "Lines created together in one submission share the number; a "
+            "line created on its own is a batch of one."
+        ),
     )
     officer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -1365,6 +1365,45 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
             self.product = products[0]
         super().save(*args, **kwargs)
 
+    @classmethod
+    def next_batch_number(cls, operation) -> int:
+        """The next free batch number for *operation* (1, 2, 3, ...).
+
+        Batch numbers are assigned per operation, in creation order, so the
+        same action sequence always produces the same numbers — including
+        during a replay, where the grace-window hard delete removes whole
+        operations on both sides instead of individual batches.
+
+        Counts every row (soft-deleted included) so a deleted line's batch
+        number is never reused. Callers must run inside the same atomic block
+        as the line creation — a concurrent batch would compute the same
+        number and merge the two batches on the batch-reverse screen.
+        """
+        highest = (
+            cls.all_objects.filter(operation=operation)
+            .order_by("-group_key")
+            .values_list("group_key", flat=True)
+            .first()
+        )
+        return (highest or 0) + 1
+
+    def full_clean(self, exclude=None, validate_unique=True, validate_constraints=True):
+        """Validate the line, first assigning its batch number when missing.
+
+        Every line belongs to a batch: a caller that did not pass a number
+        gets the operation's next one, so a single line is a batch of one.
+        Runs here — before the field validation that rejects a ``None`` — so
+        direct ``full_clean()`` calls, model-form validation and ``save()``
+        (which validates on every write) all see a number.
+        """
+        if self.group_key is None and self.operation_id is not None:
+            self.group_key = type(self).next_batch_number(self.operation)
+        super().full_clean(
+            exclude=exclude,
+            validate_unique=validate_unique,
+            validate_constraints=validate_constraints,
+        )
+
     def reverse(self, officer, date=None, group_key=None):
         """
         Create a reversal line that negates this one.  Stock queries exclude
@@ -1382,7 +1421,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
             date=date or today_date.today(),
             notes=_("Reversal of movement line %(pk)s") % {"pk": self.pk},
             reversal_of=self,
-            group_key=group_key or "",
+            group_key=group_key,
             officer=officer,
         )
 
@@ -1391,13 +1430,20 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
         """
         Reverse every line in the *lines* queryset.
 
+        All lines must belong to the same operation; the reversal lines form
+        one new batch, numbered after the operation's existing batches.
         Returns the list of newly created reversal lines.
         """
         created = []
+        if not lines:
+            return created
+        batch_number = cls.next_batch_number(lines[0].operation)
         for line in lines:
             if not cls.objects.filter(reversal_of=line).exists():
                 created.append(
-                    line.reverse(officer=officer, date=date, group_key="batch")
+                    line.reverse(
+                        officer=officer, date=date, group_key=batch_number
+                    )
                 )
         return created
 

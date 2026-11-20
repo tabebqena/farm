@@ -105,6 +105,36 @@ plus a serialization redaction test in `apps/app_audit/tests/test_context.py`.
   transactions 121, expense lines 29, adjustments 2.
 - `manage.py test apps.app_audit apps.app_replay --parallel=8` → 161 tests OK.
 
+## Follow-up: deterministic movement batch numbers (2026-11-20, v1.16.0)
+
+The random 8-hex `InventoryMovementLine.group_key` was the last business
+column that differed between a database and its replay. Replaced with a
+per-operation batch number (Option A of the follow-up analysis):
+
+- `group_key` is now `PositiveIntegerField` **not null** — every line belongs
+  to a batch; lines created in one submission share the number (1, 2, 3, ...
+  within their operation) and a single line is a batch of one. A missing
+  number is auto-assigned in `full_clean()` via `next_batch_number()` (counts
+  soft-deleted rows, per operation, so it is replay-deterministic and immune
+  to the grace-window hard delete).
+- The batch-reverse URL now scopes by operation
+  (`/movement-lines/batch-reverse/<operation_pk>/<group_key>/`) since batch
+  numbers are only unique within their operation.
+- Migrations `0020` (backfill existing random keys → 1..N per operation in
+  creation order, raw SQL to avoid journal noise) and `0021` (number any
+  unnumbered rows, then NOT NULL). Production data had zero unnumbered lines.
+- All generation sites switched to `next_batch_number`: purchase, sale,
+  birth/death/consumption, deferred movements, single-line and batch
+  reversal (one shared number per reversal batch), the movement formset and
+  the `create_movements` fallback.
+- **Re-verified end-to-end**: export → fresh migrate+seed → replay =
+  111 replayed, 0 failed, and the raw per-column diff now shows
+  `inventorymovementline` differing only in `operation_id` (the accepted
+  id-renumbering ripple) — `group_key` is byte-identical across the two DBs.
+- Tests: 1814 unit tests OK (`apps`, parallel 10); new coverage for
+  `next_batch_number` (per-op scope, soft-deleted rows, batch-of-one
+  reversals) and the scoped batch-reverse URL.
+
 ## Debugging log (root causes fixed during development)
 
 - Seed-category mapping, undone/hard-deleted traces (op #8/#13/#40),

@@ -15,6 +15,25 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-20 — Deterministic movement batch numbers
+
+### Changed
+- **`InventoryMovementLine.group_key` is now a per-operation batch number**
+  instead of a random 8-hex string: `PositiveIntegerField`, not null, lines
+  created in one submission share the number (1, 2, 3, ... within their
+  operation) and a line created on its own is a batch of one. A missing
+  number is auto-assigned in `full_clean()` (`next_batch_number()`), so every
+  line always belongs to a batch. Migrations 0020/0021 backfill existing rows
+  and make the column non-null (production data had no unnumbered lines).
+- The batch-reverse URL now scopes by operation:
+  `/movement-lines/batch-reverse/<operation_pk>/<group_key>/`, so two
+  operations can both have a batch "1" without ambiguity.
+- Batch numbers are replay-deterministic (assigned in action order, per
+  operation, unaffected by the grace-window hard delete), which removes
+  `group_key` from the differences between a database and its replay.
+
+---
+
 ## 2026-11-20 — Audit replay engine (schema migration without dumpdata/loaddata)
 
 ### Added

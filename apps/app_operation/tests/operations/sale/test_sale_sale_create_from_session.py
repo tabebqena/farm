@@ -92,7 +92,7 @@ class SaleCreateFromSessionStockTest(TestCase):
             date=date.today(),
             officer=self.officer,
             notes="",
-            group_key="setup",
+            group_key=1,
         )
         return product
 
@@ -189,7 +189,7 @@ class SaleCreateFromSessionStockTest(TestCase):
             date=date.today(),
             officer=self.officer,
             notes="",
-            group_key="setup",
+            group_key=1,
         )
 
         op = SaleOperation.create_from_session(

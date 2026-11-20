@@ -286,9 +286,9 @@ class InventoryOperationMixin:
         Every line is validated (``full_clean``) before save so the ownership
         and availability guards also apply to these auto-created movements.
         """
-        import uuid
+        from apps.app_inventory.models import InventoryMovementLine
 
-        group_key = uuid.uuid4().hex[:8]
+        group_key = InventoryMovementLine.next_batch_number(self)
         self._lock_selected_products(bound_formset)
 
         for form in bound_formset.forms:
@@ -489,8 +489,15 @@ class InventoryOperationMixin:
             OperationType.DEATH,
             OperationType.CONSUMPTION,
         ):
+            from apps.app_inventory.models import InventoryMovementLine
+
+            # All reversal lines form one batch, numbered after the
+            # operation's existing batches.
+            batch_number = InventoryMovementLine.next_batch_number(self)
             for line in self.movement_lines.filter(reversal_of__isnull=True):
-                line.reverse(officer=officer, date=date)
+                line.reverse(
+                    officer=officer, date=date, group_key=batch_number
+                )
 
 
 class Operation(

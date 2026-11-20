@@ -5,7 +5,6 @@ items, applies the dispatch movements out of inventory, and records the client
 payment.
 """
 
-import uuid
 from datetime import datetime
 from decimal import Decimal
 
@@ -163,7 +162,9 @@ class SaleOperation(AdjustableTransactionMixin, Operation):
         op.save()
 
         # ── 3. Resolve the seller's existing products & record movements ──
-        group_key = uuid.uuid4().hex[:8]
+        from apps.app_inventory.models import InventoryMovementLine
+
+        group_key = InventoryMovementLine.next_batch_number(op)
 
         # Concurrency: lock the products being sold so concurrent sales on the
         # same stock serialize (SELECT ... FOR UPDATE; no-op on SQLite).

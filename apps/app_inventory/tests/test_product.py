@@ -167,7 +167,7 @@ class ProductTest(TestCase):
             date=date.today(),
             officer=self.officer,
             notes="",
-            group_key="val",
+            group_key=1,
         )
         if capital_gain:
             op = make_operation(

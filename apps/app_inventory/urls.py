@@ -83,7 +83,7 @@ urlpatterns = [
         name="reverse_inventory_movement_line",
     ),
     path(
-        "movement-lines/batch-reverse/<str:group_key>/",
+        "movement-lines/batch-reverse/<int:operation_pk>/<int:group_key>/",
         views.BatchReverseInventoryMovementLinesView.as_view(),
         name="batch_reverse_inventory_movement_lines",
     ),

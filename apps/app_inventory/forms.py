@@ -5,7 +5,6 @@ variants), inventory movement lines for purchase receive / sale dispatch, and
 the deferred-movement registration form used by the inventory flows.
 """
 
-import uuid
 from datetime import date
 from decimal import Decimal
 
@@ -494,6 +493,9 @@ class InventoryMovementLineForm(LoggingFormMixin, forms.ModelForm):
         empty_label="— select —",
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
+    # The batch number is assigned by the formset / model save, never typed,
+    # so the hidden input stays optional even though the column is not.
+    group_key = forms.IntegerField(required=False, widget=forms.HiddenInput())
 
     class Meta:
         model = InventoryMovementLine
@@ -507,7 +509,6 @@ class InventoryMovementLineForm(LoggingFormMixin, forms.ModelForm):
                     "inputmode": "decimal",
                 }
             ),
-            "group_key": forms.HiddenInput(),
         }
 
     def __init__(self, *args, operation=None, **kwargs):
@@ -530,14 +531,18 @@ class BaseInventoryMovementLineFormSet(BaseModelFormSet):
     Passes ``operation`` down to each form so the invoice_item dropdown is
     filtered to items belonging to the current operation.
 
-    Auto-generates a ``group_key`` (a short hex string) that is applied to all
+    Auto-assigns the operation's next batch number (``group_key``) to all
     newly created lines, allowing the UI to group lines that were created
     together in a single submission.
     """
 
     def __init__(self, *args, operation=None, **kwargs):
         self.operation = operation
-        self.group_key = uuid.uuid4().hex[:8]  # shared key for this batch
+        self.group_key = (
+            InventoryMovementLine.next_batch_number(operation)
+            if operation is not None
+            else None
+        )
         super().__init__(*args, **kwargs)
 
     def get_form_kwargs(self, index):

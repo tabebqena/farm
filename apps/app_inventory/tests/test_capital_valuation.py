@@ -103,7 +103,7 @@ class ProductCapitalValuationModelTest(TestCase):
             date=date.today(),
             officer=self.officer,
             notes="",
-            group_key="val",
+            group_key=1,
         )
         return product
 
