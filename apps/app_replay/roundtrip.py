@@ -9,6 +9,14 @@ database, and compare all three pair by pair. The second database has no
 hard-delete gaps, no file-upload rows and no skipped traces, so the step-2
 comparison includes the ``id`` columns and must be byte-identical.
 
+With ``dumpdata=True`` the pipeline additionally runs ``manage.py dumpdata``
+(JSON) on each of the three databases and keeps the results as
+``roundtrip-db1.json``/``roundtrip-db2.json``/``roundtrip-db3.json`` in the
+work directory, so an external diff tool can compare them. Those raw dumps
+carry the same documented differences the comparator accepts (replay-time
+timestamps, the hard-delete id ripple in db1, fresh provenance rows) — for a
+clean external diff, compare db2 against db3, which is byte-identical.
+
 Guards: a database whose journal contains ``replay_prelude`` rows cannot be
 re-exported (prelude rows are not part of any bundle), so the pipeline aborts
 instead of silently dropping them; the same goes for step 2 when the replayed
@@ -140,6 +148,7 @@ def run_roundtrip(
     db1_url: str | None,
     workdir: Path,
     keep: bool = False,
+    dumpdata: bool = False,
     runner: Callable = subprocess.run,
     stdout: Callable = print,
 ) -> RoundtripResult:
@@ -148,7 +157,8 @@ def run_roundtrip(
     ``runner`` receives ``(args, env, cwd, capture_output, text)`` like
     :func:`subprocess.run`; tests inject a fake. On success the intermediate
     databases and bundles are removed unless *keep* is set; on failure they
-    are kept for inspection.
+    are kept for inspection. With *dumpdata*, a ``manage.py dumpdata`` JSON
+    file is written for each database and always kept.
     """
     workdir.mkdir(parents=True, exist_ok=True)
     manage = [sys.executable, str(settings.BASE_DIR / "manage.py")]
@@ -174,6 +184,21 @@ def run_roundtrip(
             quiet=quiet,
         )
 
+    def dump(db_path_env: dict, name: str) -> Path:
+        """Run ``manage.py dumpdata`` against one database and keep the file."""
+        path = workdir / f"roundtrip-{name}.json"
+        run(
+            db_path_env,
+            "dumpdata",
+            "--format",
+            "json",
+            "-o",
+            str(path),
+            quiet=True,
+        )
+        stdout(f"Wrote {path}")
+        return path
+
     # ── Step 1: export DB1 → replay into DB2 → compare ────────────────────
     run(db1_env, "export_action_traces", "-o", str(bundle1_path))
     doc1 = bundle.load(bundle1_path)
@@ -184,12 +209,16 @@ def run_roundtrip(
         f"{len(doc1['traces'])} trace(s), "
         f"{len(doc1.get('skipped', []))} skipped, 0 prelude row(s)",
     )
+    if dumpdata:
+        dump(db1_env, "db1")
 
     db2_path.unlink(missing_ok=True)
     run(db2_env, "migrate", "--no-input", quiet=True)
     run(db2_env, "seed", quiet=True)
     run(db2_env, "replay_action_traces", str(bundle1_path))
     record("step 1: replay into db2", True)
+    if dumpdata:
+        dump(db2_env, "db2")
 
     operation_ct = _operation_content_type_id(db1_path)
     if _operation_content_type_id(db2_path) != operation_ct:
@@ -229,6 +258,8 @@ def run_roundtrip(
     run(db3_env, "seed", quiet=True)
     run(db3_env, "replay_action_traces", str(bundle2_path))
     record("step 2: replay into db3", True)
+    if dumpdata:
+        dump(db3_env, "db3")
 
     if _operation_content_type_id(db3_path) != operation_ct:
         raise RoundtripError(

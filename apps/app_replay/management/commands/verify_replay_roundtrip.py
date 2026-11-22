@@ -41,6 +41,17 @@ class Command(BaseCommand):
             help="Keep the intermediate databases and bundles after the run.",
         )
         parser.add_argument(
+            "--dumpdata",
+            action="store_true",
+            help=(
+                "Also run 'manage.py dumpdata' (JSON) on each of the three "
+                "databases. The files (roundtrip-db1.json, roundtrip-db2.json, "
+                "roundtrip-db3.json in the work directory) are kept so an "
+                "external diff tool can compare them; db2 vs db3 is the clean "
+                "pair (db1 carries the hard-delete id ripple)."
+            ),
+        )
+        parser.add_argument(
             "--db1",
             default=None,
             help="Database URL of the source database (default: the database "
@@ -53,6 +64,7 @@ class Command(BaseCommand):
                 db1_url=options["db1"],
                 workdir=Path(options["workdir"]),
                 keep=options["keep"],
+                dumpdata=options["dumpdata"],
                 stdout=lambda text: self.stdout.write(text),
             )
         except (roundtrip.RoundtripError, compare.ComparisonError, bundle.BundleError) as exc:

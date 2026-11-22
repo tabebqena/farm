@@ -15,6 +15,25 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-22 — `--dumpdata` output for external comparison
+
+### Added
+- **`verify_replay_roundtrip --dumpdata`** — the roundtrip pipeline now also
+  runs `manage.py dumpdata` (JSON) on each of the three databases and keeps
+  the results in the work directory:
+  - `roundtrip-db1.json` — the source database,
+  - `roundtrip-db2.json` — the step-1 replay,
+  - `roundtrip-db3.json` — the step-2 replay.
+  The dump files are kept even without `--keep` (they are the deliverable;
+  the intermediate databases and bundles still clean up). For an external
+  diff tool the clean pair is db2 vs db3 — byte-identical business data, the
+  only differences being the fresh session keys and provenance rows
+  (`new_shape` snapshots with embedded replay timestamps, `duration_ms`,
+  `ReplayRun` metadata). db1 additionally carries the documented hard-delete
+  id ripple and the file-upload rows.
+
+---
+
 ## 2026-11-20 — Two-step replay verification (roundtrip test)
 
 ### Added

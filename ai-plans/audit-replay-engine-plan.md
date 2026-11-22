@@ -177,6 +177,25 @@ The user's 2-step test, built as `manage.py verify_replay_roundtrip`
 - Tests: 146 `app_replay` tests OK (35 new: comparator, pipeline with a fake
   subprocess runner, command output/errors).
 
+## Follow-up: `--dumpdata` for external comparison (2026-11-22, v1.18.0)
+
+The user wanted raw `manage.py dumpdata` output for each of the three
+databases so a third-party diff tool can compare them:
+
+- `verify_replay_roundtrip --dumpdata` writes `roundtrip-db{1,2,3}.json`
+  (JSON, one object per line) into the work directory after each database
+  reaches its final state, and always keeps them (the intermediate DBs and
+  bundles still clean up unless `--keep`).
+- Live-DB check of what an external diff sees:
+  - db1 vs db2: 1440 vs 1420 rows — the documented classes (entityfile ×3,
+    hard-delete ripple, timestamps, provenance).
+  - db2 vs db3: same row set; differing rows are only fresh session keys,
+    `app_audit.savelog.new_shape` (snapshots whose embedded timestamps are
+    replay time), `actiontrace.duration_ms` and the `replayrun` metadata
+    (`bundle_path`, `bundle_sha256`, `replayed_at`) — zero business columns.
+- Tests: 147 `app_replay` tests OK (new coverage for the dumpdata sequence,
+  env routing and retention without `--keep`).
+
 ## Debugging log (root causes fixed during development)
 
 - Seed-category mapping, undone/hard-deleted traces (op #8/#13/#40),

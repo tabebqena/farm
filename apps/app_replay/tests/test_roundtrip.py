@@ -53,6 +53,15 @@ class FakeRunner:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(bundle.dumps(doc), encoding="utf-8")
             return Completed(0, f"Wrote {path}", "")
+        if "dumpdata" in args:
+            path = Path(args[args.index("-o") + 1])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                '[{"model": "auth.user", "pk": 1, '
+                '"fields": {"username": "officer"}}]',
+                encoding="utf-8",
+            )
+            return Completed(0, "", "")
         if "replay_action_traces" in args:
             source = self.replay_files.get(url)
             if source is not None:
@@ -220,6 +229,48 @@ class RoundtripPipelineTests(SimpleTestCase):
         self.assertTrue((self.workdir / "roundtrip-step1.json").exists())
         self.assertTrue((self.workdir / "roundtrip-step2.json").exists())
 
+    def test_dumpdata_writes_and_keeps_three_json_dumps(self):
+        result = self._run(dumpdata=True)
+        self.assertTrue(result.ok)
+
+        bundle1 = self.workdir / "roundtrip-step1.json"
+        bundle2 = self.workdir / "roundtrip-step2.json"
+        dump1 = self.workdir / "roundtrip-db1.json"
+        dump2 = self.workdir / "roundtrip-db2.json"
+        dump3 = self.workdir / "roundtrip-db3.json"
+        commands = [args[2:] for args, _ in self.runner.calls]
+        self.assertEqual(
+            commands,
+            [
+                ["export_action_traces", "-o", str(bundle1)],
+                ["dumpdata", "--format", "json", "-o", str(dump1)],
+                ["migrate", "--no-input"],
+                ["seed"],
+                ["replay_action_traces", str(bundle1)],
+                ["dumpdata", "--format", "json", "-o", str(dump2)],
+                ["export_action_traces", "-o", str(bundle2)],
+                ["migrate", "--no-input"],
+                ["seed"],
+                ["replay_action_traces", str(bundle2)],
+                ["dumpdata", "--format", "json", "-o", str(dump3)],
+            ],
+        )
+        urls = [env.get("DJANGO_DATABASE_URL") for _, env in self.runner.calls]
+        self.assertEqual(urls[0], self.db1_url)
+        self.assertEqual(urls[1], self.db1_url)
+        self.assertEqual(urls[5], self.db2_url)
+        self.assertEqual(urls[10], self.db3_url)
+
+        # The dumps are the deliverable: kept even without --keep, while the
+        # intermediate databases and bundles are removed.
+        for dump in (dump1, dump2, dump3):
+            self.assertTrue(dump.exists())
+            self.assertIn("auth.user", dump.read_text(encoding="utf-8"))
+        self.assertFalse(self.db2.exists())
+        self.assertFalse(self.db3.exists())
+        self.assertFalse(bundle1.exists())
+        self.assertFalse(bundle2.exists())
+
     def test_source_with_prelude_rows_aborts(self):
         self.runner.export_docs[self.db1_url] = _bundle_doc(prelude=2)
         with self.assertRaises(RoundtripError) as ctx:
@@ -346,8 +397,9 @@ class VerifyRoundtripCommandTests(SimpleTestCase):
             ]
         )
         out = StringIO()
-        call_command("verify_replay_roundtrip", stdout=out)
+        call_command("verify_replay_roundtrip", dumpdata=True, stdout=out)
         self.assertIn("Roundtrip verification passed", out.getvalue())
+        self.assertTrue(run.call_args.kwargs["dumpdata"])
 
     @mock.patch("apps.app_replay.roundtrip.run_roundtrip")
     def test_failure_raises_command_error(self, run):
