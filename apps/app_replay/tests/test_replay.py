@@ -140,6 +140,80 @@ class SeedMappingTests(TestCase):
         self.assertTrue(report.ok)
 
 
+class SeedTimestampPatchTests(TestCase):
+    def test_patch_writes_the_bundle_timestamps_onto_seeded_rows(self):
+        category = FinancialCategory.objects.create(name="Patched", aspect="EXPENSE")
+        doc = empty_doc(
+            seed={
+                "rows": [
+                    {
+                        "model": "app_entity.financialcategory",
+                        "source_pk": str(category.pk),
+                        "natural_key": ["Patched"],
+                        "new_shape": {},
+                        "created_at": "2020-01-01T00:00:00+00:00",
+                        "updated_at": "2020-01-02T00:00:00+00:00",
+                        "deleted_at": None,
+                    }
+                ],
+                "fingerprint": {},
+            }
+        )
+        lines = []
+        replay._patch_seed_timestamps(doc, lines.append)
+        category.refresh_from_db()
+        self.assertEqual(
+            category.created_at,
+            datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
+        )
+        self.assertEqual(
+            category.updated_at,
+            datetime.datetime(2020, 1, 2, tzinfo=datetime.timezone.utc),
+        )
+        self.assertIn("timestamps restored on 1 row", lines[0])
+
+    def test_patch_skips_rows_without_timestamps(self):
+        category = FinancialCategory.objects.create(name="Bare", aspect="EXPENSE")
+        before = category.updated_at
+        doc = empty_doc(
+            seed={
+                "rows": [
+                    {
+                        "model": "app_entity.financialcategory",
+                        "source_pk": str(category.pk),
+                        "natural_key": ["Bare"],
+                        "new_shape": {},
+                    }
+                ],
+                "fingerprint": {},
+            }
+        )
+        lines = []
+        replay._patch_seed_timestamps(doc, lines.append)
+        category.refresh_from_db()
+        self.assertEqual(category.updated_at, before)
+        self.assertEqual(lines, [])
+
+    def test_patch_skips_rows_that_do_not_resolve(self):
+        doc = empty_doc(
+            seed={
+                "rows": [
+                    {
+                        "model": "app_entity.financialcategory",
+                        "source_pk": "9",
+                        "natural_key": ["Ghost"],
+                        "new_shape": {},
+                        "created_at": "2020-01-01T00:00:00+00:00",
+                    }
+                ],
+                "fingerprint": {},
+            }
+        )
+        lines = []
+        replay._patch_seed_timestamps(doc, lines.append)
+        self.assertEqual(lines, [])
+
+
 class UserApplicationTests(TestCase):
     def test_creates_missing_user_with_unusable_password(self):
         doc = empty_doc(
@@ -556,6 +630,98 @@ class ReplayFlowTests(TestCase):
         replayed = Entity.objects.get(name="Replay Person")
         self.assertNotEqual(replayed.pk, created.pk)
         self.assertTrue(ReplayRun.objects.exists())
+
+    @override_settings(FARM_TRACKING_ENABLED=True)
+    def test_replayed_rows_keep_the_source_timestamps(self):
+        officer = make_user(username="officer")
+        client = Client(SERVER_NAME="localhost")
+        client.force_login(officer)
+        client.post(
+            reverse("person_create"),
+            {
+                "name": "Stamped Person",
+                "description": "",
+                "is_vendor": "on",
+                "is_worker": "",
+                "is_client": "",
+                "is_shareholder": "",
+                "is_internal": "",
+                "active": "on",
+            },
+        )
+        created = Entity.objects.get(name="Stamped Person")
+        source_created_at = created.created_at
+        source_updated_at = created.updated_at
+        doc = export.build_bundle()
+        created.delete()
+
+        report = replay.replay_bundle(doc, allow_existing=True)
+        self.assertTrue(report.ok, report.failures)
+        replayed = Entity.objects.get(name="Stamped Person")
+        self.assertEqual(replayed.created_at, source_created_at)
+        self.assertEqual(replayed.updated_at, source_updated_at)
+
+    @override_settings(FARM_TRACKING_ENABLED=True)
+    def test_replayed_trace_keeps_the_source_trace_time(self):
+        officer = make_user(username="officer")
+        client = Client(SERVER_NAME="localhost")
+        client.force_login(officer)
+        client.post(
+            reverse("person_create"),
+            {
+                "name": "Traced Person",
+                "description": "",
+                "is_vendor": "on",
+                "is_worker": "",
+                "is_client": "",
+                "is_shareholder": "",
+                "is_internal": "",
+                "active": "on",
+            },
+        )
+        doc = export.build_bundle()
+        source_trace_time = doc["traces"][0]["created_at"]
+        last_trace_id = ActionTrace.objects.order_by("-id").first().pk
+        Entity.objects.get(name="Traced Person").delete()
+
+        report = replay.replay_bundle(doc, allow_existing=True)
+        self.assertTrue(report.ok, report.failures)
+        replayed_trace = ActionTrace.objects.filter(pk__gt=last_trace_id).first()
+        self.assertIsNotNone(replayed_trace)
+        self.assertEqual(
+            replayed_trace.created_at,
+            datetime.datetime.fromisoformat(source_trace_time),
+        )
+
+    def test_prelude_row_is_recreated_with_its_timestamps_and_deleted_at(self):
+        """A soft-deleted prelude row keeps its stamps and stays soft-deleted."""
+        rows = [
+            {
+                "model": "app_entity.entity",
+                "source_pk": "77",
+                "new_shape": {
+                    "name": "Deleted Prelude",
+                    "entity_type": EntityType.PERSON,
+                    "active": True,
+                    "created_at": "2020-01-01T00:00:00+00:00",
+                    "updated_at": "2020-01-02T00:00:00+00:00",
+                    "deleted_at": "2020-01-03T00:00:00+00:00",
+                },
+            }
+        ]
+        mapping: dict = {}
+        pending = replay._apply_prelude(rows, mapping, replay.ReplayReport())
+        self.assertEqual(pending, [])
+        created = Entity.all_objects.get(pk=mapping["app_entity.entity"][77])
+        self.assertEqual(
+            created.created_at,
+            datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
+        )
+        self.assertEqual(
+            created.deleted_at,
+            datetime.datetime(2020, 1, 3, tzinfo=datetime.timezone.utc),
+        )
+        self.assertFalse(Entity.objects.filter(pk=created.pk).exists())
 
     @override_settings(FARM_TRACKING_ENABLED=True)
     def test_actor_missing_from_bundle_fails_cleanly(self):

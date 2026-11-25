@@ -15,6 +15,46 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-25 — Replayable timestamps (export/replay copies the original stamps)
+
+### Changed
+- **`BaseModel.created_at` / `updated_at` no longer use `auto_now_add` /
+  `auto_now`.** They are plain columns with `default=timezone.now` (and
+  `editable=False` so they stay out of forms and skip validation):
+  `created_at` is filled only at creation, and `BaseModel.save()` re-stamps
+  `updated_at` on every update (partial saves via `update_fields` included).
+  Because the fields are ordinary writable columns, the replay engine can
+  write the source database's original values back.
+- The export/replay pipeline now **copies `created_at` / `updated_at` /
+  `deleted_at` from the old database to the new one**:
+  - save entries carry the journaled timestamps; the replay installs them as
+    a per-request queue (`apps.app_base.timestamps`) that `BaseModel.save()`
+    consumes save-by-save (proxy models match on their concrete label, and
+    kind drift — a pre-journal row logged as ``update`` — falls back to
+    model-only matching);
+  - the replayed provenance `ActionTrace` is pointed back at the source
+    trace time so re-exports reconstruct wizard sessions with the same
+    "rows that existed when the trace ran" filter;
+  - seed rows carry their timestamps in the bundle and are patched onto the
+    freshly seeded target rows (raw SQL, formatted the way Django's SQLite
+    backend stores datetimes);
+  - prelude rows keep their timestamps — a soft-deleted prelude row is now
+    recreated already-soft-deleted instead of live.
+- Reversal counter-documents no longer clone the original's timestamps (the
+  clone in `_get_reverse_kwargs` was previously masked by `auto_now`); they
+  get their own fresh stamps.
+- The roundtrip comparator **now compares the three timestamp columns** in
+  both steps (step 2 remains byte-identical), and the operation-id map
+  verifies timestamps per pair. Old bundles without the new keys still
+  replay exactly as before (format stays v1).
+
+### Verified
+- Live roundtrip re-verified with timestamps compared: **29/29 tables in all
+  three comparisons** — the replayed database carries the source's exact
+  `created_at` / `updated_at` / `deleted_at` values, seed rows included.
+
+---
+
 ## 2026-11-25 — Batch numbers and origins on auto-written rows
 
 ### Added

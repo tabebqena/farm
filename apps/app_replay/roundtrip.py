@@ -13,9 +13,10 @@ With ``dumpdata=True`` the pipeline additionally runs ``manage.py dumpdata``
 (JSON) on each of the three databases and keeps the results as
 ``roundtrip-db1.json``/``roundtrip-db2.json``/``roundtrip-db3.json`` in the
 work directory, so an external diff tool can compare them. Those raw dumps
-carry the same documented differences the comparator accepts (replay-time
-timestamps, the hard-delete id ripple in db1, fresh provenance rows) — for a
-clean external diff, compare db2 against db3, which is byte-identical.
+carry the same documented differences the comparator accepts (the
+hard-delete id ripple in db1, fresh provenance rows, fresh user credentials)
+— for a clean external diff, compare db2 against db3, which is
+byte-identical, timestamps included.
 
 Guards: a database whose journal contains ``replay_prelude`` rows cannot be
 re-exported (prelude rows are not part of any bundle), so the pipeline aborts

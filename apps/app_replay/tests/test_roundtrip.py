@@ -119,25 +119,28 @@ def _source_db_tables():
 
 
 def _replayed_db_tables():
-    """DB2/DB3: contiguous ids, no entityfile, fresh user hash."""
+    """DB2/DB3: contiguous ids, no entityfile, fresh user hash.
+
+    Timestamps match the source exactly: the replay preserves them.
+    """
     tables = _source_db_tables()
     tables["app_operation_operation"] = (
         tables["app_operation_operation"][0],
         [
-            (1, "2026-11-20", "2026-11-20", None, "PURCHASE", 100),
-            (2, "2026-11-20", "2026-11-20", None, "PURCHASE", 300),
+            (1, "2026-01-01", "2026-01-01", None, "PURCHASE", 100),
+            (2, "2026-01-03", "2026-01-03", None, "PURCHASE", 300),
         ],
     )
     tables["app_inventory_inventorymovementline"] = (
         tables["app_inventory_inventorymovementline"][0],
         [
-            (1, "2026-11-20", "2026-11-20", None, 1, "1.00"),
-            (2, "2026-11-20", "2026-11-20", None, 2, "2.00"),
+            (1, "2026-01-01", "2026-01-01", None, 1, "1.00"),
+            (2, "2026-01-03", "2026-01-03", None, 2, "2.00"),
         ],
     )
     tables["app_transaction_transaction"] = (
         tables["app_transaction_transaction"][0],
-        [(1, "2026-11-20", "2026-11-20", None, 1, "2", "Payment for Purchase #2")],
+        [(1, "2026-01-01", "2026-01-01", None, 1, "2", "Payment for Purchase #2")],
     )
     tables["app_entity_entityfile"] = (["id", "title"], [])
     tables["auth_user"] = (

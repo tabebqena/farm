@@ -144,6 +144,65 @@ def _map_seed_rows(doc: dict, mapping: dict) -> None:
         mapping.setdefault(row["model"], {})[int(source_pk)] = found.pk
 
 
+def _sqlite_timestamp_text(value: str) -> str:
+    """Format an ISO-8601 string the way Django's SQLite backend stores it.
+
+    The comparator reads the raw column text, so a patched timestamp must
+    match the exact representation Django writes for ORM saves: a naive UTC
+    datetime rendered with ``str()`` (space separator, no offset, trailing
+    zeros dropped). The source rows were written by the ORM, so the patched
+    values must look identical byte for byte.
+    """
+    from django.utils import timezone
+
+    parsed = datetime.datetime.fromisoformat(value)
+    if timezone.is_aware(parsed):
+        parsed = timezone.make_naive(parsed, datetime.timezone.utc)
+    return str(parsed)
+
+
+def _patch_seed_timestamps(doc: dict, out) -> None:
+    """Copy the source seed rows' timestamps onto the target's seeded rows.
+
+    The target re-seeds its own rows at replay time, so their timestamps are
+    the seed's, not the source's. The bundle's seed section carries the
+    original values; here they are written back onto the rows the natural-key
+    resolution matched. Deliberately raw SQL: the alternative (ORM re-save)
+    would re-run business ``save()`` hooks — an ``Entity.save()`` syncs
+    financial periods — and fabricate rows the source never had, and it would
+    also re-stamp ``updated_at``. No provenance rows are touched (provenance
+    tables are never compared).
+    """
+    from django.db import connection
+
+    formatter = _sqlite_timestamp_text if connection.vendor == "sqlite" else lambda value: value
+    patched = 0
+    with connection.cursor() as cursor:
+        for row in doc.get("seed", {}).get("rows", []):
+            if not (row.get("created_at") or row.get("updated_at") or row.get("deleted_at")):
+                continue
+            target = _resolve_natural(row["model"], row["natural_key"])
+            if target is None:
+                continue
+            sets = []
+            params = []
+            for column in ("created_at", "updated_at", "deleted_at"):
+                value = row.get(column)
+                if value:
+                    sets.append(f"{column} = %s")
+                    params.append(formatter(value))
+            if not sets:
+                continue
+            cursor.execute(
+                f"UPDATE {target._meta.db_table} "
+                f"SET {', '.join(sets)} WHERE id = %s",
+                [*params, target.pk],
+            )
+            patched += 1
+    if patched:
+        out(f"seed: timestamps restored on {patched} row(s)")
+
+
 # --------------------------------------------------------------------------- #
 # Users
 # --------------------------------------------------------------------------- #
@@ -269,11 +328,18 @@ def _shape_kwargs(label: str, shape: dict, mapping: dict) -> dict:
     model = django_apps.get_model(label)
     kwargs = {}
     for field in model._meta.concrete_fields:
-        if field.name in {"id", "created_at", "updated_at", "deleted_at"}:
+        if field.name == "id":
             continue
         if field.name not in shape:
             continue
         value = shape[field.name]
+        if field.name in {"created_at", "updated_at", "deleted_at"}:
+            # The shape stores ISO strings; parse them so the create keeps
+            # the source row's timestamps (a soft-deleted prelude row is
+            # recreated already-soft-deleted).
+            if value:
+                kwargs[field.name] = datetime.datetime.fromisoformat(value)
+            continue
         if field.is_relation:
             if isinstance(value, dict) and value.get("pk") is not None:
                 related_label = (value.get("model") or "").lower()
@@ -480,6 +546,9 @@ def replay_bundle(
                 + (" ..." if len(gaps) > 20 else "")
                 + "\nRun 'manage.py seed' first (or pass --run-seed)."
             )
+
+    if not dry_run:
+        _patch_seed_timestamps(doc, out)
 
     users = _apply_users(doc, report) if not dry_run else {}
     if report.users_without_password:
@@ -694,9 +763,35 @@ def _replay_trace(entry, mapping, users, client) -> None:
     last_id = (
         SaveLog.objects.order_by("-id").values_list("id", flat=True).first() or 0
     )
+    last_trace_id = (
+        ActionTrace.objects.order_by("-id").values_list("id", flat=True).first() or 0
+    )
 
-    with translation.override(language):
-        response = client.post(url, data=data)
+    # The source's save entries carry their original timestamps; install them
+    # so every BaseModel.save() the replayed request performs re-stamps the
+    # row with the source's values instead of the replay time. The queue is
+    # consumed save-by-save (model+kind, model-only fallback) and cleared
+    # even when the submission raises.
+    from apps.app_base.timestamps import clear_save_timestamps, push_save_timestamps
+
+    push_save_timestamps(entry.get("saves", []))
+    try:
+        with translation.override(language):
+            response = client.post(url, data=data)
+    finally:
+        clear_save_timestamps()
+
+    # The replayed action's provenance trace is stamped with the replay time;
+    # point it back at the source time so a later export reconstructs wizard
+    # sessions with the same "rows that existed when the trace ran" filter as
+    # the source (business rows now carry their original timestamps, and the
+    # filter compares them against the trace's created_at).
+    source_created = entry.get("created_at")
+    if source_created:
+        trace = ActionTrace.objects.filter(id__gt=last_trace_id).order_by("id").first()
+        if trace is not None:
+            trace.created_at = datetime.datetime.fromisoformat(source_created)
+            trace.save(update_fields=["created_at"])
 
     if response.status_code not in (200, 302, 303):
         raise TraceFailed(

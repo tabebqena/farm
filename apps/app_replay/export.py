@@ -159,6 +159,22 @@ def build_seed() -> dict:
             "new_shape": log.new_shape or {},
         })
 
+    # Timestamps: the target seeds its own rows at replay time, so their
+    # timestamps are the seed's, not the source's. Read the live rows (not
+    # the journal) so a seed row updated out-of-band keeps its final
+    # ``updated_at``; the replay patches the values back onto the seeded rows.
+    for (label, _key), row in rows.items():
+        try:
+            model = django_apps.get_model(label)
+            live = model._base_manager.filter(pk=row["source_pk"]).first()
+        except LookupError:
+            continue
+        if live is None:
+            continue
+        for name in ("created_at", "updated_at", "deleted_at"):
+            value = getattr(live, name, None)
+            row[name] = value.isoformat() if value else None
+
     fingerprint: dict[str, list[str]] = {}
     for (label, _key), row in sorted(rows.items()):
         fingerprint.setdefault(label, []).append(key_text(label, row["natural_key"]))
@@ -169,13 +185,20 @@ def build_seed() -> dict:
 # Trace entries
 # --------------------------------------------------------------------------- #
 def _save_entry(log: SaveLog) -> dict:
+    shape = log.new_shape or {}
     return {
         "model": _label(log.app_label, log.model),
         "object_id": str(log.object_id),
         "kind": log.kind,
         "is_derived": bool(log.is_derived),
         "role": log.role,
-        "new_shape": log.new_shape or {},
+        "new_shape": shape,
+        # Original timestamps for the replay to stamp back onto the row. They
+        # come from the journal's post-save shape, so the row's final values
+        # are the last save's — exactly what the replayed row converges to.
+        "created_at": shape.get("created_at"),
+        "updated_at": shape.get("updated_at"),
+        "deleted_at": shape.get("deleted_at"),
     }
 
 

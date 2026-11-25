@@ -387,6 +387,16 @@ class TransactionReversalTests(TestCase):
         self.assertEqual(reversal.reversal_of, self.tx)
         self.assertTrue(reversal.is_reversal)
 
+    def test_reversal_gets_its_own_timestamps(self):
+        """A reversal is a new record — it must not clone the original's stamps."""
+        original_created = self.tx.created_at
+        original_updated = self.tx.updated_at
+        reversal = self.tx.reverse(officer=self.officer)
+
+        self.assertNotEqual(reversal.created_at, original_created)
+        self.assertNotEqual(reversal.updated_at, original_updated)
+        self.assertIsNone(reversal.deleted_at)
+
     def test_reversal_swaps_source_and_target(self):
         """Reversal should have source and target swapped"""
         reversal = self.tx.reverse(officer=self.officer)

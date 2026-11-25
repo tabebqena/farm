@@ -81,11 +81,24 @@ class BaseModel(models.Model):
     timestamps, soft-delete support via ``deleted_at``, and full validation on
     every ``save()``. ``delete()`` always soft-deletes: it stamps ``deleted_at``
     and re-saves, so rows are never physically removed.
+
+    The timestamps are plain columns with ``default=timezone.now`` (the former
+    ``auto_now_add`` / ``auto_now``): ``created_at`` is filled only at
+    creation and ``updated_at`` is re-stamped on every update by ``save()``.
+    Because they are ordinary fields, the replay engine can write the original
+    values back — see :mod:`apps.app_base.timestamps`.
     """
 
     id: models.BigAutoField
-    created_at = models.DateTimeField(_("created at"), auto_now_add=True)
-    updated_at = models.DateTimeField(_("updated at"), auto_now=True)
+    # ``editable=False`` is what the auto flags used to imply: the fields stay
+    # out of model forms and skip validation (a not-yet-defaulted ``None``
+    # must not fail the ``full_clean()`` that runs on every save).
+    created_at = models.DateTimeField(
+        _("created at"), default=timezone.now, editable=False
+    )
+    updated_at = models.DateTimeField(
+        _("updated at"), default=timezone.now, editable=False
+    )
     deleted_at = models.DateTimeField(
         _("deleted at"), null=True, blank=True, default=None
     )
@@ -143,17 +156,58 @@ class BaseModel(models.Model):
         for f, f_args, f_kwargs in post_save_tasks:
             f(*f_args, **f_kwargs)
 
+    def _apply_replay_timestamps(self, kind) -> list:
+        """Apply the pending replay timestamp override for this save, if any.
+
+        Returns the list of timestamp field names that were written (empty
+        when the queue has no entry for this record). The replay runner
+        installs the source's save entries with
+        :func:`apps.app_base.timestamps.push_save_timestamps`; each
+        ``save()`` consumes the next matching entry so the replayed row
+        keeps the source's ``created_at`` / ``updated_at`` / ``deleted_at``.
+        Entries never carry a ``deleted_at`` except for soft deletes, so
+        applying whichever values are present is always safe.
+        """
+        from .timestamps import parse_iso, pop_save_timestamps
+
+        # The journal (and therefore the queue entries) records proxy models
+        # under their concrete model — the same rule `record_save` applies.
+        concrete = (self._meta.concrete_model or type(self))._meta
+        entry = pop_save_timestamps(concrete.label_lower, kind)
+        if entry is None:
+            return []
+        applied = []
+        for name in ("created_at", "updated_at", "deleted_at"):
+            value = parse_iso(entry.get(name))
+            if value is not None:
+                setattr(self, name, value)
+                applied.append(name)
+        return applied
+
     def save(self, *args, **kwargs):
         """Validate, save, record provenance and run post-save tasks atomically.
 
         The whole sequence runs inside one transaction so the row, its audit
         ``SaveLog`` (and the ``ActionTrace`` flushed on the first write of a
         traced request) commit or roll back together.
+
+        ``updated_at`` is re-stamped on every update (the former ``auto_now``);
+        ``created_at`` keeps its creation-time default (the former
+        ``auto_now_add``). A replay override — installed by the replay engine
+        via :mod:`apps.app_base.timestamps` — wins over the stamp so replayed
+        rows carry the source's original timestamps.
         """
         with db_transaction.atomic():
             self.full_clean()
             provenance_kind = kwargs.pop("provenance_kind", None)
             kind = provenance_kind or ("create" if self._state.adding else "update")
+            stamped = self._apply_replay_timestamps(kind)
+            if not stamped and not self._state.adding:
+                self.updated_at = timezone.now()
+                stamped = ["updated_at"]
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None and stamped:
+                kwargs["update_fields"] = set(update_fields) | set(stamped)
             rv = super().save(
                 force_insert=kwargs.get("force_insert", False),
                 force_update=kwargs.get("force_update", False),
@@ -450,6 +504,14 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
             if field.primary_key:
                 continue
             name = field.name
+
+            # Timestamps are per-record: a reversal is a new record and must
+            # get its own created_at / updated_at (and never clone a
+            # deleted_at — a live record's is always None, but the skip keeps
+            # the contract explicit). The former auto_now flags used to mask
+            # this clone; the fields are plain now, so the skip is required.
+            if name in {"created_at", "updated_at", "deleted_at"}:
+                continue
 
             if name in overwrite:
                 kwargs[name] = overwrite[name]

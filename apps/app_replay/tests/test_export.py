@@ -72,6 +72,20 @@ class SeedFingerprintTests(TestCase):
         )
         self.assertEqual(export.build_seed()["rows"], [])
 
+    def test_seed_rows_carry_the_row_timestamps(self):
+        category = FinancialCategory.objects.create(name="Seed Feed", aspect="EXPENSE")
+        SaveLog.objects.create(
+            app_label="app_entity",
+            model="financialcategory",
+            object_id=str(category.pk),
+            kind="create",
+            new_shape={"name": "Seed Feed", "aspect": "EXPENSE"},
+        )
+        row = export.build_seed()["rows"][0]
+        self.assertEqual(row["created_at"], category.created_at.isoformat())
+        self.assertEqual(row["updated_at"], category.updated_at.isoformat())
+        self.assertIsNone(row["deleted_at"])
+
 
 class UserExportTests(TestCase):
     def setUp(self):
@@ -112,6 +126,34 @@ class TraceEntryTests(TestCase):
         entry = export._trace_entry(trace)
         self.assertEqual(entry["payload"], {"name": ["A"]})
         self.assertEqual(entry["saves"][0]["model"], "app_entity.entity")
+
+    def test_save_entries_carry_the_row_timestamps(self):
+        trace = make_trace("person_create")
+        make_save(
+            trace,
+            "entity",
+            1,
+            new_shape={
+                "name": "Stamped",
+                "created_at": "2020-01-01T00:00:00+00:00",
+                "updated_at": "2020-01-02T00:00:00+00:00",
+                "deleted_at": None,
+            },
+        )
+        entry = export._trace_entry(trace)
+        save = entry["saves"][0]
+        self.assertEqual(save["created_at"], "2020-01-01T00:00:00+00:00")
+        self.assertEqual(save["updated_at"], "2020-01-02T00:00:00+00:00")
+        self.assertIsNone(save["deleted_at"])
+
+    def test_save_entries_without_timestamp_shape_omit_them(self):
+        trace = make_trace("person_create")
+        make_save(trace, "entity", 1, new_shape={"name": "Bare"})
+        entry = export._trace_entry(trace)
+        save = entry["saves"][0]
+        self.assertIsNone(save["created_at"])
+        self.assertIsNone(save["updated_at"])
+        self.assertIsNone(save["deleted_at"])
 
     def test_unsupported_view_is_flagged(self):
         trace = make_trace("no_such_view")

@@ -259,6 +259,51 @@ current data — executed before the User-model migration:
 - Tests: Transaction batch/origin unit tests + movement-line origin tests;
   migrations are coverage-omitted. Full suite pending at time of writing.
 
+## Follow-up: replayable timestamps (2026-11-25, v1.21.0)
+
+The user asked to stop the export/replay from erasing and re-stamping
+`created_at` / `updated_at` / `deleted_at`, so the replayed database carries
+the source's exact timestamps:
+
+- **Model change**: `BaseModel` drops `auto_now_add` / `auto_now` for
+  `default=timezone.now` + `editable=False` (`editable=False` is what the
+  auto flags implied — it keeps the fields out of forms and out of
+  `full_clean()` validation, which would otherwise reject a not-yet-defaulted
+  `None`). `BaseModel.save()` re-stamps `updated_at` on every update (the
+  former `auto_now`), including partial `update_fields` saves; `created_at`
+  keeps its creation-time default. `_get_reverse_kwargs` now skips the three
+  columns — previously `auto_now` masked the clone, so reversal records
+  would have inherited the original's stamps.
+- **Override mechanism** (`apps/app_base/timestamps.py`): a thread-local
+  queue the replay runner installs around each replayed POST; every
+  `BaseModel.save()` consumes the next matching entry (model+kind, then
+  model-only for pre-journal kind drift) and applies the source values.
+  Matches on the *concrete* model label — the first live roundtrip failed
+  because operations are proxy models and `label_lower` is the proxy's.
+- **Export**: save entries carry the journaled timestamps
+  (`SaveLog.new_shape`), seed rows carry theirs (read from the live rows —
+  an out-of-band update keeps its final `updated_at` only in the table).
+  Bundle stays v1 with optional keys; old bundles replay unchanged.
+- **Replay**: seed timestamps are patched onto the freshly seeded rows with
+  raw SQL (an ORM re-save would re-run `Entity.save()`'s period sync and
+  fabricate rows) formatted exactly the way Django's SQLite backend stores
+  datetimes (naive UTC, space separator) — the first attempt wrote ISO
+  strings and the raw-text comparator flagged every seed table. The replayed
+  `ActionTrace.created_at` is pointed back at the source trace time, because
+  `adapters._created_before()` filters session reconstruction by it: with
+  replayed business rows carrying past timestamps but traces carrying replay
+  time, a later export saw "rows that existed when the trace ran" wrongly
+  (2 phantom prelude rows killed step 2). Prelude rows now keep their
+  timestamps, and a soft-deleted prelude row is recreated already-soft-deleted.
+- **Comparator**: timestamp columns are now compared in both steps (step 2
+  stays byte-identical, ids included); `build_operation_id_map` verifies the
+  timestamps per pair. `auth_user` credential columns remain the only
+  accepted value differences.
+- **Live proof**: roundtrip re-run after each fix; final run is 29/29 tables
+  in all three comparisons with timestamps compared. Full suite: 1884 tests
+  OK (19 new: BaseModel override/stamping tests, reversal timestamp
+  regression, export/seed/prelude/flow timestamp tests, proxy-label test).
+
 ## Debugging log (root causes fixed during development)
 
 - Seed-category mapping, undone/hard-deleted traces (op #8/#13/#40),

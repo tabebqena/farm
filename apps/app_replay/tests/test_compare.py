@@ -213,23 +213,23 @@ class CompareDatabasesTests(SimpleTestCase):
             "app_operation_operation": (
                 ["id", "created_at", "updated_at", "deleted_at", "operation_type", "amount"],
                 [
-                    (1, "2026-11-20", "2026-11-20", None, "PURCHASE", 100),
-                    (2, "2026-11-20", "2026-11-20", None, "PURCHASE", 300),
+                    (1, "2026-01-01", "2026-01-01", None, "PURCHASE", 100),
+                    (2, "2026-01-03", "2026-01-03", None, "PURCHASE", 300),
                 ],
             ),
             "app_inventory_inventorymovementline": (
                 ["id", "created_at", "updated_at", "deleted_at", "operation_id", "quantity"],
                 [
-                    (1, "2026-11-20", "2026-11-20", None, 1, "1.00"),
-                    (2, "2026-11-20", "2026-11-20", None, 2, "2.00"),
+                    (1, "2026-01-01", "2026-01-01", None, 1, "1.00"),
+                    (2, "2026-01-03", "2026-01-03", None, 2, "2.00"),
                 ],
             ),
             "app_transaction_transaction": (
                 ["id", "created_at", "updated_at", "deleted_at", "content_type_id", "object_id", "description"],
                 [
-                    (1, "2026-11-20", "2026-11-20", None, 1, "1", "Payment for Purchase #1"),
-                    (2, "2026-11-20", "2026-11-20", None, 1, "2", "Issuance transaction for (PurchaseOperation) (2)"),
-                    (3, "2026-11-20", "2026-11-20", None, 33, "3", "Adjustment for item 3"),
+                    (1, "2026-01-01", "2026-01-01", None, 1, "1", "Payment for Purchase #1"),
+                    (2, "2026-01-03", "2026-01-03", None, 1, "2", "Issuance transaction for (PurchaseOperation) (2)"),
+                    (3, "2026-01-03", "2026-01-03", None, 33, "3", "Adjustment for item 3"),
                 ],
             ),
             "app_entity_entityfile": (["id", "title"], []),
@@ -293,7 +293,7 @@ class CompareDatabasesTests(SimpleTestCase):
         names = {table.table for table in report.tables}
         self.assertNotIn("app_audit_savelog", names)
 
-    def test_only_timestamp_differences_pass(self):
+    def test_timestamp_differences_are_reported(self):
         src, tgt, base, tgt_user = self._gap_scenario()
         identical = {**base, **src}
         drifted = {**base, **src}  # everything identical, timestamps differ
@@ -308,7 +308,13 @@ class CompareDatabasesTests(SimpleTestCase):
         drifted["app_operation_operation"] = (columns, rows)
         self._write_both(identical, drifted)
         report = compare_databases(self.src, self.tgt, Rules())
-        self.assertTrue(report.ok, report.tables)
+        self.assertFalse(report.ok)
+        lines = next(
+            table
+            for table in report.tables
+            if table.table == "app_operation_operation"
+        )
+        self.assertTrue(any("created_at" in diff for diff in lines.diffs))
 
     def test_business_diff_is_reported(self):
         src, tgt, base, tgt_user = self._gap_scenario()
@@ -391,7 +397,7 @@ class CompareDatabasesTests(SimpleTestCase):
         )
         extra_tgt = {**base, **tgt_user, **tgt}
         extra_tgt["app_transaction_transaction"][1].append(
-            (4, "2026-11-20", "2026-11-20", None, 33, "3", "Entity #3 note")
+            (4, "2026-01-01", "2026-01-01", None, 33, "3", "Entity #3 note")
         )
         self._write_both(extra_src, extra_tgt)
         report = compare_databases(self.src, self.tgt, self._step1_rules())

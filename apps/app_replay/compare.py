@@ -2,13 +2,13 @@
 
 The two-step replay test compares databases table by table and column by
 column, using multiset (``Counter``) equality so rows are matched by content,
-not by primary key.
+not by primary key. Timestamps are compared like every other column: the
+export/replay pipeline preserves the source's ``created_at`` / ``updated_at``
+/ ``deleted_at`` (seed rows included), so they must match.
 
 Step 1 compares the live database with a replay of it. The only accepted
 differences are the documented ones:
 
-* timestamps — ``created_at``/``updated_at``/``deleted_at`` are stamped with
-  the replay time;
 * auto-increment ids — the source may have gaps left by grace-window hard
   deletes, so ids (and the ``operation_id`` references, the
   ``transaction.object_id`` values and the ``transaction.description`` texts
@@ -22,8 +22,8 @@ differences are the documented ones:
 
 Step 2 compares the replay with a replay of the replay. The second database
 has no gaps, no skipped traces and no file-upload rows, so the same comparison
-with the ``id`` columns included must be byte-identical (the operation-id map
-it builds is necessarily the identity map).
+with the ``id`` columns included must be byte-identical — timestamps included
+(the operation-id map it builds is necessarily the identity map).
 """
 
 import dataclasses
@@ -37,8 +37,6 @@ NULL = "<NULL>"
 
 PROVENANCE_PREFIXES = ("app_audit_", "app_replay_")
 IGNORED_TABLE_PREFIXES = ("django_", "sqlite_")
-
-TIMESTAMP_COLUMNS = frozenset({"created_at", "updated_at", "deleted_at"})
 
 #: ``transaction.description`` embeds operation ids in these shapes, always in
 #: the trailing position of the text; a matched number is rewritten only when
@@ -69,7 +67,7 @@ class Rules:
     traces and whose target must therefore be empty.
     """
 
-    ignore_columns: frozenset = TIMESTAMP_COLUMNS | frozenset({"id"})
+    ignore_columns: frozenset = frozenset({"id"})
     empty_target_tables: frozenset = frozenset()
     operation_id_map: Mapping[int, int] | None = None
     operation_content_type_id: int | None = None
@@ -79,14 +77,16 @@ class Rules:
 
 
 #: Step 1: the live database vs its replay — ids may shift (hard-delete gaps),
-#: file-upload rows exist only in the source.
+#: file-upload rows exist only in the source. Timestamps must match: the
+#: export/replay pipeline preserves them.
 STEP1_RULES = Rules(
     empty_target_tables=frozenset({"app_entity_entityfile"}),
 )
 
 #: Step 2: replay vs replay of the replay — ids are compared; the only accepted
-#: differences are timestamps and the fresh user credential/date columns.
-STEP2_RULES = Rules(ignore_columns=TIMESTAMP_COLUMNS)
+#: differences are the fresh user credential/date columns. Timestamps are
+#: compared and must be byte-identical.
+STEP2_RULES = Rules(ignore_columns=frozenset())
 
 
 def _connect(path: Path | str) -> sqlite3.Connection:
@@ -160,8 +160,9 @@ def build_operation_id_map(
     Both sides list the same operations in the same creation order (a
     grace-window hard delete removes whole operations on the source, which is
     exactly the gap this map realigns). The pairing is verified pairwise: every
-    non-timestamp, non-id column must be equal for each pair, otherwise the
-    databases are too different for the map to be trustworthy.
+    column except ``id`` — the three timestamps included — must be equal for
+    each pair, otherwise the databases are too different for the map to be
+    trustworthy.
     """
     src = _connect(src_path)
     tgt = _connect(tgt_path)
@@ -186,7 +187,7 @@ def build_operation_id_map(
             )
 
         check_columns = sorted(
-            _columns(src, "app_operation_operation") - TIMESTAMP_COLUMNS - {"id"}
+            _columns(src, "app_operation_operation") - {"id"}
         )
         if not check_columns:
             raise ComparisonError(
