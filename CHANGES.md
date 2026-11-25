@@ -15,6 +15,37 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-25 — Batch numbers and origins on auto-written rows
+
+### Added
+- **`batch_number`** on Transaction, InvoiceItem, ExpenseLine,
+  ProductCapitalValuation, InvoiceItemAdjustment(+Line): the write-event
+  number scoped to the parent (operation or adjustment) — rows created by
+  one action share the number (1, 2, 3, ...), a lone row is a batch of one.
+- **`origin`** (AUTO/MANUAL) on the same tables plus InventoryMovementLine
+  (which keeps `group_key` as its batch column): AUTO = written by the
+  action that created the parent, MANUAL = any later action (payments,
+  repayments, deferred movements, reversals, item adjustments).
+- Both columns are assigned implicitly by the creating code (defaulted in
+  `full_clean()`, shared per event via `next_batch_number()`/the creation
+  formset) so the values are replay-deterministic. Existing rows are
+  backfilled from the provenance journal — origin via the create-SaveLog
+  trace vs the parent's creation trace (orphaned creations that the parent
+  action then updated count as AUTO), batch one per trace — because
+  `created_at` does not cluster per event (each save stamps its own
+  microsecond, verified on the live data).
+- `Transaction.create`/payment/repayment flows and the purchase/sale/
+  expense/capital-valuation creation sites pass the shared batch and
+  `AUTO`; issuance + one-shot payment share one batch through a stashed
+  event batch on the parent.
+
+### Changed
+- Re-verified the live roundtrip with the new columns: 29/29 tables in all
+  three comparisons (step 2 byte-identical, ids included) — the backfill
+  equals what the replay assigns.
+
+---
+
 ## 2026-11-25 — Seamless user export/replay
 
 ### Changed

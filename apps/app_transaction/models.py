@@ -20,8 +20,10 @@ from django.db import transaction as db_transaction
 from django.forms import ValidationError
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.logging_utils import audit_logger, logger
+from apps.app_base.batch import Origin
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
 from apps.app_base.models import BaseModel
 from apps.app_transaction.transaction_type import TransactionType
@@ -104,6 +106,28 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         related_name="transactions_supervised",
     )
 
+    #: Batch number within the owning document (operation/adjustment): rows
+    #: created in one action share the number (1, 2, 3, ...).
+    batch_number = models.PositiveIntegerField(
+        _("batch number"),
+        blank=True,
+        editable=False,
+        help_text=_(
+            "Sequential batch number within the document (1, 2, 3, ...). "
+            "Transactions created in one action share the number; one created "
+            "on its own is a batch of one."
+        ),
+    )
+    #: AUTO = written by the action that created the document, MANUAL = later.
+    origin = models.CharField(
+        _("origin"),
+        max_length=8,
+        choices=Origin.choices,
+        blank=True,
+        editable=False,
+        help_text=_("AUTO when written with the document, MANUAL for later actions."),
+    )
+
     @property
     def owner(self):
         """The document (operation/adjustment) this transaction belongs to."""
@@ -139,6 +163,54 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         logger.debug("Transaction validation passed")
         return super().clean()
 
+    @classmethod
+    def _next_batch_number(cls, content_type_id, object_id) -> int:
+        """Next free batch number for the document identified by
+        *content_type_id*/*object_id* (1, 2, 3, ...).
+
+        Counts every row (soft-deleted included) so a deleted transaction's
+        batch number is never reused, and the sequence is replay-stable.
+        """
+        highest = (
+            cls.all_objects.filter(
+                content_type_id=content_type_id, object_id=object_id
+            )
+            .order_by("-batch_number")
+            .values_list("batch_number", flat=True)
+            .first()
+        )
+        return (highest or 0) + 1
+
+    @classmethod
+    def next_batch_number(cls, document) -> int:
+        """Next free transaction batch number for *document* (operation or
+        adjustment)."""
+        ct = ContentType.objects.get_for_model(document.__class__)
+        return cls._next_batch_number(ct.pk, document.pk)
+
+    def full_clean(
+        self, exclude=None, validate_unique=True, validate_constraints=True
+    ):
+        """Default the origin/batch before validating.
+
+        Every transaction belongs to a batch of its document: a caller that
+        did not pass a number gets the document's next one, and an origin
+        that is not given is MANUAL (a later action). Multi-row creation
+        events pass an explicit shared batch instead of relying on this
+        per-row fallback.
+        """
+        if not self.origin:
+            self.origin = Origin.MANUAL
+        if self.batch_number is None and self.content_type_id and self.object_id:
+            self.batch_number = type(self)._next_batch_number(
+                self.content_type_id, self.object_id
+            )
+        super().full_clean(
+            exclude=exclude,
+            validate_unique=validate_unique,
+            validate_constraints=validate_constraints,
+        )
+
     @staticmethod
     def create(
         source: "Entity",
@@ -150,6 +222,8 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         description="",
         note="",
         date=None,
+        origin=None,
+        batch_number=None,
     ):
         """Create a validated Transaction between two funds.
 
@@ -205,6 +279,8 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
             description=description or f"Transaction for {document.description}",
             note=note,
             date=resolved_date,
+            origin=origin,
+            batch_number=batch_number,
         )
         logger.debug(f"Transaction created | transaction_pk={tx.pk}")
 

@@ -6,6 +6,7 @@ valuation difference, updating inventory value through stock events.
 
 from django.core.exceptions import ValidationError
 
+from apps.app_base.batch import Origin
 from apps.app_operation.models.operation import Operation, StockEventMixin
 from apps.app_operation.models.operation_type import OperationType
 
@@ -117,7 +118,7 @@ class CapitalValuationOperation(StockEventMixin, Operation):
                     "Capital Loss destination must be the System entity."
                 )
 
-    def add_valuation(self, product, amount, officer=None, notes=""):
+    def add_valuation(self, product, amount, officer=None, notes="", origin=None):
         """
         Link *product* to a value-only capital valuation of *amount* (signed:
         positive for a gain, negative for a loss).
@@ -126,6 +127,10 @@ class CapitalValuationOperation(StockEventMixin, Operation):
         row — no ``InvoiceItem`` and no ``InventoryMovementLine`` are created
         (the valuation is value-only). Guards (ownership, template compatibility,
         product active, signed direction) are enforced by the row's ``clean()``.
+
+        *origin* is ``AUTO`` when the valuation belongs to the operation's
+        creation event (``create_with_valuation``); later valuations leave it
+        unset (``MANUAL``).
         """
         from decimal import Decimal
 
@@ -138,6 +143,7 @@ class CapitalValuationOperation(StockEventMixin, Operation):
             date=self.date,
             notes=notes,
             officer=officer,
+            origin=origin,
         )
         entry.full_clean()
         from apps.app_audit import context as provenance
@@ -219,5 +225,6 @@ class CapitalValuationOperation(StockEventMixin, Operation):
                 product=product,
                 amount=delta.quantize(Decimal("0.01")),
                 officer=officer,
+                origin=Origin.AUTO,
             )
         return op, entry, delta

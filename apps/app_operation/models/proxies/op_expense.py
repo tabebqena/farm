@@ -141,6 +141,11 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
                 "operation amount (%(amount)s)."
                 % {"total": total, "amount": op.amount}
             )
+        # One shared batch for the whole creation event, origin AUTO.
+        from apps.app_base.batch import Origin
+        from apps.app_operation.models.expense_line import ExpenseLine
+
+        line_batch = ExpenseLine.next_batch_number(op)
         for form in lines:
             line = form.save(commit=False)
             # Line ids from the submitted form must never re-attach an existing
@@ -148,4 +153,6 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
             # force a fresh row.
             line.pk = None
             line.operation = op
+            line.batch_number = line_batch
+            line.origin = Origin.AUTO
             line.save()

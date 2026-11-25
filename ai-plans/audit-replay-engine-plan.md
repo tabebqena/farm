@@ -223,6 +223,42 @@ Plan: `/home/dr/.opencode/plan/user-export-replay-seamless-plan.md`
   password note, the admin user-trace skip). Live roundtrip re-verified:
   both steps pass, 29/29 tables.
 
+## Follow-up: batch_number + origin columns (2026-11-25, v1.20.0)
+
+The user asked for a column on the auto-written tables (movement lines,
+transactions, ...) plus an auto/manual distinction, backfilled from the
+current data — executed before the User-model migration:
+
+- **Design**: `batch_number` (write-event number scoped to the parent
+  record) + `origin` (AUTO = same action as the parent, MANUAL = later).
+  Products excluded (no operation FK); movement lines keep `group_key` as
+  their batch and only gain `origin`.
+- **Assignment**: implicit — `full_clean()` defaults (origin → MANUAL,
+  batch → `next_batch_number(parent)`, counting soft-deleted rows) and
+  explicit shared batches at every multi-row creation site: the creation
+  formset (`BatchOriginInvoiceItemFormsetMixin`), purchase/sale/expense/
+  capital-valuation proxies, adjustment `create_from_item_changes`, and a
+  stashed `_transaction_batch()` shared by the issuance + one-shot payment
+  post-save tasks.
+- **Backfill**: timestamps do NOT cluster per event (verified: 58/61
+  transaction parents have one timestamp per row) — the user's chosen
+  timestamp rule would have split every batch — so both columns come from
+  the journal instead: origin via the create-SaveLog trace vs the parent's
+  creation trace (plus the orphaned-create-then-parent-update case, e.g.
+  live expense lines 15/16), batch one per trace per parent in
+  ``created_at`` order. Migrations carry an explicit ``MANUAL`` default
+  before the NOT NULL flip (Django's sqlite rebuild otherwise fills
+  leftover NULLs with ``''``) and depend on the audit app's last migration
+  (fresh DBs have no journal at that point).
+- **Live roundtrip re-verified**: 29/29 tables in all three comparisons,
+  including the new columns — the code assignments equal the backfill, and
+  step 2 stays byte-identical. Two real mismatches surfaced and were fixed:
+  the ``''`` default (CharField), and expense lines 15/16 (out-of-band
+  creation later updated by the creation trace — now AUTO per the refined
+  rule).
+- Tests: Transaction batch/origin unit tests + movement-line origin tests;
+  migrations are coverage-omitted. Full suite pending at time of writing.
+
 ## Debugging log (root causes fixed during development)
 
 - Seed-category mapping, undone/hard-deleted traces (op #8/#13/#40),

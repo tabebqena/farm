@@ -1088,3 +1088,75 @@ class EntityObligationRepaymentReversalTests(TestCase):
         self.assertEqual(response.context["total_increase"], Decimal("1000.00"))
         self.assertEqual(response.context["total_decrease"], Decimal("0.00"))
         self.assertEqual(response.context["current_obligation"], Decimal("1000.00"))
+
+
+class TransactionBatchOriginTests(TestCase):
+    """Batch-number / origin assignment on transactions (replay determinism)."""
+
+    def setUp(self):
+        self.officer = _make_officer()
+        self.world = Entity.create(EntityType.WORLD)
+        self.person = _make_entity(name="Batch Person")
+        self.op = CashInjectionOperation.create(
+            operation_type=OperationType.CASH_INJECTION,
+            source=self.world,
+            destination=self.person,
+            amount=Decimal("100.00"),
+            date=date.today(),
+            description="Batch op",
+            officer=self.officer,
+        )
+
+    def _make_manual_tx(self, amount=Decimal("10.00")):
+        return Transaction.create(
+            source=self.world,
+            target=self.person,
+            document=self.op,
+            tx_type=TransactionType.CASH_INJECTION_PAYMENT,
+            amount=amount,
+            officer=self.officer,
+        )
+
+    def test_creation_event_transactions_are_auto_batch_one(self):
+        txs = Transaction.objects.filter(
+            content_type=ContentType.objects.get_for_model(self.op),
+            object_id=self.op.pk,
+        )
+        self.assertTrue(txs.exists())
+        for tx in txs:
+            self.assertEqual(tx.origin, "AUTO")
+            self.assertEqual(tx.batch_number, 1)
+
+    def test_lone_transaction_defaults_to_manual_next_batch(self):
+        first = self._make_manual_tx()
+        self.assertEqual(first.origin, "MANUAL")
+        self.assertEqual(first.batch_number, 2)  # after the creation event
+        second = self._make_manual_tx(amount=Decimal("20.00"))
+        self.assertEqual(second.batch_number, 3)
+
+    def test_explicit_origin_and_batch_are_preserved(self):
+        tx = self._make_manual_tx()
+        self.assertEqual(tx.origin, "MANUAL")
+        tx2 = Transaction.create(
+            source=self.world,
+            target=self.person,
+            document=self.op,
+            tx_type=TransactionType.CASH_INJECTION_PAYMENT,
+            amount=Decimal("5.00"),
+            officer=self.officer,
+            origin="AUTO",
+            batch_number=99,
+        )
+        self.assertEqual(tx2.origin, "AUTO")
+        self.assertEqual(tx2.batch_number, 99)
+
+    def test_next_batch_number_counts_soft_deleted_rows(self):
+        self._make_manual_tx()  # batch 2
+        stale = self._make_manual_tx(amount=Decimal("30.00"))  # batch 3
+        stale.delete()  # soft delete — its batch number is never reused
+        self.assertEqual(
+            Transaction._next_batch_number(
+                stale.content_type_id, stale.object_id
+            ),
+            4,
+        )

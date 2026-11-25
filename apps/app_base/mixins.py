@@ -20,6 +20,8 @@ from django.forms import ValidationError
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from .batch import Origin
+
 if typing.TYPE_CHECKING:
     from apps.app_transaction.transaction_type import TransactionType
 
@@ -270,6 +272,22 @@ class AutoTransactionMixin(BaseModelMixin):
     def _schedule_transaction_tasks(self, kwargs: dict) -> None:
         """Hook for subclasses to append their ``post_save_tasks``. No-op by default."""
 
+    def _transaction_batch(self) -> int:
+        """The batch number shared by every transaction this record's creation
+        event writes.
+
+        Computed lazily on the first transaction of the event (the record is
+        saved by then, so the document id exists) and stashed so the issuance
+        and payment tasks share one number instead of numbering themselves
+        independently.
+        """
+        from apps.app_transaction.models import Transaction
+
+        batch = getattr(self, "_txn_batch", None)
+        if batch is None:
+            batch = self._txn_batch = Transaction.next_batch_number(self)
+        return batch
+
     def save(self, *args, **kwargs) -> None:
         """Atomically schedule transaction tasks for new, non-reversal records."""
         with db_transaction.atomic():
@@ -325,6 +343,8 @@ class LinkedIssuanceTransactionMixin(
                 % {"class": self.__class__.__name__, "pk": self.pk},
                 note=note,
                 date=date or timezone.now(),
+                origin=Origin.AUTO,
+                batch_number=self._transaction_batch(),
             )
 
     def _schedule_transaction_tasks(self, kwargs: dict) -> None:
@@ -451,12 +471,24 @@ class LinkedPaymentTransactionMixin(
         return self.get_all_transactions().filter(type=self._payment_transaction_type)
 
     def create_payment_transaction(
-        self, amount, officer, date, description="", note=""
+        self,
+        amount,
+        officer,
+        date,
+        description="",
+        note="",
+        origin=None,
+        batch_number=None,
     ):
         """Create and save a payment transaction toward this record's settlement.
 
         Runs inside one atomic block, optionally balance-checks and locks the
         payer fund, and enforces one-shot / closed-period / overpayment rules.
+
+        *origin* is ``AUTO`` when the payment is part of the record's
+        creation event (one-shot or paid-at-creation flows); later manual
+        payments leave it unset and default to ``MANUAL``. An ``AUTO``
+        payment shares the creation event's transaction batch.
         """
         from apps.app_transaction.models import Transaction
         from apps.app_audit import context as provenance
@@ -527,6 +559,8 @@ class LinkedPaymentTransactionMixin(
                         )
                         % {"remaining": remaining, "amount": amount}
                     )
+            if origin == Origin.AUTO:
+                batch_number = self._transaction_batch()
             return Transaction.create(
                 source=self.payment_source_fund,
                 target=self.payment_target_fund,
@@ -539,6 +573,8 @@ class LinkedPaymentTransactionMixin(
                 % {"class": self.__class__.__name__, "pk": self.pk},
                 note=note,
                 date=date or timezone.now(),
+                origin=origin,
+                batch_number=batch_number,
             )
 
     def _schedule_transaction_tasks(self, kwargs: dict) -> None:
@@ -560,6 +596,7 @@ class LinkedPaymentTransactionMixin(
                             "One shot payment transaction for (%(class)s) (%(pk)s)"
                         )
                         % {"class": self.__class__.__name__, "pk": self.pk},
+                        "origin": Origin.AUTO,
                     },
                 )
             )

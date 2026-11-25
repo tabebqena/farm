@@ -12,6 +12,7 @@ from django import forms
 from django.forms import BaseModelFormSet, modelformset_factory
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_base.batch import Origin
 from apps.app_base.form_logging import LoggingFormMixin
 from apps.app_operation.models.operation import Operation
 
@@ -323,7 +324,33 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
         return cleaned
 
 
-class BaseInvoiceItemCreateFormSet(forms.BaseInlineFormSet):
+class BatchOriginInvoiceItemFormsetMixin:
+    """One shared batch (origin AUTO) for every invoice item an operation's
+    creation formset saves.
+
+    The batch is computed lazily on the first save (the operation is saved by
+    then) and stashed so all items of the creation event share one number.
+    """
+
+    def _creation_batch(self):
+        batch = getattr(self, "_batch", None)
+        if batch is None:
+            batch = self._batch = InvoiceItem.next_batch_number(self.instance)
+        return batch
+
+    def save_new(self, form, commit=True):
+        setattr(form.instance, self.fk.name, self.instance)
+        obj = form.save(commit=False)
+        obj.batch_number = self._creation_batch()
+        obj.origin = Origin.AUTO
+        if commit:
+            obj.save()
+        return obj
+
+
+class BaseInvoiceItemCreateFormSet(
+    BatchOriginInvoiceItemFormsetMixin, forms.BaseInlineFormSet
+):
     """Passes `project` and `is_birth` down to each InvoiceItemCreateForm."""
 
     def __init__(self, *args, project=None, is_birth=False, **kwargs):
@@ -451,7 +478,9 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
         return cleaned
 
 
-class BaseInvoiceItemSelectFormSet(forms.BaseInlineFormSet):
+class BaseInvoiceItemSelectFormSet(
+    BatchOriginInvoiceItemFormsetMixin, forms.BaseInlineFormSet
+):
     """Passes the owning ``entity`` down to each InvoiceItemSelectForm."""
 
     def __init__(self, *args, entity=None, **kwargs):

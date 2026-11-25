@@ -286,6 +286,7 @@ class InventoryOperationMixin:
         Every line is validated (``full_clean``) before save so the ownership
         and availability guards also apply to these auto-created movements.
         """
+        from apps.app_base.batch import Origin
         from apps.app_inventory.models import InventoryMovementLine
 
         group_key = InventoryMovementLine.next_batch_number(self)
@@ -310,6 +311,7 @@ class InventoryOperationMixin:
                 continue
 
             for line in lines:
+                line.origin = Origin.AUTO
                 line.full_clean()
                 line.save()
 
@@ -756,9 +758,12 @@ class Operation(
         """
         from django.utils.translation import gettext as _
 
+        from apps.app_base.batch import Origin
         from apps.app_inventory.models import InvoiceItem, ProductTemplate
 
         invoice_items = []
+        # One shared batch for the whole creation event, origin AUTO.
+        batch_number = InvoiceItem.next_batch_number(operation)
         for item_data in items_data:
             try:
                 template = ProductTemplate.objects.get(
@@ -775,6 +780,8 @@ class Operation(
                 description=item_data.get("description", ""),
                 quantity=Decimal(item_data["quantity"]),
                 unit_price=Decimal(item_data["unit_price"]),
+                batch_number=batch_number,
+                origin=Origin.AUTO,
             )
             invoice_items.append(invoice_item)
 
@@ -865,12 +872,15 @@ class Operation(
         """Process the operation's payment (stage 2 of ``create``)."""
         from decimal import Decimal
 
+        from apps.app_base.batch import Origin
+
         paid = Decimal(amount_paid) if amount_paid is not None else Decimal("0.00")
         if cls.can_pay and paid > Decimal("0.00"):
             op.process_payment(
                 amount_paid=paid,
                 officer=officer,
                 date=date,
+                origin=Origin.AUTO,
             )
 
     @classmethod
@@ -1270,7 +1280,9 @@ class Operation(
     # Payment processing
     # ------------------------------------------------------------------
 
-    def process_payment(self, amount_paid, officer, date=None, description=None):
+    def process_payment(
+        self, amount_paid, officer, date=None, description=None, origin=None
+    ):
         """
         Validate and record a payment transaction for this operation.
 
@@ -1280,6 +1292,10 @@ class Operation(
         - If the proxy does not allow partial payment (``is_partially_payable``),
           the paid amount must equal the full total.
         - Creates the payment transaction via ``create_payment_transaction()``.
+
+        *origin* is ``AUTO`` when the payment belongs to the operation's
+        creation event (paid-at-creation flows); manual payments leave it
+        unset (``MANUAL``).
         """
         from decimal import Decimal
 
@@ -1320,6 +1336,7 @@ class Operation(
                 description=description
                 or _("Instant payment for the operation %(op_type)s %(pk)s")
                 % {"op_type": self.operation_type, "pk": self.pk},
+                origin=origin,
             )
 
     def settlement_summary(self):

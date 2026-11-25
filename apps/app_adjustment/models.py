@@ -18,6 +18,7 @@ from django.db import transaction as db_transaction
 from django.forms import ValidationError
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_base.batch import Origin
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import (
     AmountCleanMixin,
@@ -414,6 +415,56 @@ class InvoiceItemAdjustment(
         related_name="item_adjustments_supervised",
         verbose_name=_("officer"),
     )
+    #: Batch number within the operation: item adjustments created in one
+    #: action share the number (1, 2, 3, ...).
+    batch_number = models.PositiveIntegerField(
+        _("batch number"),
+        blank=True,
+        editable=False,
+        help_text=_(
+            "Sequential batch number within the operation (1, 2, 3, ...). "
+            "Adjustments created in one action share the number; one created "
+            "on its own is a batch of one."
+        ),
+    )
+    #: AUTO = written with the operation, MANUAL = a later action.
+    origin = models.CharField(
+        _("origin"),
+        max_length=8,
+        choices=Origin.choices,
+        blank=True,
+        editable=False,
+        help_text=_("AUTO when written with the operation, MANUAL for later actions."),
+    )
+
+    @classmethod
+    def next_batch_number(cls, operation) -> int:
+        """Next free batch number for *operation* (1, 2, 3, ...).
+
+        Counts every row (soft-deleted included) so a deleted adjustment's
+        batch number is never reused, and the sequence is replay-stable.
+        """
+        highest = (
+            cls.all_objects.filter(operation=operation)
+            .order_by("-batch_number")
+            .values_list("batch_number", flat=True)
+            .first()
+        )
+        return (highest or 0) + 1
+
+    def full_clean(
+        self, exclude=None, validate_unique=True, validate_constraints=True
+    ):
+        """Default the origin/batch before validating."""
+        if not self.origin:
+            self.origin = Origin.MANUAL
+        if self.batch_number is None and self.operation_id is not None:
+            self.batch_number = type(self).next_batch_number(self.operation)
+        super().full_clean(
+            exclude=exclude,
+            validate_unique=validate_unique,
+            validate_constraints=validate_constraints,
+        )
 
     def clean(self):
         """Require a PURCHASE/SALE operation and a matching item type."""
@@ -577,12 +628,17 @@ class InvoiceItemAdjustment(
         item_adj.full_clean()
         item_adj.save()
 
+        # All lines are written by the same action that created the item
+        # adjustment — one shared batch, origin AUTO.
+        line_batch = InvoiceItemAdjustmentLine.next_batch_number(item_adj)
         for changed_item_data in changed_items_data:
             line = InvoiceItemAdjustmentLine(
                 adjustment=item_adj,
                 invoice_item=changed_item_data["item"],
                 new_quantity=changed_item_data["new_quantity"],
                 new_unit_price=changed_item_data["new_unit_price"],
+                batch_number=line_batch,
+                origin=Origin.AUTO,
             )
             line.full_clean()
             line.save()
@@ -665,6 +721,59 @@ class InvoiceItemAdjustmentLine(
     new_unit_price = models.DecimalField(
         _("new unit price"), max_digits=15, decimal_places=2, null=True, blank=True
     )
+
+    #: Batch number within the item adjustment: lines created in one action
+    #: share the number (1, 2, 3, ...).
+    batch_number = models.PositiveIntegerField(
+        _("batch number"),
+        blank=True,
+        editable=False,
+        help_text=_(
+            "Sequential batch number within the item adjustment (1, 2, 3, ...). "
+            "Lines created in one action share the number; one created on "
+            "its own is a batch of one."
+        ),
+    )
+    #: AUTO = written with the item adjustment, MANUAL = a later action.
+    origin = models.CharField(
+        _("origin"),
+        max_length=8,
+        choices=Origin.choices,
+        blank=True,
+        editable=False,
+        help_text=_(
+            "AUTO when written with the item adjustment, MANUAL for later actions."
+        ),
+    )
+
+    @classmethod
+    def next_batch_number(cls, item_adjustment) -> int:
+        """Next free batch number for *item_adjustment* (1, 2, 3, ...).
+
+        Counts every row (soft-deleted included) so a deleted line's batch
+        number is never reused, and the sequence is replay-stable.
+        """
+        highest = (
+            cls.all_objects.filter(adjustment=item_adjustment)
+            .order_by("-batch_number")
+            .values_list("batch_number", flat=True)
+            .first()
+        )
+        return (highest or 0) + 1
+
+    def full_clean(
+        self, exclude=None, validate_unique=True, validate_constraints=True
+    ):
+        """Default the origin/batch before validating."""
+        if not self.origin:
+            self.origin = Origin.MANUAL
+        if self.batch_number is None and self.adjustment_id is not None:
+            self.batch_number = type(self).next_batch_number(self.adjustment)
+        super().full_clean(
+            exclude=exclude,
+            validate_unique=validate_unique,
+            validate_constraints=validate_constraints,
+        )
 
     @property
     def quantity_delta(self) -> Decimal:

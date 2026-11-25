@@ -943,6 +943,36 @@ class InventoryMovementModelContractTest(TestCase):
         reversed_line = line.reverse(officer=self.officer)
         self.assertEqual(reversed_line.group_key, expected)
 
+    def test_origin_defaults_to_manual(self):
+        """A line created without an explicit origin is MANUAL (later action)."""
+        line = self._make_received_line()
+        self.assertEqual(line.origin, "MANUAL")
+        reversed_line = line.reverse(officer=self.officer)
+        self.assertEqual(reversed_line.origin, "MANUAL")
+
+    def test_received_lines_can_be_marked_auto(self):
+        """The operation-creation flows pass origin=AUTO explicitly."""
+        purchase = make_operation(
+            source=self.project,
+            destination=self.vendor,
+            officer=self.officer,
+            proxy_class=PurchaseOperation,
+            operation_type=OperationType.PURCHASE,
+        )
+        item = make_invoice_item(purchase, self.template, quantity=Decimal("2.00"))
+        InventoryMovementLine.create_received_movement_lines(
+            operation=purchase,
+            invoice_item=item,
+            quantity=Decimal("2.00"),
+            date=date.today(),
+            officer=self.officer,
+            group_key=InventoryMovementLine.next_batch_number(purchase),
+            origin="AUTO",
+        )
+        lines = InventoryMovementLine.objects.filter(operation=purchase)
+        self.assertEqual(lines.count(), 2)
+        self.assertEqual(set(lines.values_list("origin", flat=True)), {"AUTO"})
+
     def test_movement_line_operation_is_immutable_after_save(self):
         """IM1 — changing ``operation`` after save raises ValidationError."""
         line = self._make_received_line()

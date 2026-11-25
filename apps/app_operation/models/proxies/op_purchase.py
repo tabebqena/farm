@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils.translation import gettext as _
 
+from apps.app_base.batch import Origin
 from apps.app_operation.models.operation import AdjustableTransactionMixin, Operation
 from apps.app_transaction.transaction_type import TransactionType
 
@@ -242,6 +243,7 @@ class PurchaseOperation(AdjustableTransactionMixin, Operation):
                 group_key=group_key,
                 lazy_unique_id=uid,
                 reserved_unique_ids=reserved_unique_ids,
+                origin=Origin.AUTO,
             )
 
         # ── 5. Payment processing (shared base method) ─────────────────
@@ -251,6 +253,7 @@ class PurchaseOperation(AdjustableTransactionMixin, Operation):
                 officer=officer,
                 date=date_val,
                 description=_("Payment for Purchase #%(pk)s") % {"pk": op.pk},
+                origin=Origin.AUTO,
             )
 
         return op
