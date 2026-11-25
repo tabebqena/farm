@@ -4,7 +4,7 @@ import datetime
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import Group, Permission
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
@@ -161,17 +161,25 @@ class UserApplicationTests(TestCase):
         self.assertTrue(user.is_staff)
         self.assertEqual(users["newcomer"], user)
 
-    def test_existing_user_is_mapped_and_flags_are_only_noted(self):
+    def test_existing_user_is_reconciled_from_the_bundle(self):
         existing = make_user(username="officer", is_staff=False)
         doc = empty_doc(
-            users=[{"username": "officer", "is_staff": True, "is_active": True}]
+            users=[
+                {
+                    "username": "officer",
+                    "email": "o@example.com",
+                    "is_staff": True,
+                    "is_active": True,
+                }
+            ]
         )
         report = replay.ReplayReport()
         replay._apply_users(doc, report)
         existing.refresh_from_db()
-        self.assertFalse(existing.is_staff)
+        self.assertTrue(existing.is_staff)
+        self.assertEqual(existing.email, "o@example.com")
         self.assertEqual(report.users_created, 0)
-        self.assertTrue(any("is_staff differs" in note for note in report.notes))
+        self.assertTrue(any("reconciled" in note for note in report.notes))
 
     def test_group_and_permission_are_applied(self):
         make_user(username="officer")
@@ -200,6 +208,69 @@ class UserApplicationTests(TestCase):
             report,
         )
         self.assertTrue(any("unknown permission" in note for note in report.notes))
+
+    def test_group_membership_is_removed_when_absent_from_the_bundle(self):
+        user = make_user(username="officer")
+        keep = Group.objects.create(name="reviewers")
+        stale = Group.objects.create(name="legacy")
+        user.groups.add(keep, stale)
+        replay._apply_users(
+            empty_doc(users=[{"username": "officer", "groups": ["reviewers"]}]),
+            replay.ReplayReport(),
+        )
+        self.assertEqual([group.name for group in user.groups.all()], ["reviewers"])
+
+    def test_permission_revoked_in_the_bundle_is_removed(self):
+        user = make_user(username="officer")
+        keep = Permission.objects.order_by("id").first()
+        revoked = Permission.objects.exclude(pk=keep.pk).first()
+        user.user_permissions.add(keep, revoked)
+        replay._apply_users(
+            empty_doc(
+                users=[
+                    {
+                        "username": "officer",
+                        "permissions": [
+                            f"{keep.content_type.app_label}.{keep.codename}"
+                        ],
+                    }
+                ]
+            ),
+            replay.ReplayReport(),
+        )
+        self.assertIn(keep, user.user_permissions.all())
+        self.assertNotIn(revoked, user.user_permissions.all())
+
+    def test_inactive_user_is_forced_active_then_set_to_final_state(self):
+        doc = empty_doc(
+            users=[{"username": "ghost", "is_active": False, "is_staff": True}]
+        )
+        report = replay.ReplayReport()
+        users = replay._apply_users(doc, report)
+        user = users["ghost"]
+        self.assertTrue(user.is_active)  # active while traces replay
+        replay._apply_final_user_flags(doc, users, report)
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)  # the bundle's final state
+        self.assertTrue(
+            any("is_active set to False" in note for note in report.notes)
+        )
+
+    def test_replay_applies_final_is_active_after_the_traces(self):
+        doc = empty_doc(
+            users=[{"username": "ghost", "is_active": False, "is_staff": True}],
+        )
+        report = replay.replay_bundle(doc, allow_existing=True)
+        self.assertTrue(report.ok)
+        user = get_user_model().objects.get(username="ghost")
+        self.assertFalse(user.is_active)
+
+    def test_created_users_without_hashes_are_noted(self):
+        doc = empty_doc(users=[{"username": "newcomer", "is_active": True}])
+        report = replay.replay_bundle(doc, allow_existing=True)
+        self.assertTrue(
+            any("reset their passwords" in note for note in report.notes)
+        )
 
 
 class PreludeTests(TestCase):

@@ -54,10 +54,12 @@ class ReplayReport:
     traces_skipped: int = 0
     traces_failed: int = 0
     users_created: int = 0
+    users_without_password: int = 0
     prelude_created: int = 0
     failures: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     mapping: dict = field(default_factory=dict)
+    final_user_flags: dict = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -146,37 +148,79 @@ def _map_seed_rows(doc: dict, mapping: dict) -> None:
 # Users
 # --------------------------------------------------------------------------- #
 def _apply_users(doc: dict, report: ReplayReport) -> dict:
-    """Create/map the bundle's users. Returns ``{username: user}``."""
+    """Create or reconcile the bundle's users. Returns ``{username: user}``.
+
+    The bundle's ``users`` section is the single source of truth for user
+    state. Users missing from the target are created — with an unusable
+    password unless the bundle carries a hash (the reset-after-replay policy
+    never transports hashes by default). Users that already exist (e.g. the
+    seed-created admin/officer) are reconciled to the bundle: identity
+    fields, flags, groups and permissions all follow it, including removals
+    (a group or permission revoked in the source is revoked here).
+
+    ``is_active`` is forced to True while traces replay — an actor may have
+    been deactivated *after* their last action — and the bundle's final value
+    is recorded in ``report.final_user_flags`` for
+    :func:`_apply_final_user_flags` to apply once the traces are done.
+
+    Note for the future custom user model: the username lookup must go
+    through a manager that sees soft-deleted rows (``all_objects``) so a
+    re-created username cannot collide with a soft-deleted one.
+    """
     user_model = get_user_model()
     mapping: dict = {}
     for row in doc.get("users", []):
         username = row["username"]
         user = user_model.objects.filter(username=username).first()
-        if user is None:
+        created = user is None
+        if created:
             user = user_model(username=username)
             if row.get("password_hash"):
                 user.password = row["password_hash"]
             else:
                 user.set_unusable_password()
-            user.email = row.get("email", "")
-            user.first_name = row.get("first_name", "")
-            user.last_name = row.get("last_name", "")
-            user.is_staff = bool(row.get("is_staff"))
-            user.is_superuser = bool(row.get("is_superuser"))
-            user.is_active = bool(row.get("is_active", True))
+                report.users_without_password += 1
+
+        wanted = {
+            "email": row.get("email") or "",
+            "first_name": row.get("first_name") or "",
+            "last_name": row.get("last_name") or "",
+            "is_staff": bool(row.get("is_staff")),
+            "is_superuser": bool(row.get("is_superuser")),
+        }
+        changed = [
+            name for name, value in wanted.items() if getattr(user, name) != value
+        ]
+        for name, value in wanted.items():
+            setattr(user, name, value)
+        if not user.is_active:
+            user.is_active = True
+            changed.append("is_active (forced active for replay)")
+        if created or changed:
             user.save()
+        if created:
             report.users_created += 1
-        else:
-            for flag in ("is_staff", "is_superuser", "is_active"):
-                if bool(row.get(flag)) != bool(getattr(user, flag)):
-                    report.notes.append(
-                        f"user {username}: {flag} differs on target "
-                        f"({getattr(user, flag)} != {row.get(flag)}), left as-is"
-                    )
-        for name in row.get("groups", []):
+        elif changed:
+            report.notes.append(
+                f"user {username}: reconciled to the bundle "
+                f"({', '.join(changed)})"
+            )
+        report.final_user_flags[username] = bool(row.get("is_active", True))
+
+        wanted_groups = set(row.get("groups", []))
+        current_groups = set(user.groups.values_list("name", flat=True))
+        for name in sorted(wanted_groups - current_groups):
             group, _ = Group.objects.get_or_create(name=name)
             user.groups.add(group)
-        for permission in row.get("permissions", []):
+        for name in sorted(current_groups - wanted_groups):
+            user.groups.remove(Group.objects.get(name=name))
+
+        wanted_permissions = set(row.get("permissions", []))
+        current_permissions = set(
+            f"{perm.content_type.app_label}.{perm.codename}"
+            for perm in user.user_permissions.all()
+        )
+        for permission in sorted(wanted_permissions - current_permissions):
             app_label, _, codename = permission.partition(".")
             perm = Permission.objects.filter(
                 content_type__app_label=app_label, codename=codename
@@ -185,8 +229,37 @@ def _apply_users(doc: dict, report: ReplayReport) -> dict:
                 report.notes.append(f"user {username}: unknown permission {permission}")
                 continue
             user.user_permissions.add(perm)
+        for permission in sorted(current_permissions - wanted_permissions):
+            app_label, _, codename = permission.partition(".")
+            perm = Permission.objects.filter(
+                content_type__app_label=app_label, codename=codename
+            ).first()
+            if perm is not None:
+                user.user_permissions.remove(perm)
         mapping[username] = user
     return mapping
+
+
+def _apply_final_user_flags(
+    doc: dict, mapping: dict, report: ReplayReport
+) -> None:
+    """Apply the bundle's final ``is_active`` after the traces have replayed.
+
+    Actors are kept active while their traces replay (they were active when
+    they acted); the recorded final flag lands only afterwards, so the target
+    database ends with the source's user state.
+    """
+    for row in doc.get("users", []):
+        user = mapping.get(row["username"])
+        if user is None:
+            continue
+        final = bool(row.get("is_active", True))
+        if user.is_active != final:
+            user.is_active = final
+            user.save()
+            report.notes.append(
+                f"user {user.username}: is_active set to {final} (final state)"
+            )
 
 
 # --------------------------------------------------------------------------- #
@@ -409,6 +482,11 @@ def replay_bundle(
             )
 
     users = _apply_users(doc, report) if not dry_run else {}
+    if report.users_without_password:
+        report.notes.append(
+            f"{report.users_without_password} user(s) recreated without a "
+            "password hash — reset their passwords after the replay"
+        )
 
     mapping: dict = {}
     report.mapping = mapping
@@ -519,6 +597,9 @@ def replay_bundle(
             out(f"FAIL  #{entry['source_id']} {entry['view_name']}: {exc}")
             if stop_on_error:
                 break
+
+    if not dry_run:
+        _apply_final_user_flags(doc, users, report)
 
     if pending_prelude:
         report.notes.append(

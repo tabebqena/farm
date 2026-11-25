@@ -15,6 +15,30 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-11-25 — Seamless user export/replay
+
+### Changed
+- **The bundle `users` section is now the single source of truth for user
+  state.** Replay reconciles *existing* users (e.g. the seed-created
+  admin/officer) to the bundle instead of only noting differences: identity
+  fields, `is_staff`/`is_superuser`, groups and permissions are applied —
+  including removals, so a group or permission revoked in the source is
+  revoked on replay too.
+- **Admin user-management traces are skipped on export** ("user state is
+  covered by the bundle's users section") — replaying the admin add/change
+  forms would collide with users already created from the section, and
+  their captured password fields are redacted. The export warns when such
+  traces are skipped and points to `--users all`.
+- **Deactivated actors still replay**: `is_active` is forced active while
+  traces replay (an actor may have been deactivated *after* their last
+  action) and the bundle's final flag is applied once the traces are done.
+- Replay reports now note recreated users without a password hash
+  ("reset their passwords after the replay"); `--users all` is documented
+  as the migration mode that preserves every user (command line, admin or
+  seed), with passwords never exported by default.
+
+---
+
 ## 2026-11-22 — `--dumpdata` output for external comparison
 
 ### Added

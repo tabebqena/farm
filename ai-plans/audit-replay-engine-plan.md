@@ -196,6 +196,33 @@ databases so a third-party diff tool can compare them:
 - Tests: 147 `app_replay` tests OK (new coverage for the dumpdata sequence,
   env routing and retention without `--keep`).
 
+## Follow-up: seamless user export/replay (2026-11-25, v1.19.0)
+
+Plan: `/home/dr/.opencode/plan/user-export-replay-seamless-plan.md`
+(changes 1–4 implemented; the BaseModel-user future-proofing stays parked).
+
+- **`_apply_users` fully reconciles** existing users (seed-created
+  admin/officer): identity fields, `is_staff`/`is_superuser` are applied,
+  groups and permissions reconcile **set-wise** (add and remove), with a
+  "reconciled to the bundle" note. The users section is the single source
+  of truth for user state.
+- **Admin user-management traces are skipped on export** with the reason
+  "user state is covered by the bundle's users section", tracked in
+  `doc["notes"]["user_state_skipped"]` and warned about by the command
+  (points at `--users all`). The live DB has zero such traces, so the
+  live export is unchanged (still 111 traces).
+- **Inactive actors**: `is_active` is forced active during the trace loop
+  (they were active when they acted); `_apply_final_user_flags` applies
+  the bundle's final flag after the traces, with a note.
+- **Password policy**: `report.users_without_password` counts created
+  users without hashes; the replay notes "reset their passwords after
+  the replay". Export command help documents `--users all` as the
+  migration mode.
+- Tests: 155 `app_replay` tests OK (8 new: reconcile, group/permission
+  removal, forced-active + final flags, replay-level final state, the
+  password note, the admin user-trace skip). Live roundtrip re-verified:
+  both steps pass, 29/29 tables.
+
 ## Debugging log (root causes fixed during development)
 
 - Seed-category mapping, undone/hard-deleted traces (op #8/#13/#40),

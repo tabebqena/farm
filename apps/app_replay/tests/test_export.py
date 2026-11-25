@@ -162,6 +162,52 @@ class BuildBundleTests(TestCase):
         self.assertEqual(doc["traces"], [])
         self.assertEqual(doc["skipped"][0]["reason"], "admin path excluded")
 
+    def test_admin_user_management_traces_are_skipped(self):
+        trace = make_trace(
+            "admin:auth_user_add",
+            path="/admin/auth/user/add/",
+            actor=self.officer,
+        )
+        SaveLog.objects.create(
+            trace=trace,
+            app_label="auth",
+            model="user",
+            object_id="5",
+            kind="create",
+            new_shape={"username": "clerk"},
+        )
+        doc = export.build_bundle()
+        self.assertEqual(doc["traces"], [])
+        self.assertEqual(
+            doc["skipped"][0]["reason"],
+            "user state is covered by the bundle's users section",
+        )
+        self.assertEqual(doc["notes"]["user_state_skipped"], 1)
+
+    def test_admin_user_traces_are_skipped_even_when_admin_is_excluded(self):
+        trace = make_trace(
+            "admin:auth_user_add",
+            path="/admin/auth/user/add/",
+            actor=self.officer,
+        )
+        SaveLog.objects.create(
+            trace=trace,
+            app_label="auth",
+            model="user",
+            object_id="5",
+            kind="create",
+            new_shape={"username": "clerk"},
+        )
+        doc = export.build_bundle(include_admin=False)
+        self.assertEqual(doc["traces"], [])
+        self.assertEqual(doc["skipped"][0]["reason"], "admin path excluded")
+
+    def test_admin_traces_on_other_models_are_kept(self):
+        self._person_trace(path="/admin/app_entity/entity/add/")
+        doc = export.build_bundle()
+        self.assertEqual(len(doc["traces"]), 1)
+        self.assertEqual(doc["notes"]["user_state_skipped"], 0)
+
     def test_file_uploads_are_skipped(self):
         self._person_trace(payload={"__files__": ["doc"]})
         doc = export.build_bundle()

@@ -40,6 +40,24 @@ def _is_file(trace: ActionTrace) -> bool:
     return FILE_MARKER in trace.payload or trace.action in adapters.FILE_VIEWS
 
 
+def _covers_user_state(trace: ActionTrace) -> bool:
+    """Whether the bundle's ``users`` section already covers this trace.
+
+    Admin add/change/password-change actions on the user model only mutate
+    user rows, and the users section carries the final state of every
+    exported user (flags, groups, permissions). Replaying them would collide
+    with the users already created from that section, and their captured
+    password fields are redacted — so they are skipped instead, regardless
+    of ``include_admin``.
+    """
+    if not _is_admin(trace):
+        return False
+    user_label = get_user_model()._meta.label_lower
+    return any(
+        _label(log.app_label, log.model) == user_label for log in trace.saves.all()
+    )
+
+
 def _missing_saves(trace: ActionTrace) -> list[str]:
     """Rows the trace saved that no longer exist, even as soft-deleted.
 
@@ -340,6 +358,7 @@ def build_bundle(
     selected: list[dict] = []
     skipped: list[dict] = []
     actors: set[str] = set()
+    user_state_skipped = 0
 
     for trace in queryset.iterator(chunk_size=200):
         if not include_admin and _is_admin(trace):
@@ -348,6 +367,16 @@ def build_bundle(
                     "source_id": trace.pk,
                     "action": trace.action,
                     "reason": "admin path excluded",
+                }
+            )
+            continue
+        if _covers_user_state(trace):
+            user_state_skipped += 1
+            skipped.append(
+                {
+                    "source_id": trace.pk,
+                    "action": trace.action,
+                    "reason": "user state is covered by the bundle's users section",
                 }
             )
             continue
@@ -427,6 +456,7 @@ def build_bundle(
         "notes": {
             "unresolved_references": missing,
             "capture": "save-log reconstruction (session drafts are not journaled)",
+            "user_state_skipped": user_state_skipped,
         },
     }
     if include_password_hashes:

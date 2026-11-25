@@ -42,7 +42,13 @@ class Command(BaseCommand):
             "--users",
             choices=["referenced", "all"],
             default="referenced",
-            help="Export only the actors referenced by traces, or every user.",
+            help=(
+                "Export only the actors referenced by traces, or every user. "
+                "'all' is the migration mode: it preserves every user's final "
+                "state, so users created on the command line or in the admin "
+                "are recreated on replay. Passwords are never exported unless "
+                "--include-password-hashes is given — reset them after replay."
+            ),
         )
         parser.add_argument(
             "--include-password-hashes",
@@ -93,5 +99,14 @@ class Command(BaseCommand):
                 self.style.WARNING(
                     "Unresolved references: "
                     + ", ".join(doc["notes"]["unresolved_references"][:10])
+                )
+            )
+        if doc["notes"].get("user_state_skipped"):
+            self.stdout.write(
+                self.style.WARNING(
+                    f"{doc['notes']['user_state_skipped']} admin "
+                    "user-management trace(s) skipped — the bundle's users "
+                    "section carries the final user state (use --users all "
+                    "to preserve every user)."
                 )
             )
