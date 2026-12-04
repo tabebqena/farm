@@ -15,6 +15,22 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-05 — Entities & operations HTML dump
+
+### Added
+- **`scripts/export_operations_entities.py`** — a standalone, read-only
+  exporter that reads the farm SQLite database with the standard library (so it
+  works against the pre-user-migration `db.sqlite3`, whose officer FK points at
+  `auth_user`) and writes a self-contained HTML report of every entity and
+  operation.
+- The report includes summary cards, entity role flags and inbound/outbound
+  operation counts/sums, per-operation source/destination/officer/period/
+  category resolution, a per-type totals table, and client-side search and
+  filters. Soft-deleted and reversal rows are marked when present.
+- Usage: `python scripts/export_operations_entities.py [db.sqlite3] [out.html]`
+  (defaults to `db.sqlite3` → `operations_entities.html`). The generated data
+  file is intentionally left untracked.
+
 ## 2026-11-25 — Replayable timestamps (export/replay copies the original stamps)
 
 ### Changed
