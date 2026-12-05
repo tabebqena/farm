@@ -141,6 +141,12 @@ ALLOWED_HOSTS = env_list(
 
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
+# Custom user model: AbstractUser + the BaseModel audit machinery (soft
+# delete, created_at/updated_at, validated saves). Never point this back at
+# ``auth.User`` once a database was migrated under it — the migration path is
+# the replay engine, not a schema migration (see the migration plan).
+AUTH_USER_MODEL = "app_base.User"
+
 
 # Application definition
 

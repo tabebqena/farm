@@ -10,6 +10,7 @@ import re
 import typing
 from typing import Collection, List
 
+from django.contrib.auth.models import AbstractUser, UserManager
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db import transaction as db_transaction
@@ -22,7 +23,7 @@ if typing.TYPE_CHECKING:
     from apps.app_transaction.transaction_type import TransactionType
 
 from .logging_utils import audit_logger, logger
-from .managers import ActiveManager, DefaultManager
+from .managers import ActiveManager, DefaultManager, SafeQuerySet
 from .mixins import HasRelatedTransactions
 
 # TODO use database level constrains for dataintegrity.
@@ -620,3 +621,44 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
 
     class Meta:
         abstract = True
+
+
+# -----------------------------
+# User
+# -----------------------------
+class ActiveUserManager(UserManager):
+    """Default user manager: live (non-soft-deleted) users only.
+
+    Every user-facing lookup goes through ``objects`` — ``authenticate()``,
+    ``login_required``, the admin, ``createsuperuser`` — so a soft-deleted
+    user can no longer authenticate, matching the project's soft-delete
+    policy (deleted records are invisible unless looked up through
+    ``all_objects``). Querysets carry the project's ``SafeQuerySet`` guards.
+    """
+
+    def get_queryset(self):
+        return SafeQuerySet(self.model, using=self._db).filter(deleted_at__isnull=True)
+
+
+class User(AbstractUser, BaseModel):
+    """Custom user model: ``AbstractUser`` plus the ``BaseModel`` machinery.
+
+    - ``objects`` (the default manager) sees only live users; a soft-deleted
+      user can no longer authenticate.
+    - ``all_objects`` sees every row, soft-deleted included.
+    - ``save()`` runs ``full_clean()``, stamps ``created_at``/``updated_at``
+      and journals the write like every other record.
+
+    ``username`` keeps ``AbstractUser``'s ``unique=True`` (Django's
+    ``auth.E003`` requires the ``USERNAME_FIELD`` to be unique): a
+    soft-deleted username stays reserved — rename a deleted user before
+    reusing its name.
+    """
+
+    objects = ActiveUserManager()
+    all_objects = UserManager()
+
+    class Meta:
+        db_table = "app_base_user"
+        verbose_name = _("user")
+        verbose_name_plural = _("users")
