@@ -2,6 +2,11 @@
 
 > **Operation contracts:** Each per-operation spec is being widened into a **primary-source contract** that records **all possible branches** and **registers every affected business-logic file** (models, mixins, transaction types, views, templates) plus the tests that pin each branch. Where code and spec disagree, the spec is authoritative — fix the code, not the spec. The widened structure is defined in [_OPERATION_SPEC_TEMPLATE.md](_OPERATION_SPEC_TEMPLATE.md); **Cash Injection ([op_1](op_1_cash_injection.md)) is the worked example.** Remaining operations are being registered under the same structure.
 
+> **Terminal records:** a reversed operation is void and its reversal
+> counter-document owns no transactions. Neither may receive new payments,
+> repayments, accounting adjustments, or item adjustments: the operation detail
+> page hides those actions and the model/view guards reject them.
+
 ## Core Operations
 - [Op 1: Cash Injection](op_1_cash_injection.md)
 - [Op 2: Cash Withdrawal](op_2_cash_withdrawal.md)

@@ -594,6 +594,32 @@ class Operation(
         return type(self).has_repayment
 
     @property
+    def accepts_payments(self) -> bool:
+        """Whether standalone payments may be recorded against this operation.
+
+        Only live, multi-payment operations accept them: a reversed operation
+        is void and a reversal counter-document owns no transactions (its
+        settlement is cleared by construction), so neither may receive a new
+        payment.
+        """
+        return (
+            getattr(self, "max_payment_transaction_count", 0) < 0
+            and not self.is_reversed
+            and not self.is_reversal
+        )
+
+    @property
+    def accepts_repayments(self) -> bool:
+        """Whether repayments may be recorded against this operation.
+
+        Reversed operations are void and reversal counter-documents are settled
+        by construction, so neither may receive a new repayment.
+        """
+        return (
+            self.can_repay and not self.is_reversed and not self.is_reversal
+        )
+
+    @property
     def is_one_shot(self) -> bool:
         """Whether this operation settles in full at creation (one-shot).
 
@@ -1265,9 +1291,16 @@ class Operation(
             raise ValidationError(
                 "Cannot delete: the operation has capital valuations."
             )
-        allowed_payments = 1 if self._is_one_shot_operation else 0
+
+        # Payments written by the creation event (``origin=AUTO``) are part of
+        # the undo. Later payments are activity that must not be erased — a
+        # World purchase, for example, is fully paid at creation and its
+        # payment cannot be reversed on its own, so it is removed with the
+        # operation instead of being reported as later payment activity.
+        from apps.app_base.batch import Origin
+
         payments = getattr(self, "payment_transactions", None)
-        if payments is not None and payments.count() > allowed_payments:
+        if payments is not None and payments.exclude(origin=Origin.AUTO).exists():
             raise ValidationError(
                 "Cannot delete: the operation has payment activity."
             )

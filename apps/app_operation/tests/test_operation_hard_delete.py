@@ -22,6 +22,7 @@ from apps.app_adjustment.models import (
     InvoiceItemAdjustment,
     InvoiceItemAdjustmentType,
 )
+from apps.app_base.batch import Origin
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
 from apps.app_inventory.models import (
     InventoryMovementLine,
@@ -146,6 +147,38 @@ class OperationHardDeleteTests(TestCase):
         op.save()
         return op
 
+    def _world_purchase(self, amount=Decimal("100.00"), received_qty="0"):
+        """A World purchase, fully paid at creation through the wizard factory."""
+        self._correction(amount=Decimal("500.00"))
+        template = ProductTemplate.objects.create(
+            name="HD World Feed",
+            nature=ProductTemplate.Nature.FEED,
+            sub_category="Feed",
+            tracking_mode=ProductTemplate.TrackingMode.COMMODITY,
+            default_unit="Kg",
+        )
+        template.entities.add(self.project)
+        session = {
+            "date": TODAY.isoformat(),
+            "vendor_id": self.world.pk,
+            "description": "world purchase",
+            "total_amount": str(amount),
+            "amount_paid": str(amount),
+            "items": [
+                {
+                    "product_template_id": template.pk,
+                    "quantity": "5.00",
+                    "unit_price": "20.00",
+                    "received_qty": received_qty,
+                    "description": "",
+                    "unique_id": "",
+                }
+            ],
+        }
+        return PurchaseOperation.create_from_session(
+            project=self.project, session_data=session, officer=self.officer
+        )
+
     def test_adjustment_blocks_delete(self):
         op = self._purchase()
         Adjustment(
@@ -246,6 +279,38 @@ class OperationHardDeleteTests(TestCase):
         self.assertFalse(InvoiceItem.all_objects.filter(pk=item.pk).exists())
         self.assertFalse(
             InventoryMovementLine.all_objects.filter(pk=line.pk).exists()
+        )
+
+    def test_world_purchase_creation_payment_does_not_block_delete(self):
+        """A fully-paid World purchase can be undone with its creation payment.
+
+        The payment is part of the creation batch (``origin=AUTO``) and cannot
+        be reversed on its own, so it must be removed together with the
+        operation instead of being treated as later payment activity.
+        """
+        op = self._world_purchase()
+        op_pk = op.pk
+        payment = op.payment_transactions.get()
+        payment_pk = payment.pk
+        self.assertEqual(payment.origin, Origin.AUTO)
+        self.assertTrue(op.is_fully_settled)
+
+        op.hard_delete(officer=self.officer, reason="wrong world purchase")
+
+        self.assertFalse(Operation.all_objects.filter(pk=op_pk).exists())
+        self.assertFalse(Transaction.all_objects.filter(pk=payment_pk).exists())
+
+    def test_world_purchase_with_received_stock_can_be_deleted(self):
+        """Received movement lines are removed with the paid World purchase."""
+        op = self._world_purchase(received_qty="5")
+        op_pk = op.pk
+        self.assertEqual(op.movement_lines.count(), 1)
+
+        op.hard_delete(officer=self.officer, reason="wrong world purchase")
+
+        self.assertFalse(Operation.all_objects.filter(pk=op_pk).exists())
+        self.assertFalse(
+            InventoryMovementLine.all_objects.filter(operation_id=op_pk).exists()
         )
 
     # --- UI helper ---

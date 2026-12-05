@@ -195,3 +195,59 @@ class RepaymentRecordingViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         # Date field should be in the form for user to see
         self.assertIn(b"2026-04-01", response.content)
+
+    def _make_reversible_loan(self):
+        """A loan with no disbursement can be reversed without clearing payments."""
+        return LoanOperation.objects.create(
+            source=self.lender,
+            destination=self.borrower,
+            amount=Decimal("1000.00"),
+            operation_type=OperationType.LOAN,
+            date=date.today(),
+            officer=self.officer,
+        )
+
+    def test_reversal_operation_cannot_record_repayment(self):
+        """A reversal counter-document must not accept a new repayment."""
+        self.client.login(username="officer_repayment", password="testpass")
+        reversal = self._make_reversible_loan().reverse(officer=self.officer)
+        url = reverse("record_transaction_repayment", kwargs={"pk": reversal.pk})
+        detail_url = reverse("operation_detail_view", kwargs={"pk": reversal.pk})
+
+        self.assertRedirects(self.client.get(url), detail_url)
+        self.assertRedirects(
+            self.client.post(url, {
+                "date": date.today().isoformat(),
+                "amount": "100.00",
+                "note": "Illegal repayment",
+            }),
+            detail_url,
+        )
+        self.assertFalse(
+            _query_operation_transactions(reversal)
+            .filter(type=TransactionType.LOAN_REPAYMENT)
+            .exists()
+        )
+
+    def test_reversed_operation_cannot_record_repayment(self):
+        """A reversed (void) operation must not accept a new repayment."""
+        self.client.login(username="officer_repayment", password="testpass")
+        loan = self._make_reversible_loan()
+        loan.reverse(officer=self.officer)
+        url = reverse("record_transaction_repayment", kwargs={"pk": loan.pk})
+        detail_url = reverse("operation_detail_view", kwargs={"pk": loan.pk})
+
+        self.assertRedirects(self.client.get(url), detail_url)
+        self.assertRedirects(
+            self.client.post(url, {
+                "date": date.today().isoformat(),
+                "amount": "100.00",
+                "note": "Illegal repayment",
+            }),
+            detail_url,
+        )
+        self.assertFalse(
+            _query_operation_transactions(loan)
+            .filter(type=TransactionType.LOAN_REPAYMENT)
+            .exists()
+        )

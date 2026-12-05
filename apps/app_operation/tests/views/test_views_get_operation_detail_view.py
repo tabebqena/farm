@@ -399,3 +399,72 @@ class OperationDetailViewTest(TestCase):
             response,
             reverse("record_transaction_payment", kwargs={"pk": operation.pk}),
         )
+
+    def test_operation_detail_hides_record_payment_on_reversed_operation(self):
+        """A reversed operation is void: no new payment may be recorded."""
+        self.client.login(username="officer_op_detail", password="testpass")
+        operation = self._make_payable_purchase()
+        reversal = operation.reverse(officer=self.officer)
+        operation.refresh_from_db()
+        self.assertTrue(operation.is_reversed)
+
+        url = reverse("operation_detail_view", kwargs={"pk": operation.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(
+            response,
+            reverse("record_transaction_payment", kwargs={"pk": operation.pk}),
+        )
+        # The reversal counter-document is linked from the alert.
+        self.assertContains(
+            response,
+            reverse("operation_detail_view", kwargs={"pk": reversal.pk}),
+        )
+
+    def test_operation_detail_hides_record_payment_on_reversal_operation(self):
+        """A reversal counter-document owns no transactions and accepts no payment."""
+        self.client.login(username="officer_op_detail", password="testpass")
+        operation = self._make_payable_purchase()
+        reversal = operation.reverse(officer=self.officer)
+        self.assertTrue(reversal.is_reversal)
+
+        url = reverse("operation_detail_view", kwargs={"pk": reversal.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(
+            response,
+            reverse("record_transaction_payment", kwargs={"pk": reversal.pk}),
+        )
+
+    def test_operation_detail_hides_record_repayment_on_reversal_operation(self):
+        """A reversal counter-document accepts neither payments nor repayments."""
+        from decimal import Decimal
+        import datetime
+
+        self.client.login(username="officer_op_detail", password="testpass")
+        creditor = Entity.create(EntityType.PERSON, name="Reversal Creditor")
+        debtor = Entity.create(EntityType.PROJECT, name="Reversal Debtor")
+        loan = LoanOperation.objects.create(
+            source=creditor,
+            destination=debtor,
+            officer=self.officer,
+            operation_type=OperationType.LOAN,
+            amount=Decimal("1000.00"),
+            date=datetime.date.today(),
+        )
+        reversal = loan.reverse(officer=self.officer)
+
+        url = reverse("operation_detail_view", kwargs={"pk": reversal.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(
+            response,
+            reverse("record_transaction_payment", kwargs={"pk": reversal.pk}),
+        )
+        self.assertNotContains(
+            response,
+            reverse("record_transaction_repayment", kwargs={"pk": reversal.pk}),
+        )

@@ -181,3 +181,49 @@ class PaymentRecordingViewTest(TestCase):
         })
 
         self.assertEqual(response.status_code, 404)
+
+    def test_reversal_operation_cannot_record_payment(self):
+        """A reversal counter-document must not accept a new payment."""
+        self.client.login(username="officer_payment", password="testpass")
+        reversal = self.operation.reverse(officer=self.officer)
+        url = reverse("record_transaction_payment", kwargs={"pk": reversal.pk})
+        detail_url = reverse("operation_detail_view", kwargs={"pk": reversal.pk})
+
+        self.assertRedirects(self.client.get(url), detail_url)
+        self.assertRedirects(
+            self.client.post(url, {
+                "date": date.today().isoformat(),
+                "amount": "100.00",
+                "note": "Illegal payment",
+            }),
+            detail_url,
+        )
+        self.assertFalse(
+            _query_operation_transactions(reversal)
+            .filter(type=TransactionType.PURCHASE_PAYMENT)
+            .exists()
+        )
+
+    def test_reversed_operation_cannot_record_payment(self):
+        """A reversed (void) operation must not accept a new payment."""
+        self.client.login(username="officer_payment", password="testpass")
+        self.operation.reverse(officer=self.officer)
+        url = reverse("record_transaction_payment", kwargs={"pk": self.operation.pk})
+        detail_url = reverse(
+            "operation_detail_view", kwargs={"pk": self.operation.pk}
+        )
+
+        self.assertRedirects(self.client.get(url), detail_url)
+        self.assertRedirects(
+            self.client.post(url, {
+                "date": date.today().isoformat(),
+                "amount": "100.00",
+                "note": "Illegal payment",
+            }),
+            detail_url,
+        )
+        self.assertFalse(
+            _query_operation_transactions(self.operation)
+            .filter(type=TransactionType.PURCHASE_PAYMENT)
+            .exists()
+        )

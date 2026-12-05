@@ -15,6 +15,55 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-05 — Fully-paid operations can be undone with their creation payment
+
+### Fixed
+- **The grace-window "Undo" no longer reports "payment activity" for an
+  operation that was fully paid when it was created** (for example a Purchase
+  from the World). The creation payment belongs to the operation's creation
+  batch (`origin=AUTO`) and is removed together with the operation, its
+  issuance and its other batch dependents.
+- This closes the dead end where that payment could neither be deleted through
+  the UI (soft delete is admin-only) nor reversed on its own (a
+  World-counterparty payment must be reversed with the whole operation).
+
+### Changed
+- `Operation.hard_delete()` now blocks only payments recorded **after**
+  creation (`origin=MANUAL`), instead of counting payment rows against a
+  one-shot allowance.
+
+### Tests
+- Added hard-delete regression tests for a fully-paid World purchase, with and
+  without received stock.
+
+### Docs
+- `docs/operations/op_9_purchase.md` §3.1 documents that the World purchase's
+  creation payment is removed by the Undo.
+
+## 2026-12-05 — Reversed and reversal operations reject new payments
+
+### Fixed
+- **The operation detail page no longer offers "Record Payment" (or "Record
+  Repayment") on a reversed operation or on its reversal counter-document.**
+  Both records are terminal: the original is void and the reversal owns no
+  transactions, so a new cash movement against either is invalid.
+- The "Accounting Adj." / "New Item Adj." actions are likewise hidden for
+  reversed/reversal operations; their views already rejected the action, so the
+  UI now matches the backend guard.
+
+### Changed
+- Added `Operation.accepts_payments` / `Operation.accepts_repayments` and used
+  them in the detail templates and the payment/repayment views.
+- `LinkedPaymentTransactionMixin.create_payment_transaction()` and
+  `LinkedRePaymentTransactionMixin.create_repayment_transaction()` now raise
+  `ValidationError` when the record is reversed or is a reversal.
+- The payment/repayment endpoints redirect back to the operation detail with a
+  warning instead of rendering a form for a terminal operation.
+
+### Tests
+- Added detail-view, payment/repayment-view and loan-reversal tests covering
+  reversed originals and reversal counter-documents.
+
 ## 2026-12-05 — Backdated operations check the balance on their own date
 
 ### Fixed

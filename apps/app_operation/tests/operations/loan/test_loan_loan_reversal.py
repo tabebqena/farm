@@ -93,6 +93,31 @@ class LoanReversalTest(TestCase):
         self.assertTrue(reversal.is_reversal)
         self.assertFalse(reversal.is_reversed)
 
+    def test_reversal_and_reversed_operation_reject_payments_and_repayments(self):
+        """Reversal records are terminal: they cannot gain new cash movements."""
+        self.assertTrue(self.op.accepts_payments)
+        self.assertTrue(self.op.accepts_repayments)
+
+        reversal = self.op.reverse(officer=self.officer_user)
+        self.assertFalse(reversal.accepts_payments)
+        self.assertFalse(reversal.accepts_repayments)
+        self.assertFalse(self.op.accepts_payments)
+        self.assertFalse(self.op.accepts_repayments)
+
+        for operation in (reversal, self.op):
+            with self.assertRaisesMessage(ValidationError, "reversed or reversal"):
+                operation.create_payment_transaction(
+                    amount=Decimal("100.00"),
+                    officer=self.officer_user,
+                    date=date.today(),
+                )
+            with self.assertRaisesMessage(ValidationError, "reversed or reversal"):
+                operation.create_repayment_transaction(
+                    amount=Decimal("100.00"),
+                    officer=self.officer_user,
+                    date=date.today(),
+                )
+
     def test_reverse_inherits_amount_source_destination(self):
         reversal = self.op.reverse(officer=self.officer_user)
 

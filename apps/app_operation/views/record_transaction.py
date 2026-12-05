@@ -11,6 +11,7 @@ from django.db import transaction as db_transaction
 from django.http import HttpResponseBadRequest, HttpResponseNotFound
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -132,7 +133,20 @@ class RecordTransactionPaymentView(_TransactionRecordView):
         operation = Operation.objects.cast(operation)
         logger.debug(
             f"Operation loaded | operation_id={operation.pk} | "
-            f"operation_type={operation.operation_type} | "
+            f"operation_type={operation.operation_type}"
+        )
+        if not operation.accepts_payments:
+            logger.warning(
+                f"Operation does not accept payments | operation_id={operation.pk} | "
+                f"is_reversed={operation.is_reversed} | is_reversal={operation.is_reversal}"
+            )
+            messages.warning(
+                self.request,
+                _("This operation does not accept payments."),
+            )
+            return None, redirect("operation_detail_view", pk=pk)
+        logger.debug(
+            f"Payment balance | operation_id={operation.pk} | "
             f"remaining_to_settle={operation.amount_remaining_to_settle}"
         )
         return operation, None
@@ -223,6 +237,17 @@ class RecordTransactionRepaymentView(_TransactionRecordView):
                 f"user={self.request.user.username} | operation_type={operation.operation_type}"
             )
             return None, None, HttpResponseBadRequest(error_msg)
+
+        if not operation.accepts_repayments:
+            logger.warning(
+                f"Operation does not accept repayments | operation_id={operation.pk} | "
+                f"is_reversed={operation.is_reversed} | is_reversal={operation.is_reversal}"
+            )
+            messages.warning(
+                self.request,
+                _("This operation does not accept repayments."),
+            )
+            return None, None, redirect("operation_detail_view", pk=pk)
 
         remaining_amount = operation.amount_remaining_to_repay
         return operation, remaining_amount, None

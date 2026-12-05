@@ -153,8 +153,13 @@ throw-away entity. A World purchase is an **ad-hoc, fully-settled one-off**:
   (`_implicit_reversable_transaction_types`).
 - It **cannot be adjusted** (accounting or invoice-item) — the fully-settled
   invariant would otherwise break.
-- `counterparty_is_world` (`Operation`) is the single predicate that drives all
-  four rules.
+- Its creation payment is part of the operation's **creation batch**
+  (`origin=AUTO`), so the grace-window **Undo** (`hard_delete`) removes the
+  operation, its issuance and its payment together. A later manual payment
+  still blocks the undo, and after the window the whole operation is reversed
+  instead.
+- `counterparty_is_world` (`Operation`) is the single predicate that drives the
+  first four rules.
 
 ---
 

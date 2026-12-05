@@ -495,6 +495,13 @@ class LinkedPaymentTransactionMixin(
         from apps.app_audit import context as provenance
         from apps.app_audit import reasons
 
+        # A reversed record is void and a reversal counter-document owns no
+        # transactions; neither may receive a new payment.
+        if self.is_reversed or self.is_reversal:
+            raise ValidationError(
+                _("Cannot record a payment against a reversed or reversal record.")
+            )
+
         # The whole method runs inside one transaction so the balance check and
         # the payment insert are atomic, and the payer fund row can be locked
         # (SELECT ... FOR UPDATE) to stop concurrent payments both passing the
@@ -716,6 +723,13 @@ class LinkedRePaymentTransactionMixin(
         from apps.app_transaction.models import Transaction
         from apps.app_audit import context as provenance
         from apps.app_audit import reasons
+
+        # A reversed record is void and a reversal counter-document owns no
+        # transactions; neither may receive a new repayment.
+        if self.is_reversed or self.is_reversal:
+            raise ValidationError(
+                _("Cannot record a repayment against a reversed or reversal record.")
+            )
 
         self.validate_repayement_amount(amount)
 
