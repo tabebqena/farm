@@ -20,7 +20,50 @@ from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import PROXY_MAP
 
 
-class OperationListView(View):
+class _OperationListMixin:
+    """Shared filtering and date-group helpers for operation list views."""
+
+    @staticmethod
+    def _parse_filters(request):
+        """Read and validate date-range and operation-type filters from GET."""
+        valid_types = set(OperationType.values)
+        selected_types = [
+            value
+            for value in request.GET.getlist("types")
+            if value in valid_types
+        ]
+        return {
+            "date_from": parse_date(request.GET.get("date_from", "")),
+            "date_to": parse_date(request.GET.get("date_to", "")),
+            "types": selected_types,
+            "date_from_raw": request.GET.get("date_from", ""),
+            "date_to_raw": request.GET.get("date_to", ""),
+        }
+
+    @staticmethod
+    def _annotate_period_headers(operations):
+        """Flag rows that begin a new year, month or day for separator rendering."""
+        last_year = None
+        last_month = None
+        last_day = None
+        for item in operations:
+            op_date = item["operation"].date
+            if op_date.year != last_year:
+                item["year_header"] = op_date.year
+                last_year = op_date.year
+                last_month = None
+                last_day = None
+            if last_month != (op_date.year, op_date.month):
+                item["month_header"] = op_date.replace(day=1)
+                last_month = (op_date.year, op_date.month)
+                last_day = None
+            if last_day != op_date:
+                item["day_header"] = op_date
+                last_day = op_date
+        return operations
+
+
+class OperationListView(_OperationListMixin, View):
     """List all operations involving a person."""
 
     def get(self, request, *args, **kwargs):
@@ -126,41 +169,84 @@ class OperationListView(View):
         }
         return render(request, "app_operation/operation_list.html", context)
 
-    @staticmethod
-    def _parse_filters(request):
-        """Read and validate date-range and operation-type filters from GET."""
-        valid_types = set(OperationType.values)
-        selected_types = [
-            value
-            for value in request.GET.getlist("types")
-            if value in valid_types
-        ]
-        return {
-            "date_from": parse_date(request.GET.get("date_from", "")),
-            "date_to": parse_date(request.GET.get("date_to", "")),
-            "types": selected_types,
-            "date_from_raw": request.GET.get("date_from", ""),
-            "date_to_raw": request.GET.get("date_to", ""),
-        }
 
-    @staticmethod
-    def _annotate_period_headers(operations):
-        """Flag rows that begin a new year, month or day for separator rendering."""
-        last_year = None
-        last_month = None
-        last_day = None
-        for item in operations:
-            op_date = item["operation"].date
-            if op_date.year != last_year:
-                item["year_header"] = op_date.year
-                last_year = op_date.year
-                last_month = None
-                last_day = None
-            if last_month != (op_date.year, op_date.month):
-                item["month_header"] = op_date.replace(day=1)
-                last_month = (op_date.year, op_date.month)
-                last_day = None
-            if last_day != op_date:
-                item["day_header"] = op_date
-                last_day = op_date
-        return operations
+class AllOperationsListView(_OperationListMixin, View):
+    """List every operation, regardless of the entities involved."""
+
+    template_name = "app_operation/all_operations_list.html"
+
+    def get(self, request, *args, **kwargs):
+        """Render the paginated, filterable list of all operations."""
+        logger.debug(f"Fetching all operations | user={request.user.username}")
+        all_operations = Operation.objects.select_related(
+            "source", "destination"
+        )
+
+        # Available operation types: the ones present in the ledger, mapped to
+        # their human-readable labels, alphabetically sorted.
+        type_labels = dict(OperationType.choices)
+        available_types = set(
+            all_operations.values_list("operation_type", flat=True).distinct()
+        )
+        operation_type_choices = sorted(
+            (
+                {"value": value, "label": type_labels.get(value, value)}
+                for value in available_types
+            ),
+            key=lambda choice: choice["label"],
+        )
+
+        filters = self._parse_filters(request)
+        filtered_operations = all_operations
+        if filters["date_from"]:
+            filtered_operations = filtered_operations.filter(
+                date__gte=filters["date_from"]
+            )
+        if filters["date_to"]:
+            filtered_operations = filtered_operations.filter(
+                date__lte=filters["date_to"]
+            )
+        if filters["types"]:
+            filtered_operations = filtered_operations.filter(
+                operation_type__in=filters["types"]
+            )
+
+        ordered_operations = filtered_operations.order_by("-date", "-created_at")
+        logger.debug(
+            f"All-operations query executed | count={ordered_operations.count()}"
+        )
+
+        # Re-cast each row to its proxy subclass so per-type settlement and
+        # display behaviour works outside an entity-scoped queryset.
+        operations = [
+            {"operation": op, **op.settlement_summary()}
+            for op in ordered_operations.cast()
+        ]
+
+        paginator = Paginator(operations, 25)
+        page_number = request.GET.get("page", 1)
+        try:
+            page_obj = paginator.page(page_number)
+        except PageNotAnInteger:
+            page_obj = paginator.page(1)
+        except EmptyPage:
+            page_obj = paginator.page(paginator.num_pages)
+
+        # Annotate rows with the period boundaries they start so the template
+        # can render distinct year / month / day separators between groups.
+        page_operations = self._annotate_period_headers(page_obj.object_list)
+
+        # Preserve active filters across pagination links.
+        query_params = request.GET.copy()
+        query_params.pop("page", None)
+        querystring = query_params.urlencode()
+
+        context = {
+            "operations": page_operations,
+            "page_obj": page_obj,
+            "paginator": paginator,
+            "operation_type_choices": operation_type_choices,
+            "filters": filters,
+            "querystring": querystring,
+        }
+        return render(request, self.template_name, context)

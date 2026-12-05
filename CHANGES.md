@@ -15,6 +15,21 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-05 — All-entities operation list at `/operations/`
+
+### Added
+- **Global operation list**: `/operations/` now renders every non-deleted
+  operation regardless of the entities involved. It keeps the entity history's
+  date-range and operation-type filters, date grouping, settlement summary and
+  pagination, and links each row to the existing operation detail/edit views.
+- The page has **no navigation entry**; it is reachable by URL only.
+- `operation_list_view`'s filter parsing and date-header annotation moved to a
+  shared mixin used by both the entity-scoped and global lists.
+- Tests for multi-entity visibility, soft-delete exclusion, date/type filters,
+  filter-preserving pagination and invalid page fallbacks.
+
+---
+
 ## 2026-12-05 — Corrections accept Person entities
 
 ### Changed

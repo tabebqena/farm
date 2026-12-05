@@ -1,0 +1,139 @@
+"""GET request tests for the all-entities operation list view."""
+
+import datetime
+from decimal import Decimal
+
+from django.test import Client, TestCase
+from django.urls import reverse
+
+from apps.app_entity.models import Entity, EntityType
+from apps.app_inventory.tests.general import make_user
+from apps.app_operation.models.operation_type import OperationType
+from apps.app_operation.models.proxies import (
+    CashInjectionOperation,
+    CashWithdrawalOperation,
+)
+
+
+class AllOperationsListViewTest(TestCase):
+    """Test GET requests to the global operation list at /operations/."""
+
+    def setUp(self):
+        self.client = Client()
+        self.officer = make_user(username="officer_all_ops", is_staff=True)
+        self.world = Entity.create(EntityType.WORLD)
+        self.alice = Entity.create(
+            EntityType.PERSON, name="Alice", start_date=datetime.date(2020, 1, 1)
+        )
+        self.bob = Entity.create(
+            EntityType.PERSON, name="Bob", start_date=datetime.date(2020, 1, 1)
+        )
+        self.alice_op = CashInjectionOperation.objects.create(
+            source=self.world,
+            destination=self.alice,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date(2024, 1, 15),
+        )
+        self.bob_op = CashInjectionOperation.objects.create(
+            source=self.world,
+            destination=self.bob,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("250.00"),
+            date=datetime.date(2024, 6, 10),
+        )
+        self.client.login(username="officer_all_ops", password="testpass")
+
+    def _listed_pks(self, response):
+        """Return the primary keys of the operations rendered on the page."""
+        return {item["operation"].pk for item in response.context["operations"]}
+
+    def test_lists_operations_from_every_entity(self):
+        """The global list is not scoped to a single entity."""
+        response = self.client.get(reverse("all_operations_list_view"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self._listed_pks(response),
+            {self.alice_op.pk, self.bob_op.pk},
+        )
+        self.assertIn("operations", response.context)
+        self.assertNotIn("entity_person", response.context)
+        self.assertContains(response, "All Operations")
+        self.assertContains(response, "Alice")
+        self.assertContains(response, "Bob")
+
+    def test_filters_by_date_range(self):
+        """Only operations inside the requested date range are listed."""
+        response = self.client.get(
+            reverse("all_operations_list_view"),
+            {"date_from": "2024-06-01", "date_to": "2024-06-30"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._listed_pks(response), {self.bob_op.pk})
+
+    def test_filters_by_operation_type(self):
+        """The type filter excludes operation types that were not selected."""
+        withdrawal = CashWithdrawalOperation.objects.create(
+            source=self.alice,
+            destination=self.world,
+            officer=self.officer,
+            operation_type=OperationType.CASH_WITHDRAWAL,
+            amount=Decimal("40.00"),
+            date=datetime.date(2024, 7, 1),
+        )
+
+        response = self.client.get(
+            reverse("all_operations_list_view"),
+            {"types": OperationType.CASH_WITHDRAWAL},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._listed_pks(response), {withdrawal.pk})
+        self.assertContains(response, 'value="CASH_WITHDRAWAL"')
+
+    def test_excludes_soft_deleted_operations(self):
+        """Soft-deleted operations stay out of the global list."""
+        self.bob_op.delete()
+
+        response = self.client.get(reverse("all_operations_list_view"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._listed_pks(response), {self.alice_op.pk})
+
+    def test_pagination_preserves_active_filters(self):
+        """Pagination links keep the active filter parameters."""
+        response = self.client.get(
+            reverse("all_operations_list_view"),
+            {
+                "date_from": "2024-01-01",
+                "types": OperationType.CASH_INJECTION,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        querystring = response.context["querystring"]
+        self.assertIn("date_from=2024-01-01", querystring)
+        self.assertIn("types=CASH_INJECTION", querystring)
+        self.assertNotIn("page=", querystring)
+
+    def test_invalid_page_number_falls_back_to_first_page(self):
+        """A non-numeric page parameter renders the first page."""
+        response = self.client.get(
+            reverse("all_operations_list_view"), {"page": "not-a-number"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page_obj"].number, 1)
+
+    def test_out_of_range_page_falls_back_to_last_page(self):
+        """A page past the end renders the last available page."""
+        response = self.client.get(
+            reverse("all_operations_list_view"), {"page": "99"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page_obj"].number, 1)

@@ -35,6 +35,7 @@ urlpatterns += i18n_patterns(
     path("admin/", admin.site.urls),
     path("entities/", include("apps.app_entity.urls")),
     path("entities/operations/", include("apps.app_operation.urls")),
+    path("operations/", include("apps.app_operation.urls_all")),
     path("transactions/", include("apps.app_transaction.urls")),
     path("inventory/", include("apps.app_inventory.urls")),
     path("reports/", include("apps.app_report.urls")),

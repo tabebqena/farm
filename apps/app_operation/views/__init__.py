@@ -41,7 +41,7 @@ from .delete import OperationHardDeleteView
 from .detail import OperationDetailView
 from .edit import OperationUpdateView
 from .invoice_items import InvoiceItemsListView
-from .list import OperationListView
+from .list import AllOperationsListView, OperationListView
 from .period import (
     PeriodCloseView,
     PeriodDetailView,
@@ -59,6 +59,7 @@ __all__ = [
     "InvoiceItemsListView",
     "OperationAttachmentUploadView",
     "OperationAttachmentDownloadView",
+    "AllOperationsListView",
     "OperationListView",
     "OperationUpdateView",
     "OperationCreateView",
