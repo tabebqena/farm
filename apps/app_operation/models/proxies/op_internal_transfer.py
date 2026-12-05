@@ -76,9 +76,11 @@ class InternalTransferOperation(OneShotTransactionMixin, Operation):
         super().clean_on_create()
         source_fund = self.source
         # Route through can_pay so the virtual (system/world) exemption and the
-        # active-entity rule stay centralized on the Entity model.
-        if not source_fund.can_pay(self.amount):
+        # active-entity rule stay centralized on the Entity model. Check the
+        # operation date so a backdated transfer cannot spend later inflows.
+        if not source_fund.can_pay(self.amount, as_of=self.date):
             raise ValidationError(
-                f"Insufficient funds: source fund balance ({source_fund.balance}) "
+                f"Insufficient funds: source fund balance "
+                f"({source_fund.balance_at(self.date)}) as of {self.date} "
                 f"is less than transfer amount ({self.amount})."
             )

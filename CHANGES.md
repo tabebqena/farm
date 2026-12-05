@@ -15,6 +15,39 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-05 — Backdated operations check the balance on their own date
+
+### Fixed
+- **A backdated operation/payment is now balance-checked against the funds
+  available on that date, not against today's balance.** Previously
+  `Entity.can_pay()` always used `Entity.balance` (balance as of today), so
+  money received *after* the operation date could fund a past entry, while
+  later outflows could wrongly block one.
+
+### Changed
+- `Entity.can_pay(amount, as_of=None)` gained an optional date: real internal
+  funds are checked with `balance_at(as_of)`, defaulting to today when omitted.
+  The inactive/virtual/external rules are unchanged.
+- `LinkedPaymentTransactionMixin.create_payment_transaction()` passes the
+  payment date, so creation-time payments are checked at the operation date and
+  later manual payments at their own (possibly backdated) date. The
+  "Insufficient funds" message reports the balance as of that date.
+- Create-time guards in **Internal Transfer**, **Worker Advance**, **Project
+  Funding** and **Project Refund** call `can_pay(..., as_of=self.date)` and
+  report the balance date in the error message.
+- Metadata/date edits still do not re-run the balance check (the
+  `clean_on_create()` policy is unchanged).
+- Specs updated: `docs/entities/entity_1_lifecycle.md` and
+  `docs/operations/op_2`–`op_10`.
+
+### Tests
+- `apps/app_operation/tests/test_balance_check_dates.py`: `can_pay` as-of
+  semantics; a backdated Internal Transfer / Cash Withdrawal is rejected when
+  only later inflows would cover it; a backdated manual Loan payment is checked
+  at its payment date and accepted when that date had sufficient funds.
+
+---
+
 ## 2026-12-05 — Metadata edits no longer re-run create-time fund checks
 
 ### Fixed

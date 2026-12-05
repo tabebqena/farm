@@ -115,7 +115,7 @@ The tables below **register every file that implements this operation**. The spe
 
 ## 3. Money flow & entities
 
-- **Source (payer):** the **Project** entity selected via the secondary field (`is_project=True`). Its fund is the source fund and is **balance-checked at create** (VC12).
+- **Source (payer):** the **Project** entity selected via the secondary field (`is_project=True`). Its fund is the source fund and is **balance-checked at create** (VC12) against the balance on the **operation date**.
 - **Destination (receiver):** the **Person** (shareholder) entity in the URL (`is_person=True`). It must be a registered **active shareholder** of the source project (VC16), and the refund is capped by the shareholder's **net funded amount** into that project (VC17).
 - **Transaction flow** (both on create, project → person):
 
@@ -164,7 +164,7 @@ Entry points: model `ProjectRefundOperation.save()` (tests) or `Operation.create
 | VC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `ProjectRefundCreateTest.test_officer_must_be_active` |
 | VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
 | VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
-| VC12 | Balance checked at create (project pays) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient project funds: balance is %(balance)s, cannot refund %(amount)s."` | `Entity.can_pay` via `clean_on_create()` | `ProjectRefundCreateTest.test_amount_exceeding_project_balance_raises_error` · `test_metadata_edit_succeeds_after_project_fund_is_drained` |
+| VC12 | Balance checked at create (project pays) | `payment_source_fund.can_pay(amount, as_of=operation_date)` | `ValidationError` | `"Insufficient project funds: balance is %(balance)s as of %(date)s, cannot refund %(amount)s."` | `Entity.can_pay` via `clean_on_create()` | `ProjectRefundCreateTest.test_amount_exceeding_project_balance_raises_error` · `test_metadata_edit_succeeds_after_project_fund_is_drained` |
 | VC13 | Tx entity-type contract | `source.is_project` and `target.is_person` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC14 | Tx operation-type allowed | document is `PROJECT_REFUND` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
 | VC15 | Source ≠ target | project ≠ person | always true | `"Source and target funds must be different."` | `Transaction.clean()` | structural (project ≠ person) |
@@ -254,7 +254,7 @@ There is **no standalone pay action** for Project Refund:
 - The destination must be a registered **active shareholder** of the source project (VC16) — enforced in `clean()` via the project's `stakeholders` relation.
 - Refunds are capped by the shareholder's **net funded amount** into the project (VC17) — computed in `clean_on_create()` as unreversed `PROJECT_FUNDING` minus unreversed `PROJECT_REFUND` for the project↔person pair.
 - `project.balance` / `person.balance` are derived exclusively from **payment-type** transactions (`balance_at`); the issuance tx never moves a balance.
-- The project fund is a **real internal fund** and is balance-checked at create (`clean_on_create()`, VC12). `check_balance_on_payment` stays `False` — the balance + cap are guaranteed once at creation, and the one-shot payment then matches it exactly. Metadata/date edits do not re-run the check.
+- The project fund is a **real internal fund** and is balance-checked at create (`clean_on_create()`, VC12) against the balance on the **operation date**. `check_balance_on_payment` stays `False` — the balance + cap are guaranteed once at creation, and the one-shot payment then matches it exactly. Metadata/date edits do not re-run the check.
 - Project Refund is the mirror of Project Funding (PF): PF moves `person → project` (funder pays), PR moves `project → person` (project pays, capped by net funded).
 
 ---
@@ -267,7 +267,7 @@ There is **no standalone pay action** for Project Refund:
 | Source selection | a **Project** picked from the secondary field (`_source_role="post"`); `get_related_entities` returns the projects for which the URL person is an active shareholder |
 | Destination selection | the **Person (shareholder)** from the URL (`_dest_role="url"`, resolved by `resolve_request`); no picker |
 | Category | hidden (no category) |
-| Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; balance- and cap-checked at create (VC12/VC17) |
+| Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; balance-checked as of the operation date at create (VC12/VC17) |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) |
 | List entry | "Project ReFunding" link (template label text) |
 | Detail | `operation_detail_view` — shows the operation total + settlement status + reversal action; the individual issuance/payment transactions are hidden (one-shot — two identical amounts would confuse users) |
@@ -277,7 +277,7 @@ There is **no standalone pay action** for Project Refund:
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=person · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked at create (`clean_on_create`) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 dest is active shareholder of source · VC17 refund ≤ net funded
+**create — validation:** VC1 source=project · VC2 dest=person · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked at operation date (`clean_on_create`) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 dest is active shareholder of source · VC17 refund ≤ net funded
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction project→person · SC5 settled immediately · SC6 project ▼ · SC7 shareholder ▲ · SC8 no invoice/movements · SC9 period assigned · SC10 payables/receivables net zero
 

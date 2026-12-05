@@ -107,9 +107,10 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
             fund = self.payment_source_fund
         except Exception:
             return
-        if not fund.can_pay(self.amount):
+        if not fund.can_pay(self.amount, as_of=self.date):
             raise ValidationError(
-                f"Insufficient project funds: balance is {fund.balance}, "
+                f"Insufficient project funds: balance is "
+                f"{fund.balance_at(self.date)} as of {self.date}, "
                 f"cannot refund {self.amount}."
             )
         # Refund must not exceed the net amount the shareholder has funded this project

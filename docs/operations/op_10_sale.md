@@ -36,7 +36,7 @@
 | `can_pay` | `True` | `process_payment()` is active |
 | `is_partially_payable` | `True` | collections can be any fraction of the amount |
 | `max_payment_transaction_count` | `-1` | unlimited partial collections |
-| `check_balance_on_payment` | `True` | each collection is balance-checked against the client fund (internal clients) |
+| `check_balance_on_payment` | `True` | each collection is balance-checked against the client fund as of its payment date (internal clients) |
 | `has_category` | `False` | no financial category |
 | `has_repayment` | `False` | no repayment action |
 | `has_invoice` | `True` | invoice items + inventory movements |
@@ -245,7 +245,7 @@ Standalone action — from the wizard (step 3, optional initial payment), later 
 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
-| VP1 | Balance enforced per collection (internal client) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: fund balance …"` | `create_payment_transaction` | `SaleBalanceGuardTest.test_collection_blocked_when_internal_client_fund_has_insufficient_balance` · `test_collection_succeeds_when_amount_within_client_fund_balance` |
+| VP1 | Balance enforced per collection (internal client) | `payment_source_fund.can_pay(amount, as_of=payment_date)` | `ValidationError` | `"Insufficient funds: fund balance … as of …"` | `create_payment_transaction` | `SaleBalanceGuardTest.test_collection_blocked_when_internal_client_fund_has_insufficient_balance` · `test_collection_succeeds_when_amount_within_client_fund_balance` |
 | VP1b | External client exempt from balance check | `client.is_internal` is False | no check | — (collection proceeds; balance may go negative) | `Entity.can_pay` virtual exemption | `SaleBalanceGuardTest.test_collection_allowed_when_external_client_fund_has_insufficient_balance` |
 | VP2 | Amount > 0 | `amount > 0` | `ValidationError` | `"The amount should be more than 0"` | `validate_settlement_amount` | `SaleCollectionTest.test_zero_collection_raises_validation_error` · `test_negative_collection_raises_validation_error` |
 | VP3 | Amount ≤ remaining (over-collection guard) | `amount <= amount_remaining_to_settle` | `ValidationError` | `"The paid amount … exceeds the remaining …"` | `validate_settlement_amount` | `SaleCollectionTest.test_collection_exceeding_operation_amount_raises_validation_error` · `test_partial_collection_then_over_collection_raises_validation_error` |
@@ -369,7 +369,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 - **Destination:** must be a **Project** — enforced at model (`clean_destination`) and transaction (VC14) layers (VC3).
 - `project.receivables` and `client.payables` are derived from **issuance + adjustment** types (non-cash) — `receivables_at` / `payables_at`.
 - `project.balance` and `client.balance` are derived exclusively from **payment-type** transactions (`SALE_COLLECTION`) — `balance_at`.
-- **Internal vs external client balance guard:** the project fund is a real fund, but the **payer** is the client fund. `check_balance_on_payment=True` guards each collection against the client fund — but only **internal** clients are balance-checked (VP1); **external** counterparties are exempt (`can_pay` returns `True` for virtual/external payers, VP1b). Issuance itself is unguarded (VC13).
+- **Internal vs external client balance guard:** the project fund is a real fund, but the **payer** is the client fund. `check_balance_on_payment=True` guards each collection against the client fund as of the **payment date** — but only **internal** clients are balance-checked (VP1); **external** counterparties are exempt (`can_pay` returns `True` for virtual/external payers, VP1b). Issuance itself is unguarded (VC13).
 
 ---
 

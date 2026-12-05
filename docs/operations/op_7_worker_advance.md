@@ -118,7 +118,7 @@ The tables below **register every file that implements this operation**. The spe
 
 ## 3. Money flow & entities
 
-- **Source (project / payer):** the **Project** entity in the URL (`_source_role="url"`). Its fund is the payment source fund — a **real, balance-checked** fund (VC11).
+- **Source (project / payer):** the **Project** entity in the URL (`_source_role="url"`). Its fund is the payment source fund — a **real, balance-checked** fund (VC11) against the balance on the **operation date**.
 - **Destination (worker / receiver):** a **Person** (`is_person=True`) that is an **active `WORKER` stakeholder** of the source project, selected via the POST secondary-entity field (`_dest_role="post"`, `get_related_entities`). Its fund is the payment target fund.
 - **Transaction flow:**
 
@@ -182,7 +182,7 @@ Entry points: model `WorkerAdvanceOperation.save()` (tests) or `Operation.create
 | VC8 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `WorkerAdvanceCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | VC9 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `WorkerAdvanceCreateTest.test_officer_user_must_be_staff` |
 | VC10 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `WorkerAdvanceCreateTest.test_officer_must_be_active` |
-| VC11 | Project fund has sufficient balance | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: project fund balance (%(balance)s) is less than the advance amount (%(amount)s)."` | `WorkerAdvanceOperation.clean_on_create()` | `WorkerAdvanceCreateTest.test_source_fund_insufficient_balance_raises_validation_error` · `test_metadata_edit_succeeds_after_source_fund_is_drained` |
+| VC11 | Project fund has sufficient balance | `payment_source_fund.can_pay(amount, as_of=operation_date)` | `ValidationError` | `"Insufficient funds: project fund balance (%(balance)s) as of %(date)s is less than the advance amount (%(amount)s)."` | `WorkerAdvanceOperation.clean_on_create()` | `WorkerAdvanceCreateTest.test_source_fund_insufficient_balance_raises_validation_error` · `test_metadata_edit_succeeds_after_source_fund_is_drained` |
 | VC12 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
 | VC13 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
 | VC14 | Tx entity-type contract | `source.is_project` and `target.is_worker` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1–VC3 (model clean blocks first) |
@@ -312,7 +312,7 @@ There is **no standalone pay action** for Worker Advance — the payment is part
 - The source must be a **Project**; the destination must be a **Person** that is an **active `WORKER` stakeholder** of the source project — enforced at model (VC1–VC3) and transaction (VC14/VC15) layers.
 - `project.balance` / `worker.balance` are derived exclusively from **payment-type** transactions (`WORKER_ADVANCE_PAYMENT`, `WORKER_ADVANCE_REPAYMENT`); the issuance tx (`WORKER_ADVANCE_ISSUANCE`) never moves a balance.
 - **Payment (`WORKER_ADVANCE_PAYMENT`)** increases project receivables and worker payables (the obligation); **repayment (`WORKER_ADVANCE_REPAYMENT`)** decreases them. Reversals restore them without leaking into the opposite bucket (SR9–SR12, TR2).
-- The project is a **real internal payer**, so its fund is **balance-checked at create** (VC11) via the proxy `clean_on_create()`; `check_balance_on_payment=False` because there is no standalone pay step. A later metadata/date edit does not re-run the balance check — the advance already moved the money.
+- The project is a **real internal payer**, so its fund is **balance-checked at create** (VC11) via the proxy `clean_on_create()`, against the balance on the **operation date**; `check_balance_on_payment=False` because there is no standalone pay step. A later metadata/date edit does not re-run the balance check — the advance already moved the money.
 
 ---
 
@@ -324,7 +324,7 @@ There is **no standalone pay action** for Worker Advance — the payment is part
 | Source selection | locked to the URL entity — the **Project** (`_source_role="url"`) |
 | Destination selection | secondary-entity picker (`_dest_role="post"`) — active `WORKER` stakeholders of the URL project, via `get_related_entities` |
 | Category | hidden (no category) |
-| Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; project balance checked at create (VC11) |
+| Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; project balance checked as of the operation date at create (VC11) |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) |
 | List entry | "Worker Advance" link |
 | Detail | `operation_detail_view` — shows the advance amount, total repaid so far, outstanding balance to repay, Record Repayment / Reverse buttons; the individual issuance/payment transactions are hidden (one-shot — two identical amounts would confuse users) |

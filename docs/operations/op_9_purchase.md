@@ -36,7 +36,7 @@
 | `can_pay` | `True` | `process_payment()` is active |
 | `is_partially_payable` | `True` | payments can be any fraction of the amount |
 | `max_payment_transaction_count` | `-1` | unlimited partial payments |
-| `check_balance_on_payment` | `True` | each payment is balance-checked against the project fund |
+| `check_balance_on_payment` | `True` | each payment is balance-checked against the project fund as of its payment date |
 | `has_category` | `False` | no financial category |
 | `has_repayment` | `False` | no repayment action |
 | `has_invoice` | `True` | invoice items + inventory movements |
@@ -262,7 +262,7 @@ Standalone action — from the wizard (step 3, initial payment), later from the 
 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
-| VP1 | Balance enforced per payment | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: fund balance …"` | `create_payment_transaction` | `PurchasePaymentTest.test_payment_blocked_when_project_fund_has_insufficient_balance` · `test_check_balance_on_payment_is_enabled` |
+| VP1 | Balance enforced per payment | `payment_source_fund.can_pay(amount, as_of=payment_date)` | `ValidationError` | `"Insufficient funds: fund balance … as of …"` | `create_payment_transaction` | `PurchasePaymentTest.test_payment_blocked_when_project_fund_has_insufficient_balance` · `test_check_balance_on_payment_is_enabled` |
 | VP2 | Amount > 0 | `amount > 0` | `ValidationError` | `"The amount should be more than 0"` | `validate_settlement_amount` | `PurchasePaymentTest.test_zero_payment_raises_validation_error` · `test_negative_payment_raises_validation_error` |
 | VP3 | Amount ≤ remaining (over-payment guard) | `amount <= amount_remaining_to_settle` | `ValidationError` | `"The paid amount … exceeds the remaining …"` | `validate_settlement_amount` | `PurchasePaymentTest.test_payment_exceeding_operation_amount_raises_validation_error` · `test_partial_payment_then_over_payment_raises_validation_error` |
 | VP4 | Negative blocked | `amount > 0` | `ValidationError` | same as VP2 | `validate_settlement_amount` | `PurchasePaymentTest.test_negative_payment_raises_validation_error` |
@@ -374,7 +374,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 - **Destination:** must be an external Vendor that is an **active vendor stakeholder** of the source project — enforced at model (VC2/VC3/VC4 `clean_destination`) and transaction (VC16) layers. Internal entities are never vendors (VC3); intra-farm transfers go through SALE. The **World** entity is the one exception: it is accepted without a Stakeholder record as an ad-hoc, fully-settled one-off (§3.1).
 - `project.payables` and `vendor.receivables` are derived from **issuance + adjustment** types (non-cash) — `payables_at` / `receivables_at`.
 - `project.balance` and `vendor.balance` are derived exclusively from **payment-type** transactions — `balance_at`.
-- The project fund is a **real** fund, so `can_pay()` balance-checks it; `check_balance_on_payment=True` guards each payment (VP1). Issuance itself is unguarded (VC15).
+- The project fund is a **real** fund, so `can_pay()` balance-checks it as of the payment date; `check_balance_on_payment=True` guards each payment (VP1). Issuance itself is unguarded (VC15).
 
 ---
 

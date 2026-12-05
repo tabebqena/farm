@@ -38,7 +38,7 @@
 | `can_pay` | `True` | `process_payment()` / `create_payment_transaction()` are active |
 | `is_partially_payable` | `True` | multiple partial payments allowed |
 | `max_payment_transaction_count` | `-1` | unlimited number of payment txs |
-| `check_balance_on_payment` | `True` | each payment is guarded against the project fund balance |
+| `check_balance_on_payment` | `True` | each payment is guarded against the project fund balance on its payment date |
 | `has_category` | `False` | no operation-level category — each expense line carries its own |
 | `has_repayment` | `False` | no repayment action |
 | `has_invoice` | `False` | no invoice items / no inventory movements (lines are not invoice items) |
@@ -216,7 +216,7 @@ Entry points: model `op.create_payment_transaction(amount, officer, date)` or vi
 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
-| VP1 | Balance enforced per payment | project fund balance ≥ payment amount | `ValidationError` | `"Insufficient balance…"` | `LinkedPaymentTransactionMixin.create_payment_transaction()` (`check_balance_on_payment=True`) | `ExpensePaymentTest.test_payment_blocked_when_project_fund_has_insufficient_balance` · `test_check_balance_on_payment_is_enabled` |
+| VP1 | Balance enforced per payment | project fund balance as of the payment date ≥ payment amount | `ValidationError` | `"Insufficient funds: fund balance … as of …"` | `LinkedPaymentTransactionMixin.create_payment_transaction()` (`check_balance_on_payment=True`) | `ExpensePaymentTest.test_payment_blocked_when_project_fund_has_insufficient_balance` · `test_check_balance_on_payment_is_enabled` |
 | VP2 | Amount > 0 | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `ExpensePaymentTest.test_zero_payment_raises_validation_error` · `test_negative_payment_raises_validation_error` |
 | VP3 | Amount ≤ remaining (over-payment guard) | `amount ≤ amount_remaining_to_settle` | `ValidationError` | over-payment rejected | `LinkedPaymentTransactionMixin` | `ExpensePaymentTest.test_payment_exceeding_operation_amount_raises_validation_error` · `test_partial_payment_then_over_payment_raises_validation_error` |
 | VP4 | Partial allowed | multiple payments accumulate | — | — | `is_partially_payable=True`, `max_payment_transaction_count=-1` | `ExpensePaymentTest.test_multiple_partial_payments_are_allowed` |

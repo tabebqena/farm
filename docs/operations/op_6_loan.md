@@ -37,7 +37,7 @@
 | `can_pay` | `False` | `process_payment()` is a no-op; payments created standalone |
 | `is_partially_payable` | `False` | settlement driven by remaining; not a one-shot equality |
 | `max_payment_transaction_count` | `-1` | unlimited partial disbursements |
-| `check_balance_on_payment` | `True` | each disbursement is balance-checked at pay time |
+| `check_balance_on_payment` | `True` | each disbursement is balance-checked as of its payment date |
 | `has_category` | `False` | no financial category |
 | `has_repayment` / `repayment_label` | `True` / `"Loan Recovery"` | repay action present |
 | `has_invoice` | `False` | no invoice items / no inventory movements |
@@ -211,7 +211,7 @@ Entry point: model `op.create_payment_transaction(amount, officer, date)` or vie
 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
-| VP1 | Balance enforced per disbursement | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: fund balance (%(balance)s) is less than the payment amount (%(amount)s)."` | `create_payment_transaction()` | config `LoanCreateTest.test_check_balance_on_payment_is_enabled`; guard shared with payable ops (`ExpensePaymentTest.test_payment_blocked_when_project_fund_has_insufficient_balance`) |
+| VP1 | Balance enforced per disbursement | `payment_source_fund.can_pay(amount, as_of=payment_date)` | `ValidationError` | `"Insufficient funds: fund balance (%(balance)s) is less than the payment amount (%(amount)s) as of %(date)s."` | `create_payment_transaction()` | config `LoanCreateTest.test_check_balance_on_payment_is_enabled`; guard shared with payable ops (`ExpensePaymentTest.test_payment_blocked_when_project_fund_has_insufficient_balance`) · `test_balance_check_dates.BackdatedPaymentBalanceCheckTest.test_manual_payment_guard_uses_payment_date` |
 | VP2 | Amount > 0 | `amount > 0` | `ValidationError` | `"The amount should be more than 0"` | `validate_settlement_amount` | shared engine (`LoanDisbursementTest` positive-path) |
 | VP3 | Amount ≤ remaining | `amount <= amount_remaining_to_settle` | `ValidationError` | `"The paid amount %(amount)s exceeds the remaining: %(remaining)s"` | `validate_settlement_amount` | over-payment guard (shared engine — `ExpensePaymentTest.test_payment_exceeding_operation_amount_raises_validation_error`) |
 | VP4 | Partial disbursements allowed | unlimited (`max_payment_transaction_count=-1`) | never fails | — | | `LoanDisbursementTest.test_multiple_payment_disbursements_allowed` |
@@ -323,7 +323,7 @@ Entry point: model `op.reverse(officer, date, reason)` or view `operation_revers
 - Both sides must be **non-virtual** Person or Project entities — enforced at model (VC1/VC2/VC15) and transaction (VC13 `not_virtual`/`not_virtual`) layers. **World and System can never participate** in a loan.
 - `creditor.balance` / `debtor.balance` are derived exclusively from **payment-type** transactions (`LOAN_PAYMENT`, `LOAN_REPAYMENT`); the issuance tx (`LOAN_ISSUANCE`) never moves a balance.
 - **Disbursement (`LOAN_PAYMENT`)** increases debtor payables and creditor receivables; **repayment (`LOAN_REPAYMENT`)** decreases them. The issuance itself creates no obligations.
-- The creditor is a real payer, so each disbursement is **balance-checked** (VP1); the loan issuance itself is deliberately unguarded (VC12).
+- The creditor is a real payer, so each disbursement is **balance-checked** at its payment date (VP1); the loan issuance itself is deliberately unguarded (VC12).
 
 ---
 

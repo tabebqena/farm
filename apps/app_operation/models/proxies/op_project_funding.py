@@ -106,8 +106,8 @@ class ProjectFundingOperation(OneShotTransactionMixin, Operation):
             fund = self.payment_source_fund
         except Exception:
             return
-        if not fund.can_pay(self.amount):
+        if not fund.can_pay(self.amount, as_of=self.date):
             raise ValidationError(
-                f"Insufficient funds: balance is {fund.balance}, "
-                f"cannot fund {self.amount}."
+                f"Insufficient funds: balance is {fund.balance_at(self.date)} "
+                f"as of {self.date}, cannot fund {self.amount}."
             )

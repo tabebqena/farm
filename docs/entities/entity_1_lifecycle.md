@@ -111,7 +111,7 @@ All balances are derived read-models over `Transaction`; no balance column is st
 | `payables_at(dt)` / `payables` | person + project | net of obligation types (issuance / adjustment increase as source or target) using `_tx_sum_excluding_reversed` (reversed before dt excluded; originals reversed after dt still counted; reversal rows excluded) | virtual have no obligations |
 | `receivables_at(dt)` / `receivables` | person + project | mirror of payables on the other side | virtual have no obligations |
 | `profit_loss(period=None)` | **project only** | income types (target side) − cost types (source side), reversal rows negated, sliced `[start_date, end_date)` when a period is given; **raises** for non-project funds | N/A — project only |
-| `can_pay(amount)` | payer funds | `False` if inactive; `True` (no check) if virtual or not `is_internal`; else `balance >= amount` | virtual / external always `True` |
+| `can_pay(amount, as_of=None)` | payer funds | `False` if inactive; `True` (no check) if virtual or not `is_internal`; else `balance_at(as_of or today) >= amount` | virtual / external always `True` |
 
 - Income/cost type lists are centralized in module-level helpers (`_profit_loss_income_types`, `_profit_loss_cost_types`, `_fund_transaction_sum`) and reference issuance + adjustment transaction types only — Capital Gain/Loss and Consumption are not accounting txs and never hit P&L (they flow through inventory value).
 - `get_absolute_url()` returns `entity_detail`; list/detail templates render the derived values (see §7).
@@ -228,7 +228,7 @@ Validation/scoping branches:
 
 - **Operations** treat `Entity` as source/destination/fund and consume `entity_type` + the `is_*` predicates (`is_person`, `is_project`, `is_virtual`, `is_internal`, `is_vendor`, `is_client`) in `clean_source`/`clean_destination`/`clean`; the virtual singletons (`SYSTEM`, `WORLD`) are the fixed counterparties of several operation types. Every operation spec in `docs/operations/` pins these branches.
 - **Transactions** are written against `source`/`target` funds; balances (`balance_at`, payment types only) and obligations (`payables_at`/`receivables_at`, issuance/adjustment types) derive from them.
-- **`Entity.can_pay`** exempts virtual and external (non-internal) funds from balance checks — the mechanism behind "external clients/vendors and world/system are never balance-blocked" in the operation specs.
+- **`Entity.can_pay`** exempts virtual and external (non-internal) funds from balance checks — the mechanism behind "external clients/vendors and world/system are never balance-blocked" in the operation specs. Operation guards pass `as_of` (the operation or payment date) so a backdated entry is checked against the funds available on that date, not later inflows; omitting it keeps the current-balance check.
 - **Periods**: `Entity.save()` keeps each real entity's open `FinancialPeriod` in sync (create on activation, close on deactivation); world/system never have periods — see `docs/operations` §6 of any op spec and the period feature docs.
 - **Inventory**: `entity_detail` reads `inventory_value(entity, today)`; products are scoped to project entities (blocking deletion until cleared — DL1).
 

@@ -35,7 +35,7 @@
 | `can_pay` | `False` | `process_payment()` is a no-op |
 | `is_partially_payable` | `False` | payment must equal amount (one-shot) |
 | `max_payment_transaction_count` | `1` | exactly one payment tx ever |
-| `check_balance_on_payment` | `True` | payer (person) fund is balance-checked before the payment tx |
+| `check_balance_on_payment` | `True` | payer (person) fund is balance-checked as of the payment date before the payment tx |
 | `has_category` | `False` | no financial category |
 | `has_repayment` | `False` | no repayment action |
 | `has_invoice` | `False` | no invoice items / no inventory movements |
@@ -111,7 +111,7 @@ The tables below **register every file that implements this operation**. The spe
 
 ## 3. Money flow & entities
 
-- **Source (payer):** the **Person** entity in the URL (`is_person=True`). Its fund is the source fund and is **balance-checked** — the withdrawer's real internal fund must cover `amount` (VC12).
+- **Source (payer):** the **Person** entity in the URL (`is_person=True`). Its fund is the source fund and is **balance-checked** against the balance on the **operation/payment date** — the withdrawer's real internal fund must cover `amount` (VC12).
 - **Destination (receiver):** the single **World** entity (`is_world=True`). Virtual — never balance-checked, exempt from period checks (world has no periods).
 - **Transaction flow** (both on create, person → world):
 
@@ -161,7 +161,7 @@ Entry points: model `CashWithdrawalOperation.save()` (tests) or `Operation.creat
 | VC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `CashWithdrawalCreateTest.test_officer_must_be_active` |
 | VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
 | VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
-| VC12 | Balance checked (person payer) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: fund balance (%(balance)s) is less than the payment amount (%(amount)s)."` | `check_balance_on_payment=True` → `LinkedPaymentTransactionMixin.create_payment_transaction()` → `Entity.can_pay` | `CashWithdrawalCreateTest.test_insufficient_funds_blocked` · `test_withdrawal_without_sufficient_funds_raises_error` · `test_withdrawal_exceeding_balance_raises_error` |
+| VC12 | Balance checked (person payer) | `payment_source_fund.can_pay(amount, as_of=payment_date)` | `ValidationError` | `"Insufficient funds: fund balance (%(balance)s) is less than the payment amount (%(amount)s) as of %(date)s."` | `check_balance_on_payment=True` → `LinkedPaymentTransactionMixin.create_payment_transaction()` → `Entity.can_pay` | `CashWithdrawalCreateTest.test_insufficient_funds_blocked` · `test_withdrawal_without_sufficient_funds_raises_error` · `test_withdrawal_exceeding_balance_raises_error` · `test_balance_check_dates.BackdatedPaymentBalanceCheckTest.test_one_shot_payment_guard_uses_operation_date` |
 | VC13 | Tx entity-type contract | `source.is_person` and `target.is_world` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC14 | Tx operation-type allowed | document is `CASH_WITHDRAWAL` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
 | VC15 | Source ≠ target | person ≠ world | always true | `"Source and target funds must be different."` | `Transaction.clean()` | structural (person ≠ world) |
@@ -245,7 +245,7 @@ There is **no standalone pay action** for Cash Withdrawal:
 
 - Person is the only allowed source; world the only allowed destination — enforced at model (VC1/VC2) and transaction (VC13) layers.
 - `person.balance` is derived exclusively from **payment-type** transactions (`balance_at`); the issuance tx never moves a balance.
-- The withdrawer's fund is a **real internal fund** and is balance-checked on payment creation (`check_balance_on_payment=True`, VC12). `can_pay` only balance-checks real (non-virtual) internal funds; the world destination is virtual and never checked.
+- The withdrawer's fund is a **real internal fund** and is balance-checked on payment creation (`check_balance_on_payment=True`, VC12) against the balance on the **operation/payment date**, not today's balance. `can_pay` only balance-checks real (non-virtual) internal funds; the world destination is virtual and never checked.
 - Cash Withdrawal is the exact mirror of Cash Injection (CI): CI moves `world → person` with no balance check (world exempt), CW moves `person → world` with a balance check (person pays).
 
 ---
@@ -258,7 +258,7 @@ There is **no standalone pay action** for Cash Withdrawal:
 | Source selection | the **Person** from the URL (`_source_role="url"`, resolved by `resolve_request`); no picker |
 | Destination selection | locked to the single **World** entity (`_dest_role="world"`); `get_related_entities` returns `[]` → no secondary-entity field |
 | Category | hidden (no category) |
-| Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; balance-checked at payment (VC12) |
+| Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; balance-checked as of the operation/payment date (VC12) |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) |
 | List entry | "Cash Withdrawal" list entry |
 | Detail | `operation_detail_view` — shows the operation total + settlement status + reversal action; the individual issuance/payment transactions are hidden (one-shot — two identical amounts would confuse users) |
@@ -268,7 +268,7 @@ There is **no standalone pay action** for Cash Withdrawal:
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=person · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target
+**create — validation:** VC1 source=person · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked at operation date · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction person→world · SC5 settled immediately · SC6 person ▼ · SC7 world (virtual) ▲ · SC8 no invoice/movements · SC9 period assigned
 

@@ -368,9 +368,10 @@ class LinkedPaymentTransactionMixin(
         (issuance + a single payment, the spec's E@create) and any later
         payment is blocked.
       * ``check_balance_on_payment`` — lock the payer fund and verify it can
-        pay before creating each payment transaction. Set on operations whose
-        payer is a real person/project entity; leave False for system/world
-        payers or admin correction operations that must never be fund-blocked.
+        pay, as of the payment date, before creating each payment transaction.
+        Set on operations whose payer is a real person/project entity; leave
+        False for system/world payers or admin correction operations that must
+        never be fund-blocked.
     """
 
     max_payment_transaction_count = 0
@@ -519,12 +520,18 @@ class LinkedPaymentTransactionMixin(
                 fund = fund_model.objects.select_for_update().get(pk=fund_pk)
                 # can_pay() only balance-checks real (non-virtual) internal
                 # funds; external and virtual funds are always allowed to pay.
-                if not fund.can_pay(amount):
+                # Check the payment date so a backdated payment cannot spend
+                # funds that only arrived later.
+                if not fund.can_pay(amount, as_of=date):
                     raise ValidationError(
                         _(
-                            "Insufficient funds: fund balance (%(balance)s) is less than the payment amount (%(amount)s)."
+                            "Insufficient funds: fund balance (%(balance)s) is less than the payment amount (%(amount)s) as of %(date)s."
                         )
-                        % {"balance": fund.balance, "amount": amount}
+                        % {
+                            "balance": fund.balance_at(date),
+                            "amount": amount,
+                            "date": date,
+                        }
                     )
 
             if self._is_one_shot_operation:

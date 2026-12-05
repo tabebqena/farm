@@ -90,10 +90,14 @@ class WorkerAdvanceOperation(
         super().clean_on_create()
         if self.source_id:
             # Route through can_pay so the virtual (system/world) exemption and the
-            # active-entity rule stay centralized on the Entity model.
-            if self.amount and not self.source.can_pay(self.amount):
+            # active-entity rule stay centralized on the Entity model. Check the
+            # operation date so a backdated advance cannot spend later inflows.
+            if self.amount and not self.source.can_pay(
+                self.amount, as_of=self.date
+            ):
                 raise ValidationError(
-                    f"Insufficient funds: project fund balance ({self.source.balance}) "
+                    f"Insufficient funds: project fund balance "
+                    f"({self.source.balance_at(self.date)}) as of {self.date} "
                     f"is less than the advance amount ({self.amount})."
                 )
 

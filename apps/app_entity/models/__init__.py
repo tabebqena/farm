@@ -743,8 +743,14 @@ class Entity(ImmutableMixin, BaseModel):
 
         return self.receivables_at(date.today())
 
-    def can_pay(self, amount: Decimal) -> bool:
-        """True if the entity is active and (for real internal funds) can cover *amount*."""
+    def can_pay(self, amount: Decimal, as_of: date_type | None = None) -> bool:
+        """True if the entity is active and (for real internal funds) can cover *amount*.
+
+        ``as_of`` is the date the funds are checked against. It defaults to
+        today (current balance); operation guards pass the operation/payment
+        date so a backdated entry is validated against the funds available on
+        that date instead of later inflows.
+        """
         if not self.active:
             return False
         # Only real (non-virtual) internal funds are balance-checked. External
@@ -752,7 +758,9 @@ class Entity(ImmutableMixin, BaseModel):
         # enforceable balance, so they are always allowed to pay.
         if self.is_virtual or not self.is_internal:
             return True
-        return self.balance >= amount
+        if as_of is None:
+            as_of = date_type.today()
+        return self.balance_at(as_of) >= amount
 
     @property
     def shows_balance(self) -> bool:
