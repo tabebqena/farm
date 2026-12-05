@@ -15,6 +15,25 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-06 — Filterable product-template picker in the purchase wizard
+
+### Added
+- Added filters to the purchase invoice's **Select Product Template** page
+  (`/entities/…/purchase/invoice/select-template/`): free-text search across
+  name, Arabic name, sub-category and animal type, plus nature, tracking-mode
+  and "requires Tag ID" filters. Filters are server-side GET parameters, apply
+  on change, keep the search box debounced, and expose a clear-filters action.
+- Added a result count and a dedicated "no matches" empty state that is
+  distinct from the "no templates assigned to this project" state.
+- Shows each template's sub-category on its card to make the list easier to
+  scan.
+
+### Tests
+- Added `test_views_get_purchase_select_template` covering every filter, the
+  ignored-invalid-value path, the empty state and the expired-session redirect.
+
+---
+
 ## 2026-12-05 — Every model is available in the Django admin
 
 ### Added

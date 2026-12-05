@@ -16,12 +16,70 @@
         </ol>
     </nav>
 
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
         <h2 class="mb-0">{% trans "Select Product Template" %}</h2>
         <a href="{% url 'purchase_invoice' pk=project.pk %}" class="btn btn-outline-secondary">
             &larr; {% trans "Back to Invoice" %}
         </a>
     </div>
+
+    <!-- Filters -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-body py-3">
+            <form method="get" action="{% url 'purchase_select_template' pk=project.pk %}" id="template-filter-form">
+                <div class="row g-2 align-items-end">
+                    <div class="col-12 col-lg-4">
+                        <label for="filter-q" class="form-label small mb-1">{% trans "Search" %}</label>
+                        <input type="search" id="filter-q" name="q" value="{{ search_query }}"
+                               class="form-control form-control-sm"
+                               placeholder="{% trans 'Name, Arabic name, category or animal type...' %}"
+                               autofocus autocomplete="off">
+                    </div>
+                    <div class="col-6 col-md-3 col-lg-2">
+                        <label for="filter-nature" class="form-label small mb-1">{% trans "Nature" %}</label>
+                        <select id="filter-nature" name="nature" class="form-select form-select-sm">
+                            <option value="">{% trans "All" %}</option>
+                            {% for value, label in nature_choices %}
+                                <option value="{{ value }}" {% if active_nature == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-lg-2">
+                        <label for="filter-tracking" class="form-label small mb-1">{% trans "Tracking" %}</label>
+                        <select id="filter-tracking" name="tracking" class="form-select form-select-sm">
+                            <option value="">{% trans "All" %}</option>
+                            {% for value, label in tracking_choices %}
+                                <option value="{{ value }}" {% if active_tracking == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-lg-2">
+                        <label for="filter-has-tag" class="form-label small mb-1">{% trans "Tag ID" %}</label>
+                        <select id="filter-has-tag" name="has_tag" class="form-select form-select-sm">
+                            <option value="">{% trans "All" %}</option>
+                            <option value="yes" {% if active_has_tag == 'yes' %}selected{% endif %}>{% trans "Requires Tag" %}</option>
+                            <option value="no" {% if active_has_tag == 'no' %}selected{% endif %}>{% trans "No Tag" %}</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-lg-2 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm flex-grow-1">
+                            <i class="bi bi-funnel"></i> {% trans "Filter" %}
+                        </button>
+                        {% if has_filters %}
+                        <a href="{% url 'purchase_select_template' pk=project.pk %}"
+                           class="btn btn-outline-secondary btn-sm">{% trans "Clear" %}</a>
+                        {% endif %}
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {% if has_filters %}
+    <p class="text-muted small mb-3">
+        {% blocktrans count count=total_count %}{{ count }} product template matches your filters.{% plural %}{{ count }} product templates match your filters.{% endblocktrans %}
+    </p>
+    {% endif %}
 
     {% if templates %}
     <div class="row g-3">
@@ -38,6 +96,9 @@
                         <div class="d-flex flex-wrap gap-1 mt-2">
                             <span class="badge bg-secondary">{{ template.get_nature_display }}</span>
                             <span class="badge bg-light text-dark border">{{ template.get_tracking_mode_display }}</span>
+                            {% if template.sub_category %}
+                                <span class="badge bg-light text-dark border">{{ template.sub_category }}</span>
+                            {% endif %}
                         </div>
                         <small class="text-muted d-block mt-2">
                             {% trans "Unit:" %} {{ template.default_unit }}
@@ -53,10 +114,39 @@
         </div>
         {% endfor %}
     </div>
+    {% elif has_filters %}
+    <div class="alert alert-info">
+        {% trans "No product templates match these filters." %}
+        <a href="{% url 'purchase_select_template' pk=project.pk %}" class="alert-link">{% trans "Clear filters" %}</a>
+    </div>
     {% else %}
     <div class="alert alert-warning">
         {% trans "No product templates are assigned to this project. Please set them up first." %}
     </div>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var form = document.getElementById('template-filter-form');
+    if (!form) {
+        return;
+    }
+    // Selecting a filter applies it immediately; typing in the search box is
+    // debounced so the list refreshes once the user pauses.
+    form.querySelectorAll('select').forEach(function (select) {
+        select.addEventListener('change', function () { form.submit(); });
+    });
+    var searchInput = document.getElementById('filter-q');
+    if (searchInput) {
+        var timer = null;
+        searchInput.addEventListener('input', function () {
+            clearTimeout(timer);
+            timer = setTimeout(function () { form.submit(); }, 400);
+        });
+    }
+})();
+</script>
 {% endblock %}
