@@ -57,6 +57,17 @@ class Command(BaseCommand):
             help="Database URL of the source database (default: the database "
             "configured by DJANGO_DATABASE_URL).",
         )
+        parser.add_argument(
+            "--bundle",
+            default=None,
+            help=(
+                "Skip the step-1 export and replay this existing bundle "
+                "instead. The User-model migration mode: the bundle was "
+                "exported under the old schema (old code), so exporting the "
+                "source again with the new code is impossible; the step-1 "
+                "comparison then accepts the user-table swap."
+            ),
+        )
 
     def handle(self, *args, **options):
         try:
@@ -65,6 +76,9 @@ class Command(BaseCommand):
                 workdir=Path(options["workdir"]),
                 keep=options["keep"],
                 dumpdata=options["dumpdata"],
+                bundle_path=(
+                    Path(options["bundle"]) if options["bundle"] else None
+                ),
                 stdout=lambda text: self.stdout.write(text),
             )
         except (roundtrip.RoundtripError, compare.ComparisonError, bundle.BundleError) as exc:

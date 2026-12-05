@@ -1,10 +1,12 @@
 """Tests for the row-by-row database comparator (``app_replay.compare``)."""
 
+import dataclasses
 import shutil
 import sqlite3
 import tempfile
 from pathlib import Path
 
+from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase
 
 from apps.app_replay import compare
@@ -17,6 +19,9 @@ from apps.app_replay.compare import (
     compare_databases,
     normalize_description,
 )
+
+#: The configured user model's table (``app_base_user`` under the custom model).
+USER_TABLE = get_user_model()._meta.db_table
 
 
 def _write_db(path, tables):
@@ -164,7 +169,7 @@ class CompareDatabasesTests(SimpleTestCase):
                 ["id", "app_label", "model"],
                 [(1, "app_operation", "operation")],
             ),
-            "auth_user": (
+            USER_TABLE: (
                 ["id", "username", "password", "last_login", "date_joined"],
                 [
                     (
@@ -235,7 +240,7 @@ class CompareDatabasesTests(SimpleTestCase):
             "app_entity_entityfile": (["id", "title"], []),
         }
         tgt_user = {
-            "auth_user": (
+            USER_TABLE: (
                 ["id", "username", "password", "last_login", "date_joined"],
                 [
                     (
@@ -344,22 +349,69 @@ class CompareDatabasesTests(SimpleTestCase):
         )
         self.assertIn("expected none", entityfile.note)
 
-    def test_auth_user_credentials_ignored_but_username_not(self):
+    def test_user_credentials_ignored_but_username_not(self):
         src, tgt, base, tgt_user = self._gap_scenario()
         self._write_both({**base, **src}, {**base, **tgt_user, **tgt})
         report = compare_databases(self.src, self.tgt, self._step1_rules())
         self.assertTrue(report.ok)
 
         renamed = dict(tgt_user)
-        renamed["auth_user"] = (
-            renamed["auth_user"][0],
+        renamed[USER_TABLE] = (
+            renamed[USER_TABLE][0],
             [(1, "someone-else", "x", "y", "z")],
         )
         self._write_both({**base, **src}, {**base, **renamed, **tgt})
         report = compare_databases(self.src, self.tgt, self._step1_rules())
         self.assertFalse(report.ok)
-        auth = next(table for table in report.tables if table.table == "auth_user")
+        auth = next(table for table in report.tables if table.table == USER_TABLE)
         self.assertTrue(any("username" in diff for diff in auth.diffs))
+
+    def test_user_table_swap_is_accepted_with_the_swap_flag(self):
+        """Step 1 of the User-model migration: legacy auth_user vs custom table."""
+        src, tgt, base, tgt_user = self._gap_scenario()
+        # Source carries the legacy table; target carries the custom one.
+        legacy_src = {**base, **src}
+        legacy_src.pop(USER_TABLE, None)
+        legacy_src["auth_user"] = (
+            ["id", "username", "password", "last_login", "date_joined"],
+            [(1, "officer", "pbkdf2-src", "2026-01-01 10:00:00", "2026-01-01 10:00:00")],
+        )
+        new_tgt = {**base, **tgt_user, **tgt}
+        new_tgt[USER_TABLE] = (
+            ["id", "username", "password", "last_login", "date_joined",
+             "created_at", "updated_at", "deleted_at"],
+            [(1, "officer", "!unusable", None, "2026-11-25 20:00:00",
+              "2026-11-25 20:00:00", "2026-11-25 20:00:00", None)],
+        )
+        self._write_both(legacy_src, new_tgt)
+        rules = dataclasses.replace(self._step1_rules(), accept_user_table_swap=True)
+        report = compare_databases(self.src, self.tgt, rules)
+        self.assertTrue(report.ok, report.tables)
+        legacy = next(
+            table for table in report.tables if table.table == "auth_user"
+        )
+        self.assertIn("schema migration", legacy.note)
+        custom = next(
+            table for table in report.tables if table.table == USER_TABLE
+        )
+        self.assertIn("schema migration", custom.note)
+
+    def test_user_table_swap_without_the_flag_fails(self):
+        src, tgt, base, tgt_user = self._gap_scenario()
+        legacy_src = {**base, **src}
+        legacy_src.pop(USER_TABLE, None)
+        legacy_src["auth_user"] = (
+            ["id", "username", "password", "last_login", "date_joined"],
+            [(1, "officer", "pbkdf2-src", "2026-01-01 10:00:00", "2026-01-01 10:00:00")],
+        )
+        new_tgt = {**base, **tgt_user, **tgt}
+        new_tgt[USER_TABLE] = (
+            ["id", "username", "password", "last_login", "date_joined"],
+            [(1, "officer", "!unusable", None, "2026-11-25 20:00:00")],
+        )
+        self._write_both(legacy_src, new_tgt)
+        report = compare_databases(self.src, self.tgt, self._step1_rules())
+        self.assertFalse(report.ok)
 
     def test_step2_rules_compare_ids(self):
         src, tgt, base, tgt_user = self._gap_scenario()

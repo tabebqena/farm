@@ -144,12 +144,26 @@ def _operation_content_type_id(path: str | Path) -> int:
     return row[0]
 
 
+def _user_table(path: str | Path) -> str | None:
+    """The user table in *path*'s DB (``auth_user`` or the custom table)."""
+    con = sqlite3.connect(str(path))
+    try:
+        row = con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name IN ('auth_user', 'app_base_user')"
+        ).fetchone()
+    finally:
+        con.close()
+    return row[0] if row else None
+
+
 def run_roundtrip(
     *,
     db1_url: str | None,
     workdir: Path,
     keep: bool = False,
     dumpdata: bool = False,
+    bundle_path: Path | None = None,
     runner: Callable = subprocess.run,
     stdout: Callable = print,
 ) -> RoundtripResult:
@@ -160,6 +174,12 @@ def run_roundtrip(
     databases and bundles are removed unless *keep* is set; on failure they
     are kept for inspection. With *dumpdata*, a ``manage.py dumpdata`` JSON
     file is written for each database and always kept.
+
+    With *bundle_path*, step 1 does not export ``db1`` — it replays the given
+    bundle instead. That is the User-model migration mode: the bundle was
+    exported under the old schema (old code), while the replay runs under the
+    new one, so exporting from the old database with the new code is
+    impossible. The step-1 comparison then accepts the user-table swap.
     """
     workdir.mkdir(parents=True, exist_ok=True)
     manage = [sys.executable, str(settings.BASE_DIR / "manage.py")]
@@ -201,14 +221,24 @@ def run_roundtrip(
         return path
 
     # ── Step 1: export DB1 → replay into DB2 → compare ────────────────────
-    run(db1_env, "export_action_traces", "-o", str(bundle1_path))
+    if bundle_path is not None:
+        bundle1_path = bundle_path
+        record("step 1: bundle", True, f"replaying {bundle1_path}")
+    else:
+        run(db1_env, "export_action_traces", "-o", str(bundle1_path))
+        record(
+            "step 1: export",
+            True,
+            f"{len(bundle.load(bundle1_path)['traces'])} trace(s) exported",
+        )
     doc1 = bundle.load(bundle1_path)
-    _guard_exportable(doc1, "step 1 export", require_no_skips=False)
+    _guard_exportable(doc1, "step 1 bundle", require_no_skips=False)
     record(
-        "step 1: export",
+        "step 1: bundle check",
         True,
         f"{len(doc1['traces'])} trace(s), "
-        f"{len(doc1.get('skipped', []))} skipped, 0 prelude row(s)",
+        f"{len(doc1.get('skipped', []))} skipped, "
+        f"{len(doc1.get('prelude', []))} prelude row(s)",
     )
     if dumpdata:
         dump(db1_env, "db1")
@@ -227,6 +257,13 @@ def run_roundtrip(
             "operation content-type id drifted between db1 and db2"
         )
     mapping = compare.build_operation_id_map(db1_path, db2_path)
+    db1_user = _user_table(db1_path)
+    db2_user = _user_table(db2_path)
+    user_swap = (
+        db1_user is not None
+        and db2_user is not None
+        and db1_user != db2_user
+    )
     report1 = compare.compare_databases(
         db1_path,
         db2_path,
@@ -234,6 +271,7 @@ def run_roundtrip(
             compare.STEP1_RULES,
             operation_id_map=mapping,
             operation_content_type_id=operation_ct,
+            accept_user_table_swap=user_swap,
         ),
     )
     _record_report(record, "step 1: compare db1 vs db2", report1)
@@ -284,6 +322,7 @@ def run_roundtrip(
             compare.STEP1_RULES,
             operation_id_map=mapping,
             operation_content_type_id=operation_ct,
+            accept_user_table_swap=user_swap,
         ),
     )
     _record_report(record, "cross-check: compare db1 vs db3", report3)

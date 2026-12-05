@@ -15,6 +15,38 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-05 — Custom user model (BaseModel-backed)
+
+### Added
+- **`apps.app_base.User`** — the project now uses a custom user model,
+  `AbstractUser` + `BaseModel` (`AUTH_USER_MODEL = "app_base.User"`), so users
+  get the same soft delete, audit timestamps, validated saves and journaling
+  as every other record.
+  - `objects` is an active-only manager: a soft-deleted user can no longer
+    authenticate (login, admin and `get_by_natural_key` all route through it);
+    `all_objects` keeps every row for audit and replay.
+  - `username` stays database-unique, so a soft-deleted username remains
+    reserved — rename the deleted user before reusing the name.
+- **Replay support for the user model**:
+  - export reads users through the configured model, excludes soft-deleted
+    users and carries `created_at` / `updated_at`; user save rows are skipped
+    in traces and prelude (the legacy `auth.user` alias included);
+  - replay restores the source timestamps on user create, reconcile and the
+    final `is_active` save;
+  - the comparator resolves the user table dynamically and, with
+    `accept_user_table_swap`, notes the legacy `auth_user` → `app_base_user`
+    migration instead of reporting missing tables;
+  - `verify_replay_roundtrip --bundle PATH` replays an existing bundle for
+    step 1, for bundles exported under the old schema.
+- **`apps/app_base/tests/test_user_model.py`** — manager pairing,
+  authentication of soft-deleted users, unique usernames and timestamps.
+
+### Changed
+- `apps/app_base/forms.py` resolves the user model with `get_user_model()`.
+- Migration `app_base/0001_initial` creates `app_base_user`; migrating an
+  existing `auth_user` database is done with the replay engine, not a schema
+  migration.
+
 ## 2026-12-05 — Entities & operations HTML dump
 
 ### Added

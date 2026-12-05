@@ -15,15 +15,21 @@ differences are the documented ones:
   that embed them) may shift; an ``operation_id`` mapping aligns them;
 * ``app_entity_entityfile`` — file-upload traces are skipped on export, so the
   replay has no such rows (``empty_target_tables``);
-* ``auth_user.password``/``last_login``/``date_joined`` — the user is created
-  fresh with a new hash;
+* the user table's ``password``/``last_login``/``date_joined`` — the user is
+  created fresh with a new hash (the table name resolves through
+  ``get_user_model()._meta.db_table``, so it follows the custom user model);
 * provenance tables (``app_audit_*``, ``app_replay_*``) — never compared; the
   bundle is the archive and SaveLog rows are regenerated on every replay.
 
-Step 2 compares the replay with a replay of the replay. The second database
-has no gaps, no skipped traces and no file-upload rows, so the same comparison
-with the ``id`` columns included must be byte-identical — timestamps included
-(the operation-id map it builds is necessarily the identity map).
+Step 1 of the User-model migration also accepts the **user-table swap**
+(``accept_user_table_swap``): the source carries the legacy ``auth_user``
+while the target carries the custom user table — the pair is noted, not
+compared.
+
+Step 2 compares the replay with a replay of the replay: it runs entirely on
+the new schema, so the comparison includes the ``id`` columns and must be
+byte-identical, timestamps included (the operation-id map it builds is
+necessarily the identity map).
 """
 
 import dataclasses
@@ -33,10 +39,15 @@ from collections import Counter
 from pathlib import Path
 from typing import Mapping
 
+from django.contrib.auth import get_user_model
+
 NULL = "<NULL>"
 
 PROVENANCE_PREFIXES = ("app_audit_", "app_replay_")
 IGNORED_TABLE_PREFIXES = ("django_", "sqlite_")
+
+#: The legacy ``django.contrib.auth`` user table (pre custom-user-model).
+LEGACY_USER_TABLE = "auth_user"
 
 #: ``transaction.description`` embeds operation ids in these shapes, always in
 #: the trailing position of the text; a matched number is rewritten only when
@@ -65,15 +76,21 @@ class Rules:
     to operations. ``ignore_columns`` lists columns skipped everywhere;
     ``empty_target_tables`` lists tables whose source rows come from skipped
     traces and whose target must therefore be empty.
+
+    ``user_ignored`` names the credential columns skipped on the user table;
+    ``user_table`` (default: ``get_user_model()._meta.db_table``) names that
+    table. ``accept_user_table_swap`` accepts the legacy ``auth_user`` →
+    custom-table schema swap (step 1 of the User-model migration): the two
+    user tables are noted instead of compared.
     """
 
     ignore_columns: frozenset = frozenset({"id"})
     empty_target_tables: frozenset = frozenset()
     operation_id_map: Mapping[int, int] | None = None
     operation_content_type_id: int | None = None
-    auth_user_ignored: frozenset = frozenset(
-        {"password", "last_login", "date_joined"}
-    )
+    user_ignored: frozenset = frozenset({"password", "last_login", "date_joined"})
+    user_table: str | None = None
+    accept_user_table_swap: bool = False
 
 
 #: Step 1: the live database vs its replay — ids may shift (hard-delete gaps),
@@ -299,6 +316,7 @@ def compare_databases(
     src_path: Path | str, tgt_path: Path | str, rules: Rules
 ) -> ComparisonReport:
     """Compare *src_path* with *tgt_path* under *rules*."""
+    user_table = rules.user_table or get_user_model()._meta.db_table
     src = _connect(src_path)
     tgt = _connect(tgt_path)
     try:
@@ -307,6 +325,20 @@ def compare_databases(
         results: list[TableResult] = []
 
         for table in sorted(src_tables):
+            if (
+                table == LEGACY_USER_TABLE
+                and rules.accept_user_table_swap
+                and user_table != LEGACY_USER_TABLE
+            ):
+                results.append(
+                    TableResult(
+                        table,
+                        True,
+                        note=f"legacy user table replaced by {user_table} "
+                        "(schema migration)",
+                    )
+                )
+                continue
             if table not in tgt_tables:
                 results.append(
                     TableResult(table, False, note="table missing in target")
@@ -343,7 +375,7 @@ def compare_databases(
             for column in sorted(src_cols & tgt_cols):
                 if column in rules.ignore_columns:
                     continue
-                if table == "auth_user" and column in rules.auth_user_ignored:
+                if table in (user_table, LEGACY_USER_TABLE) and column in rules.user_ignored:
                     continue
                 a = _counter(src, table, column, rules)
                 b = _counter(
@@ -363,6 +395,20 @@ def compare_databases(
             results.append(TableResult(table, not diffs, diffs=diffs))
 
         for table in sorted(tgt_tables - src_tables):
+            if (
+                table == user_table
+                and rules.accept_user_table_swap
+                and LEGACY_USER_TABLE in src_tables
+            ):
+                results.append(
+                    TableResult(
+                        table,
+                        True,
+                        note=f"custom user table replaces {LEGACY_USER_TABLE} "
+                        "(schema migration)",
+                    )
+                )
+                continue
             results.append(
                 TableResult(table, False, note="table only in target")
             )

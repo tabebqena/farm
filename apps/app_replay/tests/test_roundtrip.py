@@ -6,6 +6,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase
@@ -19,9 +20,13 @@ from apps.app_replay.roundtrip import (
     _guard_exportable,
     _operation_content_type_id,
     _source_path,
+    _user_table,
     run_roundtrip,
 )
 from apps.app_replay.tests.test_compare import _write_db
+
+#: The configured user model's table (``app_base_user`` under the custom model).
+USER_TABLE = get_user_model()._meta.db_table
 
 
 class Completed:
@@ -111,7 +116,7 @@ def _source_db_tables():
             [(1, "2026-01-01", "2026-01-01", None, 1, "3", "Payment for Purchase #3")],
         ),
         "app_entity_entityfile": (["id", "title"], [(1, "photo.jpg")]),
-        "auth_user": (
+        USER_TABLE: (
             ["id", "username", "password", "last_login", "date_joined"],
             [(1, "officer", "src-hash", None, "2026-01-01")],
         ),
@@ -143,8 +148,8 @@ def _replayed_db_tables():
         [(1, "2026-01-01", "2026-01-01", None, 1, "2", "Payment for Purchase #2")],
     )
     tables["app_entity_entityfile"] = (["id", "title"], [])
-    tables["auth_user"] = (
-        tables["auth_user"][0],
+    tables[USER_TABLE] = (
+        tables[USER_TABLE][0],
         [(1, "officer", "tgt-hash", None, "2026-11-20")],
     )
     return tables
@@ -323,6 +328,46 @@ class RoundtripPipelineTests(SimpleTestCase):
             if step.name.startswith(("step 1: compare", "cross-check"))
         ]
         self.assertTrue(any(not step.ok for step in compare_steps))
+
+    def test_user_table_swap_is_accepted_in_step_1(self):
+        """The migration roundtrip: legacy auth_user source vs custom table target."""
+        legacy = _source_db_tables()
+        legacy.pop(USER_TABLE)
+        legacy["auth_user"] = (
+            ["id", "username", "password", "last_login", "date_joined"],
+            [(1, "officer", "src-hash", None, "2026-01-01")],
+        )
+        self.db1.unlink()  # drop the leftover tables from setUp's write
+        _write_db(self.db1, legacy)
+        # prepared2/prepared3 use USER_TABLE (the new schema) already.
+
+        result = self._run()
+        self.assertTrue(result.ok, result.steps)
+        compare_step = next(
+            step for step in result.steps if step.name == "step 1: compare db1 vs db2"
+        )
+        lines = "\n".join(compare_step.lines)
+        self.assertIn("schema migration", lines)
+
+    def test_bundle_option_skips_the_step1_export(self):
+        provided = self.directory / "provided-bundle.json"
+        provided.write_text(
+            bundle.dumps(_bundle_doc(traces=2, skipped=1)), encoding="utf-8"
+        )
+
+        result = self._run(bundle_path=provided)
+        self.assertTrue(result.ok, result.steps)
+        names = [step.name for step in result.steps]
+        self.assertIn("step 1: bundle", names)
+        commands = [args[2:] for args, _ in self.runner.calls]
+        self.assertNotIn(
+            ["export_action_traces", "-o", str(self.workdir / "roundtrip-step1.json")],
+            commands,
+        )
+        self.assertIn(
+            ["export_action_traces", "-o", str(self.workdir / "roundtrip-step2.json")],
+            commands,
+        )
 
 
 class RoundtripHelperTests(SimpleTestCase):
