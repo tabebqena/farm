@@ -48,13 +48,15 @@ def _covers_user_state(trace: ActionTrace) -> bool:
     exported user (flags, groups, permissions). Replaying them would collide
     with the users already created from that section, and their captured
     password fields are redacted — so they are skipped instead, regardless
-    of ``include_admin``.
+    of ``include_admin``. Both the configured user label and the legacy
+    ``auth.user`` label (old journals) are covered.
     """
     if not _is_admin(trace):
         return False
-    user_label = get_user_model()._meta.label_lower
+    user_labels = {get_user_model()._meta.label_lower, "auth.user"}
     return any(
-        _label(log.app_label, log.model) == user_label for log in trace.saves.all()
+        _label(log.app_label, log.model) in user_labels
+        for log in trace.saves.all()
     )
 
 
@@ -66,12 +68,23 @@ def _missing_saves(trace: ActionTrace) -> list[str]:
     journal entirely. The trace and its ``SaveLog`` rows survive, so without
     this check a replay would try to reproduce an action whose effects were
     deliberately erased — and every later balance check would drift.
+
+    User-model saves are skipped: their rows are carried by the bundle's
+    ``users`` section (and the deprecated ``auth.user`` alias Django registers
+    after the swap would otherwise query the legacy table that no longer
+    exists).
     """
+    user_labels = {get_user_model()._meta.label_lower, "auth.user"}
     missing = []
     for log in trace.saves.all():
+        label = _label(log.app_label, log.model)
+        if label in user_labels:
+            continue
         try:
             model = django_apps.get_model(log.app_label, log.model)
         except LookupError:
+            continue
+        if model is None:
             continue
         if not model._base_manager.filter(pk=log.object_id).exists():
             missing.append(f"{log.app_label}.{log.model}#{log.object_id}/{log.kind}")
@@ -99,32 +112,45 @@ def _read_version() -> str:
 # Users
 # --------------------------------------------------------------------------- #
 def build_users(usernames: set[str], *, include_password_hashes: bool) -> list[dict]:
-    """Serialize the requested users, optionally including password hashes."""
+    """Serialize the requested users, optionally including password hashes.
+
+    Reads through the default manager (``objects``), so soft-deleted users are
+    excluded by design — deleted users must not resurrect in a replay. Under
+    the custom user model (``app_base.User``) the audit timestamps are carried
+    too, so a replayed database keeps the source users' ``created_at`` /
+    ``updated_at`` (``deleted_at`` is always ``None`` here).
+    """
     user_model = get_user_model()
     rows = []
     for user in user_model.objects.filter(username__in=sorted(usernames)).order_by(
         "username"
     ):
-        rows.append(
-            {
-                "username": user.username,
-                "email": user.email,
-                "first_name": user.first_name,
-                "last_name": user.last_name,
-                "is_staff": bool(user.is_staff),
-                "is_superuser": bool(user.is_superuser),
-                "is_active": bool(user.is_active),
-                "date_joined": user.date_joined.isoformat() if user.date_joined else None,
-                "password_hash": user.password if include_password_hashes else None,
-                "groups": sorted(user.groups.values_list("name", flat=True)),
-                "permissions": sorted(
-                    f"{app_label}.{codename}"
-                    for app_label, codename in user.user_permissions.values_list(
-                        "content_type__app_label", "codename"
-                    )
-                ),
-            }
-        )
+        row = {
+            "username": user.username,
+            "email": user.email,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "is_staff": bool(user.is_staff),
+            "is_superuser": bool(user.is_superuser),
+            "is_active": bool(user.is_active),
+            "date_joined": user.date_joined.isoformat() if user.date_joined else None,
+            "password_hash": user.password if include_password_hashes else None,
+            "groups": sorted(user.groups.values_list("name", flat=True)),
+            "permissions": sorted(
+                f"{app_label}.{codename}"
+                for app_label, codename in user.user_permissions.values_list(
+                    "content_type__app_label", "codename"
+                )
+            ),
+        }
+        if hasattr(user, "created_at"):
+            row["created_at"] = (
+                user.created_at.isoformat() if user.created_at else None
+            )
+            row["updated_at"] = (
+                user.updated_at.isoformat() if user.updated_at else None
+            )
+        rows.append(row)
     return rows
 
 
@@ -295,7 +321,8 @@ def _hashable(key) -> tuple:
 
 #: Models that must never be recreated by the prelude: they are created by
 #: ``migrate`` (content types, permissions), by the ``users`` section, or they
-#: are session storage.
+#: are session storage. The user model's label resolves dynamically (the
+#: legacy ``auth.user`` and the custom ``app_base.user`` are both skipped).
 PRELUDE_SKIP = {
     "contenttypes.contenttype",
     "auth.group",
@@ -303,6 +330,11 @@ PRELUDE_SKIP = {
     "auth.user",
     "sessions.session",
 }
+
+
+def _prelude_skip_labels() -> set[str]:
+    """``PRELUDE_SKIP`` plus the configured user model's label."""
+    return PRELUDE_SKIP | {get_user_model()._meta.label_lower}
 
 
 def _build_prelude(selected: list[dict], seed: dict) -> tuple[list[dict], list[str]]:
@@ -331,7 +363,7 @@ def _build_prelude(selected: list[dict], seed: dict) -> tuple[list[dict], list[s
             if (label, pk) in seen:
                 continue
             seen.add((label, pk))
-            if label in PRELUDE_SKIP:
+            if label in _prelude_skip_labels():
                 continue
             policy = policy_for(label)
             model = None

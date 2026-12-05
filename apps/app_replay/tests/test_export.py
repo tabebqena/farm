@@ -111,6 +111,18 @@ class UserExportTests(TestCase):
     def test_unknown_users_are_skipped(self):
         self.assertEqual(export.build_users({"ghost"}, include_password_hashes=False), [])
 
+    def test_soft_deleted_users_are_excluded(self):
+        ghost = get_user_model().objects.create_user(username="ghost", password="x")
+        ghost.delete()
+        self.assertEqual(
+            export.build_users({"ghost"}, include_password_hashes=False), []
+        )
+
+    def test_rows_carry_the_audit_timestamps(self):
+        rows = export.build_users({"officer"}, include_password_hashes=False)
+        self.assertEqual(rows[0]["created_at"], self.officer.created_at.isoformat())
+        self.assertEqual(rows[0]["updated_at"], self.officer.updated_at.isoformat())
+
 
 class TraceEntryTests(TestCase):
     def test_payload_secrets_and_files_are_dropped(self):

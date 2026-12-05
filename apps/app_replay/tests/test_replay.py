@@ -346,6 +346,72 @@ class UserApplicationTests(TestCase):
             any("reset their passwords" in note for note in report.notes)
         )
 
+    def test_created_user_keeps_the_source_timestamps(self):
+        doc = empty_doc(
+            users=[
+                {
+                    "username": "newcomer",
+                    "is_active": True,
+                    "created_at": "2020-01-01T00:00:00+00:00",
+                    "updated_at": "2020-01-02T00:00:00+00:00",
+                }
+            ]
+        )
+        replay._apply_users(doc, replay.ReplayReport())
+        user = get_user_model().objects.get(username="newcomer")
+        self.assertEqual(
+            user.created_at,
+            datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
+        )
+        self.assertEqual(
+            user.updated_at,
+            datetime.datetime(2020, 1, 2, tzinfo=datetime.timezone.utc),
+        )
+
+    def test_reconciled_user_keeps_the_source_timestamps(self):
+        existing = make_user(username="officer")
+        doc = empty_doc(
+            users=[
+                {
+                    "username": "officer",
+                    "email": "o@example.com",
+                    "created_at": "2020-01-01T00:00:00+00:00",
+                    "updated_at": "2020-01-02T00:00:00+00:00",
+                }
+            ]
+        )
+        replay._apply_users(doc, replay.ReplayReport())
+        existing.refresh_from_db()
+        self.assertEqual(
+            existing.created_at,
+            datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
+        )
+        self.assertEqual(
+            existing.updated_at,
+            datetime.datetime(2020, 1, 2, tzinfo=datetime.timezone.utc),
+        )
+
+    def test_final_flag_save_keeps_the_source_timestamps(self):
+        doc = empty_doc(
+            users=[
+                {
+                    "username": "ghost",
+                    "is_active": False,
+                    "created_at": "2020-01-01T00:00:00+00:00",
+                    "updated_at": "2020-01-02T00:00:00+00:00",
+                }
+            ]
+        )
+        report = replay.ReplayReport()
+        users = replay._apply_users(doc, report)
+        replay._apply_final_user_flags(doc, users, report)
+        user = get_user_model().objects.get(username="ghost")
+        self.assertFalse(user.is_active)
+        self.assertEqual(
+            user.updated_at,
+            datetime.datetime(2020, 1, 2, tzinfo=datetime.timezone.utc),
+        )
+
 
 class PreludeTests(TestCase):
     def test_dependent_rows_are_retried_until_their_parent_exists(self):

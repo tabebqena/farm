@@ -226,6 +226,8 @@ def _apply_users(doc: dict, report: ReplayReport) -> dict:
     through a manager that sees soft-deleted rows (``all_objects``) so a
     re-created username cannot collide with a soft-deleted one.
     """
+    from apps.app_base.timestamps import clear_save_timestamps, push_save_timestamps
+
     user_model = get_user_model()
     mapping: dict = {}
     for row in doc.get("users", []):
@@ -256,7 +258,25 @@ def _apply_users(doc: dict, report: ReplayReport) -> dict:
             user.is_active = True
             changed.append("is_active (forced active for replay)")
         if created or changed:
-            user.save()
+            # The custom user model carries BaseModel timestamps: carry the
+            # source values on create *and* reconcile (a seed-created user is
+            # reconciled, and the save() would otherwise re-stamp updated_at).
+            # Old bundles and the legacy schema simply lack the keys.
+            push_save_timestamps(
+                [
+                    {
+                        "model": user_model._meta.label_lower,
+                        "kind": "create" if created else "update",
+                        "created_at": row.get("created_at"),
+                        "updated_at": row.get("updated_at"),
+                        "deleted_at": None,
+                    }
+                ]
+            )
+            try:
+                user.save()
+            finally:
+                clear_save_timestamps()
         if created:
             report.users_created += 1
         elif changed:
@@ -306,8 +326,13 @@ def _apply_final_user_flags(
 
     Actors are kept active while their traces replay (they were active when
     they acted); the recorded final flag lands only afterwards, so the target
-    database ends with the source's user state.
+    database ends with the source's user state. The source timestamps are
+    re-applied around the save so this final write does not re-stamp
+    ``updated_at`` with the replay time.
     """
+    from apps.app_base.timestamps import clear_save_timestamps, push_save_timestamps
+
+    user_model = get_user_model()
     for row in doc.get("users", []):
         user = mapping.get(row["username"])
         if user is None:
@@ -315,7 +340,21 @@ def _apply_final_user_flags(
         final = bool(row.get("is_active", True))
         if user.is_active != final:
             user.is_active = final
-            user.save()
+            push_save_timestamps(
+                [
+                    {
+                        "model": user_model._meta.label_lower,
+                        "kind": "update",
+                        "created_at": row.get("created_at"),
+                        "updated_at": row.get("updated_at"),
+                        "deleted_at": None,
+                    }
+                ]
+            )
+            try:
+                user.save()
+            finally:
+                clear_save_timestamps()
             report.notes.append(
                 f"user {user.username}: is_active set to {final} (final state)"
             )
