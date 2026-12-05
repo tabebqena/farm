@@ -15,16 +15,33 @@ from .models.attachments import OperationAttachment
 from .models.expense_line import ExpenseLine
 from .models.operation import Operation
 from .models.period import FinancialPeriod
+from .models.proxies import PROXY_MAP
 
 
 @admin.register(Operation)
-class OpeartionAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
-    """Read-only admin view of an :class:`Operation` with entity links."""
+class OperationAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+    """Admin view of an :class:`Operation` with entity links."""
 
+    list_display = (
+        "id",
+        "operation_type",
+        "source",
+        "destination",
+        "amount",
+        "date",
+        "officer",
+    )
+    list_filter = ("operation_type", "date")
+    search_fields = ("description", "source__name", "destination__name")
+    date_hierarchy = "date"
+    list_select_related = ("source", "destination", "officer")
     readonly_fields = ("source_link", "destination_link")
     fieldsets = (
         ("Entities", {"fields": ("source_link", "destination_link")}),
-        ("Operation Details", {"fields": ("operation_type", "amount", "date", "description")}),
+        (
+            "Operation Details",
+            {"fields": ("operation_type", "amount", "date", "description")},
+        ),
         ("Period", {"fields": ("period",)}),
         ("Officer", {"fields": ("officer",)}),
     )
@@ -61,6 +78,37 @@ class OpeartionAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
         )
 
     destination_link.short_description = "Destination"
+
+
+class OperationProxyAdmin(OperationAdmin):
+    """Operation admin filtered to the operation types a proxy owns."""
+
+    operation_types = ()
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if not self.operation_types:
+            return queryset
+        return queryset.filter(operation_type__in=self.operation_types)
+
+
+def _register_operation_proxies():
+    """Register every concrete operation proxy with a type-filtered admin."""
+    proxy_types: dict[type, list[str]] = {}
+    for operation_type, proxy in PROXY_MAP.items():
+        proxy_types.setdefault(proxy, []).append(operation_type)
+    for proxy, operation_types in proxy_types.items():
+        admin.site.register(
+            proxy,
+            type(
+                f"{proxy.__name__}Admin",
+                (OperationProxyAdmin,),
+                {"operation_types": tuple(operation_types)},
+            ),
+        )
+
+
+_register_operation_proxies()
 
 
 @admin.register(FinancialPeriod)

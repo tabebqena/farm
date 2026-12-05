@@ -15,6 +15,32 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-05 — Every model is available in the Django admin
+
+### Added
+- Registered the previously missing project models in the Django admin:
+  `User`, `ContactInfo`, `FinancialCategoriesEntitiesRelations`,
+  `InvoiceItemAdjustment`, `InvoiceItemAdjustmentLine`, `InvoiceItem`,
+  `InventoryMovementLine`, and `ReplayRun`.
+- Registered every operation proxy (`PurchaseOperation`, `LoanOperation`,
+  `CorrectionOperation`, …) with its own **type-filtered** admin view, so each
+  operation type has a dedicated list instead of only the mixed `Operation`
+  list.
+- Added list columns, filters, search and date drill-down to the base
+  `Operation` admin.
+
+### Changed
+- The custom `User` is registered with Django's `UserAdmin` plus the project's
+  soft-delete guard.
+- `ReplayRun` is a read-only admin surface; replay rows are written by the
+  replay engine, not by users.
+
+### Tests
+- `apps/app_base/tests/test_admin_registration.py` asserts every project model
+  (proxies included) is registered, every registered admin changelist loads,
+  the proxy admins cover the right operation types, and the replay admin is
+  read-only.
+
 ## 2026-12-05 — Fully-paid operations can be undone with their creation payment
 
 ### Fixed

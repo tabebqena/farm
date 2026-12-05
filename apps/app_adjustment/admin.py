@@ -1,6 +1,7 @@
 """Admin configuration for the adjustment app.
 
-Registers the :class:`Adjustment` model and provides
+Registers :class:`Adjustment`, :class:`InvoiceItemAdjustment` and
+:class:`InvoiceItemAdjustmentLine`, and provides
 :class:`FinancialAdjustmentTypeFilter`, an admin list filter that exposes only
 user-facing financial adjustment types (internal item-correction types are
 hidden).
@@ -11,7 +12,12 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
 
-from .models import Adjustment, AdjustmentType
+from .models import (
+    Adjustment,
+    AdjustmentType,
+    InvoiceItemAdjustment,
+    InvoiceItemAdjustmentLine,
+)
 
 
 class FinancialAdjustmentTypeFilter(admin.SimpleListFilter):
@@ -41,3 +47,32 @@ class AdjustmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
     list_display = ["id", "operation", "type", "amount", "date", "officer"]
     list_filter = [FinancialAdjustmentTypeFilter]
     readonly_fields = ["created_at", "updated_at"]
+
+
+@admin.register(InvoiceItemAdjustment)
+class InvoiceItemAdjustmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+    """Admin for :class:`InvoiceItemAdjustment`."""
+
+    list_display = ("id", "operation", "type", "adjustment", "date", "officer")
+    list_filter = ("type", "date")
+    search_fields = ("operation__description", "reason")
+    raw_id_fields = ("operation", "adjustment", "officer")
+    date_hierarchy = "date"
+
+
+@admin.register(InvoiceItemAdjustmentLine)
+class InvoiceItemAdjustmentLineAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+    """Admin for :class:`InvoiceItemAdjustmentLine`."""
+
+    list_display = (
+        "id",
+        "adjustment",
+        "invoice_item",
+        "new_quantity",
+        "new_unit_price",
+        "batch_number",
+        "origin",
+    )
+    list_filter = ("origin", "batch_number")
+    search_fields = ("adjustment__reason", "invoice_item__description")
+    raw_id_fields = ("adjustment", "invoice_item")

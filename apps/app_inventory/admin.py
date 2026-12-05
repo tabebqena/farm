@@ -1,8 +1,9 @@
 """Admin configuration for the inventory app.
 
-Registers :class:`ProductTemplate`, :class:`Product` and
-:class:`ProductCapitalValuation`, and provides the
-:class:`InvoiceItemInline` tabular inline.
+Registers :class:`ProductTemplate`, :class:`Product`,
+:class:`ProductCapitalValuation`, :class:`InvoiceItem` and
+:class:`InventoryMovementLine`, and provides the :class:`InvoiceItemInline`
+tabular inline.
 """
 
 from django.contrib import admin
@@ -10,6 +11,7 @@ from django.contrib import admin
 from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
 
 from .models import (
+    InventoryMovementLine,
     InvoiceItem,
     Product,
     ProductCapitalValuation,
@@ -23,6 +25,29 @@ class InvoiceItemInline(admin.TabularInline):
     model = InvoiceItem
     extra = 1
     fields = ("product", "description", "quantity", "unit_price")
+
+
+@admin.register(InvoiceItem)
+class InvoiceItemAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+    """Admin for :class:`InvoiceItem` (priced invoice lines)."""
+
+    list_display = (
+        "id",
+        "operation",
+        "product_template",
+        "description",
+        "quantity",
+        "unit_price",
+        "batch_number",
+        "origin",
+    )
+    list_filter = ("origin", "product_template__nature")
+    search_fields = (
+        "description",
+        "product_template__name",
+        "operation__description",
+    )
+    raw_id_fields = ("operation", "product_template")
 
 
 @admin.register(ProductTemplate)
@@ -104,3 +129,33 @@ class ProductCapitalValuationAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
     list_filter = ("operation__operation_type", "date")
     search_fields = ("product__unique_id", "product__product_template__name")
     raw_id_fields = ("product", "operation")
+
+
+@admin.register(InventoryMovementLine)
+class InventoryMovementLineAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+    """Admin for :class:`InventoryMovementLine` (receipts and dispatches)."""
+
+    list_display = (
+        "id",
+        "operation",
+        "invoice_item",
+        "product",
+        "quantity",
+        "date",
+        "group_key",
+        "origin",
+    )
+    list_filter = ("origin", "date")
+    search_fields = (
+        "operation__description",
+        "invoice_item__description",
+        "product__unique_id",
+    )
+    raw_id_fields = (
+        "operation",
+        "invoice_item",
+        "product",
+        "officer",
+        "reversal_of",
+    )
+    date_hierarchy = "date"
