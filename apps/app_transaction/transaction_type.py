@@ -301,8 +301,8 @@ class TransactionType(models.TextChoices):
     CONSUMPTION_PAYMENT = ("CONSUMPTION_PAYMENT", "CONSUMPTION_PAYMENT")
 
     # --- Corrections ---
-    # Source: System | Destination: Project
-    # Flow: Administrative memo to increase project balance.
+    # Source: System | Destination: Person or Project
+    # Flow: Administrative memo to increase the fund balance.
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
@@ -311,7 +311,7 @@ class TransactionType(models.TextChoices):
         "CORRECTION_CREDIT_ISSUANCE",
     )
 
-    # Source: System | Destination: Project
+    # Source: System | Destination: Person or Project
     # Flow: Direct virtual cash inflow for balance adjustment.
     # Source balance: Decreases.
     # Source receivables: None
@@ -321,8 +321,8 @@ class TransactionType(models.TextChoices):
         "CORRECTION_CREDIT_PAYMENT",
     )
 
-    # Source: Project | Destination: System
-    # Flow: Administrative memo to decrease project balance.
+    # Source: Person or Project | Destination: System
+    # Flow: Administrative memo to decrease the fund balance.
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
@@ -331,7 +331,7 @@ class TransactionType(models.TextChoices):
         "CORRECTION_DEBIT_ISSUANCE",
     )
 
-    # Source: Project | Destination: System
+    # Source: Person or Project | Destination: System
     # Flow: Direct virtual cash outflow for balance adjustment.
     # Source balance: Decreases.
     # Source receivables: None
@@ -464,6 +464,9 @@ def _named(fn, name):
 def _build_tx_entity_type_map():
     T = TransactionType
     is_project = _named(lambda e: e.is_project, "project")
+    is_person_or_project = _named(
+        lambda e: e.is_person or e.is_project, "person or project"
+    )
     is_person = _named(lambda e: e.is_person, "person")
     is_system = _named(lambda e: e.is_system, "system")
     is_world = _named(lambda e: e.is_world, "world")
@@ -522,11 +525,11 @@ def _build_tx_entity_type_map():
         # Consumption: project → system
         T.CONSUMPTION_ISSUANCE: (is_project, is_system),
         T.CONSUMPTION_PAYMENT: (is_project, is_system),
-        # Corrections: system ↔ project
-        T.CORRECTION_CREDIT_ISSUANCE: (is_system, is_project),
-        T.CORRECTION_CREDIT_PAYMENT: (is_system, is_project),
-        T.CORRECTION_DEBIT_ISSUANCE: (is_project, is_system),
-        T.CORRECTION_DEBIT_PAYMENT: (is_project, is_system),
+        # Corrections: system ↔ person/project
+        T.CORRECTION_CREDIT_ISSUANCE: (is_system, is_person_or_project),
+        T.CORRECTION_CREDIT_PAYMENT: (is_system, is_person_or_project),
+        T.CORRECTION_DEBIT_ISSUANCE: (is_person_or_project, is_system),
+        T.CORRECTION_DEBIT_PAYMENT: (is_person_or_project, is_system),
         # Internal transfer: any non-virtual entity on both sides
         T.INTERNAL_TRANSFER_ISSUANCE: (not_virtual, not_virtual),
         T.INTERNAL_TRANSFER_PAYMENT: (not_virtual, not_virtual),

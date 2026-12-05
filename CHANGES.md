@@ -15,6 +15,30 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-05 — Corrections accept Person entities
+
+### Changed
+- **Correction Credit / Debit now target a Person or Project fund** (previously
+  Project-only), while the System side stays fixed:
+  - Correction Credit: `system → person/project`;
+  - Correction Debit: `person/project → system`.
+- `CorrectionOperation.clean_source()` / `clean_destination()` accept
+  `is_person or is_project` on the real-entity side and raise
+  `"… must be a Person or Project entity."` otherwise (World and other types
+  remain rejected).
+- `TransactionType` entity-type contract for all four correction types now
+  allows `person or project` against the fixed System counterpart.
+- Person corrections reuse the same one-shot, category-less, balance-exempt
+  semantics: a Correction Debit may drive a person's fund into deficit.
+- Specs updated: `docs/operations/op_11_correction.md` (identity, money flow,
+  validation/effect branches, period/entity contract, UI, branch catalog, test
+  matrix) and `docs/features/financial_reports.md` (P&L scope note; person
+  equity `other_changes`).
+- Tests: person destination (credit) and person source (debit) happy paths,
+  plus World rejection on both sides.
+
+---
+
 ## 2026-12-05 — Custom user model (BaseModel-backed)
 
 ### Added

@@ -9,6 +9,7 @@
 > Every clause below names its implementing code (model → mixin → transaction → view) and its pinning test — as plain names, never links, so renames do not break the spec.
 > Where code and spec disagree, the spec states the *intended* behavior — fix the code, not the spec.
 > Both variants are **admin-only tools** for fixing wrong calculations: neither has a category, neither is balance-gated, and both settle immediately on save.
+> The real-entity side may be a **Person or Project** fund; the System side is fixed (Credit: System → Person/Project; Debit: Person/Project → System).
 > Other operations follow the same structure — see [`_OPERATION_SPEC_TEMPLATE.md`](_OPERATION_SPEC_TEMPLATE.md).
 
 ---
@@ -22,8 +23,8 @@
 | URL slug | `"correction-credit"` | `"correction-debit"` | / |
 | Label | `"Correction Credit"` | `"Correction Debit"` | / |
 | Theme | `success` / `bi-patch-plus` | `danger` / `bi-patch-minus` | / |
-| Source role | `system` | `url` (must be a Project) | / |
-| Destination role | `url` (must be a Project) | `system` | / |
+| Source role | `system` | `url` (must be a Person or Project) | / |
+| Destination role | `url` (must be a Person or Project) | `system` | / |
 | Registered in | `PROXY_MAP` (both types → `CorrectionOperation`) | `PROXY_MAP` (both types → `CorrectionOperation`) | / |
 | Config dispatch | per-type keys in `CorrectionOperation._VARIANT_CONFIG`, read on `operation_type` | same | / |
 
@@ -78,15 +79,15 @@ The tables below **register every file that implements this operation**. The spe
 | Concern | Implementing code |
 |---------|-------------------|
 | `Transaction` model + `create()` (entity-type + operation-type guards) + `reverse()` | |
-| `CORRECTION_CREDIT_ISSUANCE` / `_PAYMENT` (system → project) | /, /, / |
-| `CORRECTION_DEBIT_ISSUANCE` / `_PAYMENT` (project → system) | /, /, / |
+| `CORRECTION_CREDIT_ISSUANCE` / `_PAYMENT` (system → person/project) | /, /, / |
+| `CORRECTION_DEBIT_ISSUANCE` / `_PAYMENT` (person/project → system) | /, /, / |
 
 ### 2.4 Entity / balance layer
 
 | Concern | Implementing code |
 |---------|-------------------|
-| Project balance = incoming payment txs − outgoing payment txs | `Entity.balance` → `balance_at` |
-| `is_system` / `is_project` role flags (used by `clean_source`/`clean_destination`) | `is_system`, `is_project` |
+| Real-entity fund balance = incoming payment txs − outgoing payment txs | `Entity.balance` → `balance_at` |
+| `is_system` / `is_person` / `is_project` role flags (used by `clean_source`/`clean_destination`) | `is_system`, `is_person`, `is_project` |
 | Virtual-entity payment exemption (system never balance-checked) | `Entity.can_pay` |
 | Open financial period auto-created on entity creation | `Entity.save()` |
 
@@ -120,28 +121,28 @@ The tables below **register every file that implements this operation**. The spe
 ### Correction Credit (CC)
 
 - **Source (payer):** the **System** entity (`is_system=True`). Virtual — never balance-checked, exempt from period checks (system has no periods).
-- **Destination (receiver):** the **Project** entity in the URL (`is_project=True`). Its fund is the target fund.
-- **Transaction flow** (both on create, system → project):
+- **Destination (receiver):** the **Person or Project** entity in the URL (`is_person` or `is_project`). Its fund is the target fund.
+- **Transaction flow** (both on create, system → person/project):
 
 | # | Type | Direction | Balance effect |
 |---|------|-----------|----------------|
-| 1 | `CORRECTION_CREDIT_ISSUANCE` | `system.fund → project.fund` | none (issuance, not a payment type) |
-| 2 | `CORRECTION_CREDIT_PAYMENT` | `system.fund → project.fund` | ▲ project by `amount` |
+| 1 | `CORRECTION_CREDIT_ISSUANCE` | `system.fund → person/project.fund` | none (issuance, not a payment type) |
+| 2 | `CORRECTION_CREDIT_PAYMENT` | `system.fund → person/project.fund` | ▲ destination fund by `amount` |
 
 - **Payment source fund:** `self.source` (system)
-- **Payment target fund:** `self.destination` (project)
+- **Payment target fund:** `self.destination` (person or project)
 ### Correction Debit (CD)
 
-- **Source (payer):** the **Project** entity in the URL (`is_project=True`). Its fund is the source fund.
+- **Source (payer):** the **Person or Project** entity in the URL (`is_person` or `is_project`). Its fund is the source fund.
 - **Destination (receiver):** the **System** entity (`is_system=True`). Virtual — never balance-checked.
-- **Transaction flow** (both on create, project → system):
+- **Transaction flow** (both on create, person/project → system):
 
 | # | Type | Direction | Balance effect |
 |---|------|-----------|----------------|
-| 1 | `CORRECTION_DEBIT_ISSUANCE` | `project.fund → system.fund` | none (issuance, not a payment type) |
-| 2 | `CORRECTION_DEBIT_PAYMENT` | `project.fund → system.fund` | ▼ project by `amount` |
+| 1 | `CORRECTION_DEBIT_ISSUANCE` | `person/project.fund → system.fund` | none (issuance, not a payment type) |
+| 2 | `CORRECTION_DEBIT_PAYMENT` | `person/project.fund → system.fund` | ▼ source fund by `amount` |
 
-- **Payment source fund:** `self.source` (project)
+- **Payment source fund:** `self.source` (person or project)
 - **Payment target fund:** `self.destination` (system)
 ---
 
@@ -171,7 +172,7 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | CC1 | Source is System | `source.is_system` | `ValidationError` | `"Correction Credit source must be the System entity."` | `clean_source` | `CorrectionCreditCreateTest.test_source_must_be_system_entity` · `test_source_world_entity_raises_validation_error` |
-| CC2 | Destination is Project | `destination.is_project` | `ValidationError` | `"Correction Credit destination must be a Project entity."` | `clean_destination` | `CorrectionCreditCreateTest.test_destination_must_be_project_entity` |
+| CC2 | Destination is Person or Project | `destination.is_person or destination.is_project` | `ValidationError` | `"Correction Credit destination must be a Person or Project entity."` | `clean_destination` | `CorrectionCreditCreateTest.test_destination_accepts_person_entity` · `test_destination_world_entity_raises_validation_error` |
 | CC3 | Source entity active | `source.active` | `ValidationError` | `"Entity '%(name)s' must be active…"` | `Operation.clean()` | `CorrectionCreditCreateTest.test_source_must_be_active` |
 | CC4 | Destination entity active | `destination.active` | `ValidationError` | same as CC3 | `Operation.clean()` | `CorrectionCreditCreateTest.test_destination_must_be_active` |
 | CC5 | Source fund active | `payment_source_fund.active` | `ValidationError` | `"The Payment source entity should be active."` | `SourceFundMixin` | `CorrectionCreditCreateTest.test_source_fund_must_be_active` |
@@ -182,7 +183,7 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 | CC10 | Date not in a closed period (destination) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
 | CC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
 | CC12 | Balance exempt (system payer) | no balance check | never fails | — | `check_balance_on_payment=False` (explicit) + system is virtual | `CorrectionCreditCreateTest.test_check_balance_on_payment_is_disabled` |
-| CC13 | Tx entity-type contract | `source.is_system` and `target.is_project` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by CC1/CC2 (model clean blocks first) |
+| CC13 | Tx entity-type contract | `source.is_system` and (`target.is_person` or `target.is_project`) | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by CC1/CC2 (model clean blocks first) |
 | CC14 | Tx operation-type allowed | document is `CORRECTION_CREDIT` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by CC1/CC2 |
 | CC15 | No category required | `has_category=False` | never fails | — | `has_category=False` | `CorrectionCreditCreateTest.test_no_category_config` |
 
@@ -190,14 +191,14 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 
 | # | Effect | Detail / invariant | Implemented by | Verified by |
 |---|--------|--------------------|----------------|-------------|
-| CC16 | Issuance tx created | 1 × `CORRECTION_CREDIT_ISSUANCE`, amount `== op.amount`, `system → project` | `LinkedIssuanceTransactionMixin.save()` | `CorrectionCreditCreateTest.test_creates_issuance_and_payment_transactions` |
-| CC17 | Payment tx created | 1 × `CORRECTION_CREDIT_PAYMENT`, amount `== op.amount`, `system → project` | `LinkedPaymentTransactionMixin.save()` | same as CC16 |
-| CC18 | Tx fund direction | both txs `source=system`, `target=project` | | `CorrectionCreditCreateTest.test_transaction_funds_are_correct` |
+| CC16 | Issuance tx created | 1 × `CORRECTION_CREDIT_ISSUANCE`, amount `== op.amount`, `system → person/project` | `LinkedIssuanceTransactionMixin.save()` | `CorrectionCreditCreateTest.test_creates_issuance_and_payment_transactions` |
+| CC17 | Payment tx created | 1 × `CORRECTION_CREDIT_PAYMENT`, amount `== op.amount`, `system → person/project` | `LinkedPaymentTransactionMixin.save()` | same as CC16 |
+| CC18 | Tx fund direction | both txs `source=system`, `target=person/project` | | `CorrectionCreditCreateTest.test_transaction_funds_are_correct` · `test_destination_accepts_person_entity` |
 | CC19 | Fully settled immediately | `amount_settled == amount`, `remaining == 0`, `is_fully_settled` | `LinkedPaymentTransactionMixin` | `CorrectionCreditCreateTest.test_is_fully_settled_after_creation` |
-| CC20 | Project fund ▲ amount | `project.balance` increases by `amount` | `Entity.balance_at` | `CorrectionCreditCreateTest.test_project_fund_increases_by_correction_amount` |
+| CC20 | Destination fund ▲ amount | `destination.balance` increases by `amount` | `Entity.balance_at` | `CorrectionCreditCreateTest.test_project_fund_increases_by_correction_amount` · `test_destination_accepts_person_entity` |
 | CC21 | System (virtual) ▼ | system balance moves but is never enforced / never read for checks | `can_pay` virtual exemption | differential invariant |
 | CC22 | No invoice / no movements | `has_invoice=False`; no invoice items; no movement lines | `has_invoice=False` | config flag |
-| CC23 | Period auto-assigned | `period` = the project's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
+| CC23 | Period auto-assigned | `period` = the destination entity's covering period (person or project; open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 
 ### 5.2 `reverse` — Correction Credit
 
@@ -220,11 +221,11 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | CC29 | Reversal record created | cloned op, `reversal_of = original` | `ReversableModel.reverse()` | `CorrectionCreditReversalTest.test_reverse_creates_reversal_operation` |
 | CC30 | Original marked reversed | `original.reversed_by = reversal` | `ReversableModel.reverse()` | `CorrectionCreditReversalTest.test_reverse_marks_original_as_reversed` |
 | CC31 | Reversal inherits identity | `amount`, `source`, `destination` copied | `ReversableModel._get_reverse_kwargs` | `CorrectionCreditReversalTest.test_reversal_inherits_amount_source_destination` · `test_reversal_is_reversal` |
-| CC32 | Counter-tx for issuance | `project → system`, same amount, same type, `reversal_of=original` | `Transaction.reverse()` | `CorrectionCreditReversalTest.test_reverse_creates_counter_transactions` |
-| CC33 | Counter-tx for payment | `project → system`, same amount, same type, `reversal_of=original` | same as CC32 | `CorrectionCreditReversalTest.test_reverse_creates_counter_transactions` |
+| CC32 | Counter-tx for issuance | `person/project → system`, same amount, same type, `reversal_of=original` | `Transaction.reverse()` | `CorrectionCreditReversalTest.test_reverse_creates_counter_transactions` |
+| CC33 | Counter-tx for payment | `person/project → system`, same amount, same type, `reversal_of=original` | same as CC32 | `CorrectionCreditReversalTest.test_reverse_creates_counter_transactions` |
 | CC34 | Counter-txs preserve type | `counter.type == original.type` | same as CC32 | `CorrectionCreditReversalTest.test_reverse_counter_transactions_flip_funds` · `test_reverse_counter_transactions_preserve_type` |
 | CC35 | Reversal op owns no txs | `reversal.get_all_transactions().count() == 0` (save skips tx creation for reversals) | `LinkedIssuanceTransactionMixin.save()` | `CorrectionCreditReversalTest.test_reversal_owns_no_transactions` |
-| CC36 | Project fund restored | `project.balance` back to pre-create baseline | `balance_at` | `CorrectionCreditReversalTest.test_project_fund_restored_after_reversal` |
+| CC36 | Destination fund restored | `destination.balance` back to pre-create baseline | `balance_at` | `CorrectionCreditReversalTest.test_project_fund_restored_after_reversal` |
 | CC37 | Settlement state cleared | `amount_settled == 0`, `is_fully_settled == False` | `amount_settled` | `CorrectionCreditReversalTest.test_reversal_clears_settlement_state` |
 | CC38 | Reason flows to reversal | `reversal.description` contains the reason | `ReversableModel.reverse()` | `CorrectionCreditReversalTest.test_reason_flows_to_reversal_description` |
 | CC39 | Differential invariant | create + reverse leaves the whole world unchanged (balances, payables, receivables, ledger) | whole engine | `CorrectionCreditReversalTest.test_create_then_reverse_leaves_world_unchanged` |
@@ -237,7 +238,7 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
-| CD1 | Source is Project | `source.is_project` | `ValidationError` | `"Correction Debit source must be a Project entity."` | `clean_source` | `CorrectionDebitCreateTest.test_source_must_be_project_entity` · `test_source_system_entity_raises_validation_error` |
+| CD1 | Source is Person or Project | `source.is_person or source.is_project` | `ValidationError` | `"Correction Debit source must be a Person or Project entity."` | `clean_source` | `CorrectionDebitCreateTest.test_source_accepts_person_entity` · `test_source_world_entity_raises_validation_error` · `test_source_system_entity_raises_validation_error` |
 | CD2 | Destination is System | `destination.is_system` | `ValidationError` | `"Correction Debit destination must be the System entity."` | `clean_destination` | `CorrectionDebitCreateTest.test_destination_must_be_system_entity` · `test_destination_world_entity_raises_validation_error` |
 | CD3 | Source entity active | `source.active` | `ValidationError` | `"Entity '%(name)s' must be active…"` | `Operation.clean()` | `CorrectionDebitCreateTest.test_source_must_be_active` |
 | CD4 | Destination entity active | `destination.active` | `ValidationError` | same as CD3 | `Operation.clean()` | `CorrectionDebitCreateTest.test_destination_must_be_active` |
@@ -249,7 +250,7 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 | CD10 | Date not in a closed period (source) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
 | CD11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
 | CD12 | Balance exempt (admin tool) | no balance check — debit may drive the fund into deficit | never fails | — | `check_balance_on_payment=False` (explicit) | `CorrectionDebitCreateTest.test_check_balance_on_payment_is_disabled` · `test_debit_succeeds_even_with_insufficient_balance` |
-| CD13 | Tx entity-type contract | `source.is_project` and `target.is_system` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by CD1/CD2 (model clean blocks first) |
+| CD13 | Tx entity-type contract | (`source.is_person` or `source.is_project`) and `target.is_system` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by CD1/CD2 (model clean blocks first) |
 | CD14 | Tx operation-type allowed | document is `CORRECTION_DEBIT` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by CD1/CD2 |
 | CD15 | No category required | `has_category=False` | never fails | — | `has_category=False` | `CorrectionDebitCreateTest.test_no_category_config` |
 
@@ -257,14 +258,14 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 
 | # | Effect | Detail / invariant | Implemented by | Verified by |
 |---|--------|--------------------|----------------|-------------|
-| CD16 | Issuance tx created | 1 × `CORRECTION_DEBIT_ISSUANCE`, amount `== op.amount`, `project → system` | `LinkedIssuanceTransactionMixin.save()` | `CorrectionDebitCreateTest.test_creates_issuance_and_payment_transactions` |
-| CD17 | Payment tx created | 1 × `CORRECTION_DEBIT_PAYMENT`, amount `== op.amount`, `project → system` | `LinkedPaymentTransactionMixin.save()` | same as CD16 |
-| CD18 | Tx fund direction | both txs `source=project`, `target=system` | | `CorrectionDebitCreateTest.test_transaction_funds_are_correct` |
+| CD16 | Issuance tx created | 1 × `CORRECTION_DEBIT_ISSUANCE`, amount `== op.amount`, `person/project → system` | `LinkedIssuanceTransactionMixin.save()` | `CorrectionDebitCreateTest.test_creates_issuance_and_payment_transactions` |
+| CD17 | Payment tx created | 1 × `CORRECTION_DEBIT_PAYMENT`, amount `== op.amount`, `person/project → system` | `LinkedPaymentTransactionMixin.save()` | same as CD16 |
+| CD18 | Tx fund direction | both txs `source=person/project`, `target=system` | | `CorrectionDebitCreateTest.test_transaction_funds_are_correct` · `test_source_accepts_person_entity` |
 | CD19 | Fully settled immediately | `amount_settled == amount`, `remaining == 0`, `is_fully_settled` | `LinkedPaymentTransactionMixin` | `CorrectionDebitCreateTest.test_is_fully_settled_after_creation` |
-| CD20 | Project fund ▼ amount | `project.balance` decreases by `amount` | `Entity.balance_at` | `CorrectionDebitCreateTest.test_project_fund_decreases_by_correction_amount` |
+| CD20 | Source fund ▼ amount | `source.balance` decreases by `amount` | `Entity.balance_at` | `CorrectionDebitCreateTest.test_project_fund_decreases_by_correction_amount` · `test_source_accepts_person_entity` |
 | CD21 | System (virtual) ▲ | system balance moves but is never enforced / never read for checks | `can_pay` virtual exemption | differential invariant |
 | CD22 | No invoice / no movements | `has_invoice=False`; no invoice items; no movement lines | `has_invoice=False` | config flag |
-| CD23 | Period auto-assigned | `period` = the project's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
+| CD23 | Period auto-assigned | `period` = the source entity's covering period (person or project; open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 
 ### 5.4 `reverse` — Correction Debit
 
@@ -287,11 +288,11 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | CD29 | Reversal record created | cloned op, `reversal_of = original` | `ReversableModel.reverse()` | `CorrectionDebitReversalTest.test_reverse_creates_reversal_operation` |
 | CD30 | Original marked reversed | `original.reversed_by = reversal` | `ReversableModel.reverse()` | `CorrectionDebitReversalTest.test_reverse_marks_original_as_reversed` |
 | CD31 | Reversal inherits identity | `amount`, `source`, `destination` copied | `ReversableModel._get_reverse_kwargs` | `CorrectionDebitReversalTest.test_reversal_inherits_amount_source_destination` · `test_reversal_is_reversal` |
-| CD32 | Counter-tx for issuance | `system → project`, same amount, same type, `reversal_of=original` | `Transaction.reverse()` | `CorrectionDebitReversalTest.test_reverse_creates_counter_transactions` |
-| CD33 | Counter-tx for payment | `system → project`, same amount, same type, `reversal_of=original` | same as CD32 | `CorrectionDebitReversalTest.test_reverse_creates_counter_transactions` |
+| CD32 | Counter-tx for issuance | `system → person/project`, same amount, same type, `reversal_of=original` | `Transaction.reverse()` | `CorrectionDebitReversalTest.test_reverse_creates_counter_transactions` |
+| CD33 | Counter-tx for payment | `system → person/project`, same amount, same type, `reversal_of=original` | same as CD32 | `CorrectionDebitReversalTest.test_reverse_creates_counter_transactions` |
 | CD34 | Counter-txs preserve type | `counter.type == original.type` | same as CD32 | `CorrectionDebitReversalTest.test_reverse_counter_transactions_flip_funds` · `test_reverse_counter_transactions_preserve_type` |
 | CD35 | Reversal op owns no txs | `reversal.get_all_transactions().count() == 0` (save skips tx creation for reversals) | `LinkedIssuanceTransactionMixin.save()` | `CorrectionDebitReversalTest.test_reversal_owns_no_transactions` |
-| CD36 | Project fund restored | `project.balance` back to pre-create baseline | `balance_at` | `CorrectionDebitReversalTest.test_project_fund_restored_after_reversal` |
+| CD36 | Source fund restored | `source.balance` back to pre-create baseline | `balance_at` | `CorrectionDebitReversalTest.test_project_fund_restored_after_reversal` |
 | CD37 | Settlement state cleared | `amount_settled == 0`, `is_fully_settled == False` | `amount_settled` | `CorrectionDebitReversalTest.test_reversal_clears_settlement_state` |
 | CD38 | Reason flows to reversal | `reversal.description` contains the reason | `ReversableModel.reverse()` | `CorrectionDebitReversalTest.test_reason_flows_to_reversal_description` |
 | CD39 | Differential invariant | create + reverse leaves the whole world unchanged (balances, payables, receivables, ledger) | whole engine | `CorrectionDebitReversalTest.test_create_then_reverse_leaves_world_unchanged` |
@@ -321,7 +322,7 @@ There is **no standalone pay action** for either Correction variant:
 ## 6. Period & financial-period contract
 
 - Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **project** (Credit: `_dest_role = "url"`; Debit: `_source_role = "url"`) — `Operation.period_entity`.
+- The operation's governing entity (`period_entity`) is the **Person or Project** in the URL (Credit: `_dest_role = "url"`; Debit: `_source_role = "url"`) — `Operation.period_entity`.
 - On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (CC11/CD11).
 - New operations dated inside a **closed** period are rejected (CC10/CD10) — `is_date_in_closed_period`.
 - Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
@@ -330,10 +331,10 @@ There is **no standalone pay action** for either Correction variant:
 
 ## 7. Entity roles & balance contract
 
-- **Credit:** system is the only allowed source; project the only allowed destination — enforced at model (CC1/CC2) and transaction (CC13) layers.
-- **Debit:** project is the only allowed source; system the only allowed destination — enforced at model (CD1/CD2) and transaction (CD13) layers.
-- `project.balance` is derived exclusively from **payment-type** transactions (`balance_at`); the issuance tx never moves a balance.
-- System is **virtual**: `can_pay` always returns `True`, so neither variant is ever blocked by fund balance (CC12/CD12). In particular, a **Correction Debit may drive the project fund into deficit** — this is intentional (admin tool for fixing ledger errors).
+- **Credit:** system is the only allowed source; a **Person or Project** is the only allowed destination — enforced at model (CC1/CC2) and transaction (CC13) layers.
+- **Debit:** a **Person or Project** is the only allowed source; system is the only allowed destination — enforced at model (CD1/CD2) and transaction (CD13) layers.
+- The real-entity fund's `balance` is derived exclusively from **payment-type** transactions (`balance_at`); the issuance tx never moves a balance.
+- System is **virtual**: `can_pay` always returns `True`, so neither variant is ever blocked by fund balance (CC12/CD12). In particular, a **Correction Debit may drive a person's or project's fund into deficit** — this is intentional (admin tool for fixing ledger errors).
 - Corrections carry **no category** and **no invoice/movements** — they touch only balances (CC15/CD15).
 
 ---
@@ -342,9 +343,9 @@ There is **no standalone pay action** for either Correction variant:
 
 | Concern | Correction Credit | Correction Debit |
 |---------|-------------------|------------------|
-| Create route | `POST/GET /<project_pk>/correction-credit/create` → `OperationCreateView` | `POST/GET /<project_pk>/correction-debit/create` → `OperationCreateView` |
-| Source selection | locked to the **System** entity (`_source_role="system"`, resolved by `resolve_request`); no picker | the **Project** from the URL (`_source_role="url"`); no picker |
-| Destination selection | the **Project** from the URL (`_dest_role="url"`); no secondary-entity field | locked to the **System** entity (`_dest_role="system"`); no picker |
+| Create route | `POST/GET /<entity_pk>/correction-credit/create` → `OperationCreateView` | `POST/GET /<entity_pk>/correction-debit/create` → `OperationCreateView` |
+| Source selection | locked to the **System** entity (`_source_role="system"`, resolved by `resolve_request`); no picker | the **Person or Project** from the URL (`_source_role="url"`); no picker |
+| Destination selection | the **Person or Project** from the URL (`_dest_role="url"`); no secondary-entity field | locked to the **System** entity (`_dest_role="system"`); no picker |
 | Category | hidden (no category) | hidden (no category) |
 | Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; never balance-gated | raw `amount` POST field (`_compute_amount`); validated > 0 at model; never balance-gated |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) | same |
@@ -356,21 +357,21 @@ There is **no standalone pay action** for either Correction variant:
 
 ## 9. Branch catalog (all possible branches)
 
-**Correction Credit — create validation:** CC1 source=system · CC2 dest=project · CC3 source active · CC4 dest active · CC5 source fund active · CC6 target fund active · CC7 amount>0 · CC8 officer staff · CC9 officer active · CC10 not closed-period · CC11 covering period exists · CC12 balance exempt · CC13 tx entity-type · CC14 tx op-type · CC15 no category
+**Correction Credit — create validation:** CC1 source=system · CC2 dest=person/project · CC3 source active · CC4 dest active · CC5 source fund active · CC6 target fund active · CC7 amount>0 · CC8 officer staff · CC9 officer active · CC10 not closed-period · CC11 covering period exists · CC12 balance exempt · CC13 tx entity-type · CC14 tx op-type · CC15 no category
 
-**Correction Credit — create effects:** CC16 issuance tx · CC17 payment tx · CC18 direction system→project · CC19 settled immediately · CC20 project ▲ · CC21 system (virtual) ▼ · CC22 no invoice/movements · CC23 period assigned
+**Correction Credit — create effects:** CC16 issuance tx · CC17 payment tx · CC18 direction system→person/project · CC19 settled immediately · CC20 destination ▲ · CC21 system (virtual) ▼ · CC22 no invoice/movements · CC23 period assigned
 
 **Correction Credit — reverse validation:** CC24 not reversed · CC25 not a reversal · CC26 no explicit txs · CC27 no adjustments (n/a) · CC28 reason required (view)
 
-**Correction Credit — reverse effects:** CC29 reversal record · CC30 original reversed · CC31 identity copied · CC32 issuance counter-tx · CC33 payment counter-tx · CC34 type preserved · CC35 reversal owns no txs · CC36 project restored · CC37 settlement cleared · CC38 reason in description · CC39 differential invariant
+**Correction Credit — reverse effects:** CC29 reversal record · CC30 original reversed · CC31 identity copied · CC32 issuance counter-tx · CC33 payment counter-tx · CC34 type preserved · CC35 reversal owns no txs · CC36 destination fund restored · CC37 settlement cleared · CC38 reason in description · CC39 differential invariant
 
-**Correction Debit — create validation:** CD1 source=project · CD2 dest=system · CD3 source active · CD4 dest active · CD5 source fund active · CD6 target fund active · CD7 amount>0 · CD8 officer staff · CD9 officer active · CD10 not closed-period · CD11 covering period exists · CD12 balance exempt (may go into deficit) · CD13 tx entity-type · CD14 tx op-type · CD15 no category
+**Correction Debit — create validation:** CD1 source=person/project · CD2 dest=system · CD3 source active · CD4 dest active · CD5 source fund active · CD6 target fund active · CD7 amount>0 · CD8 officer staff · CD9 officer active · CD10 not closed-period · CD11 covering period exists · CD12 balance exempt (may go into deficit) · CD13 tx entity-type · CD14 tx op-type · CD15 no category
 
-**Correction Debit — create effects:** CD16 issuance tx · CD17 payment tx · CD18 direction project→system · CD19 settled immediately · CD20 project ▼ · CD21 system (virtual) ▲ · CD22 no invoice/movements · CD23 period assigned
+**Correction Debit — create effects:** CD16 issuance tx · CD17 payment tx · CD18 direction person/project→system · CD19 settled immediately · CD20 source ▼ · CD21 system (virtual) ▲ · CD22 no invoice/movements · CD23 period assigned
 
 **Correction Debit — reverse validation:** CD24 not reversed · CD25 not a reversal · CD26 no explicit txs · CD27 no adjustments (n/a) · CD28 reason required (view)
 
-**Correction Debit — reverse effects:** CD29 reversal record · CD30 original reversed · CD31 identity copied · CD32 issuance counter-tx · CD33 payment counter-tx · CD34 type preserved · CD35 reversal owns no txs · CD36 project restored · CD37 settlement cleared · CD38 reason in description · CD39 differential invariant
+**Correction Debit — reverse effects:** CD29 reversal record · CD30 original reversed · CD31 identity copied · CD32 issuance counter-tx · CD33 payment counter-tx · CD34 type preserved · CD35 reversal owns no txs · CD36 source fund restored · CD37 settlement cleared · CD38 reason in description · CD39 differential invariant
 
 **pay / immutability (both):** BP1 `process_payment` no-op · BP2 `create_payment_transaction` blocked after create · IM1/IM2/IM3 source/destination/amount immutable
 
@@ -383,16 +384,16 @@ There is **no standalone pay action** for either Correction variant:
 | CC Tx creation + counts | `CorrectionCreditCreateTest.test_creates_issuance_and_payment_transactions` | CC16, CC17 |
 | CC Tx direction | `CorrectionCreditCreateTest.test_transaction_funds_are_correct` | CC18 |
 | CC Settlement | `CorrectionCreditCreateTest.test_is_fully_settled_after_creation` | CC19 |
-| CC Project ▲ | `CorrectionCreditCreateTest.test_project_fund_increases_by_correction_amount` | CC20 |
+| CC Fund ▲ (project/person) | `CorrectionCreditCreateTest.test_project_fund_increases_by_correction_amount` · `test_destination_accepts_person_entity` | CC20 |
 | CC No category | `CorrectionCreditCreateTest.test_no_category_config` | CC15 |
-| CC Source/dest validation | `CorrectionCreditCreateTest.test_source_must_be_system_entity` · `test_source_world_entity_raises_validation_error` · `test_destination_must_be_project_entity` | CC1, CC2 |
+| CC Source/dest validation | `CorrectionCreditCreateTest.test_source_must_be_system_entity` · `test_source_world_entity_raises_validation_error` · `test_destination_accepts_person_entity` · `test_destination_world_entity_raises_validation_error` | CC1, CC2 |
 | CC Active entities | `CorrectionCreditCreateTest.test_source_must_be_active` · `test_source_fund_must_be_active` · `test_destination_must_be_active` | CC3–CC6 |
 | CC Amount/officer | `CorrectionCreditCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` · `test_officer_user_must_be_staff` · `test_officer_must_be_active` | CC7–CC9 |
 | CC Immutability | `CorrectionCreditCreateTest.test_source_is_immutable` · `test_destination_is_immutable` · `test_amount_is_immutable` | IM1–IM3 |
 | CC One-shot / balance | `CorrectionCreditCreateTest.test_one_shot_prevents_second_payment` · `test_can_pay_is_false` · `test_check_balance_on_payment_is_disabled` | BP1, BP2, CC12 |
 | CC Reverse happy path | `CorrectionCreditReversalTest.test_reverse_creates_reversal_operation` · `test_reverse_marks_original_as_reversed` · `test_reversal_is_reversal` · `test_reversal_inherits_amount_source_destination` | CC29–CC31 |
 | CC Counter txs | `CorrectionCreditReversalTest.test_reverse_creates_counter_transactions` · `test_reverse_counter_transactions_flip_funds` · `test_reverse_counter_transactions_preserve_type` · `test_reversal_owns_no_transactions` | CC32–CC35 |
-| CC Project restored | `CorrectionCreditReversalTest.test_project_fund_restored_after_reversal` | CC36 |
+| CC Fund restored | `CorrectionCreditReversalTest.test_project_fund_restored_after_reversal` | CC36 |
 | CC Settlement cleared | `CorrectionCreditReversalTest.test_reversal_clears_settlement_state` | CC37 |
 | CC Reason in description | `CorrectionCreditReversalTest.test_reason_flows_to_reversal_description` | CC38 |
 | CC Differential invariant | `CorrectionCreditReversalTest.test_create_then_reverse_leaves_world_unchanged` | CC39, CC37, CC21 |
@@ -400,9 +401,9 @@ There is **no standalone pay action** for either Correction variant:
 | CD Tx creation + counts | `CorrectionDebitCreateTest.test_creates_issuance_and_payment_transactions` | CD16, CD17 |
 | CD Tx direction | `CorrectionDebitCreateTest.test_transaction_funds_are_correct` | CD18 |
 | CD Settlement | `CorrectionDebitCreateTest.test_is_fully_settled_after_creation` | CD19 |
-| CD Project ▼ | `CorrectionDebitCreateTest.test_project_fund_decreases_by_correction_amount` | CD20 |
+| CD Fund ▼ (project/person) | `CorrectionDebitCreateTest.test_project_fund_decreases_by_correction_amount` · `test_source_accepts_person_entity` | CD20 |
 | CD No category | `CorrectionDebitCreateTest.test_no_category_config` | CD15 |
-| CD Source/dest validation | `CorrectionDebitCreateTest.test_source_must_be_project_entity` · `test_source_system_entity_raises_validation_error` · `test_destination_must_be_system_entity` · `test_destination_world_entity_raises_validation_error` | CD1, CD2 |
+| CD Source/dest validation | `CorrectionDebitCreateTest.test_source_accepts_person_entity` · `test_source_world_entity_raises_validation_error` · `test_source_system_entity_raises_validation_error` · `test_destination_must_be_system_entity` · `test_destination_world_entity_raises_validation_error` | CD1, CD2 |
 | CD Active entities | `CorrectionDebitCreateTest.test_source_must_be_active` · `test_source_fund_must_be_active` · `test_destination_must_be_active` | CD3–CD6 |
 | CD Amount/officer | `CorrectionDebitCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` · `test_officer_user_must_be_staff` · `test_officer_must_be_active` | CD7–CD9 |
 | CD Immutability | `CorrectionDebitCreateTest.test_source_is_immutable` · `test_destination_is_immutable` · `test_amount_is_immutable` | IM1–IM3 |
@@ -410,7 +411,7 @@ There is **no standalone pay action** for either Correction variant:
 | CD One-shot / can_pay | `CorrectionDebitCreateTest.test_one_shot_prevents_second_payment` · `test_can_pay_is_false` | BP1, BP2 |
 | CD Reverse happy path | `CorrectionDebitReversalTest.test_reverse_creates_reversal_operation` · `test_reverse_marks_original_as_reversed` · `test_reversal_is_reversal` · `test_reversal_inherits_amount_source_destination` | CD29–CD31 |
 | CD Counter txs | `CorrectionDebitReversalTest.test_reverse_creates_counter_transactions` · `test_reverse_counter_transactions_flip_funds` · `test_reverse_counter_transactions_preserve_type` · `test_reversal_owns_no_transactions` | CD32–CD35 |
-| CD Project restored | `CorrectionDebitReversalTest.test_project_fund_restored_after_reversal` | CD36 |
+| CD Fund restored | `CorrectionDebitReversalTest.test_project_fund_restored_after_reversal` | CD36 |
 | CD Settlement cleared | `CorrectionDebitReversalTest.test_reversal_clears_settlement_state` | CD37 |
 | CD Reason in description | `CorrectionDebitReversalTest.test_reason_flows_to_reversal_description` | CD38 |
 | CD Differential invariant | `CorrectionDebitReversalTest.test_create_then_reverse_leaves_world_unchanged` | CD39, CD37, CD21 |

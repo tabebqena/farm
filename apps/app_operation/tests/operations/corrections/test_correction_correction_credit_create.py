@@ -154,9 +154,21 @@ class CorrectionCreditCreateTest(TestCase):
     # Destination validation
     # ------------------------------------------------------------------
 
-    def test_destination_must_be_project_entity(self):
-        person = Entity.create(EntityType.PERSON, name="Some Person")
+    def test_destination_accepts_person_entity(self):
+        person = Entity.create(EntityType.PERSON, name="Correction Person")
         op = self._make_op(destination=person)
+        op.save()
+
+        for tx in op.get_all_transactions():
+            self.assertEqual(tx.source, self.system_entity)
+            self.assertEqual(tx.target, person)
+
+        person.refresh_from_db()
+        self.assertEqual(person.balance, Decimal("500.00"))
+
+    def test_destination_world_entity_raises_validation_error(self):
+        world_entity = Entity.create(EntityType.WORLD)
+        op = self._make_op(destination=world_entity)
         with self.assertRaises(ValidationError):
             op.save()
 

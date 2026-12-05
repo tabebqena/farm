@@ -131,9 +131,31 @@ class CorrectionDebitCreateTest(TestCase):
     # Source validation
     # ------------------------------------------------------------------
 
-    def test_source_must_be_project_entity(self):
-        person = Entity.create(EntityType.PERSON, name="Some Person")
-        op = self._make_op(source=person)
+    def test_source_accepts_person_entity(self):
+        person = Entity.create(EntityType.PERSON, name="Correction Person")
+        CorrectionOperation(
+            source=self.system_entity,
+            destination=person,
+            amount=Decimal("1000.00"),
+            operation_type=OperationType.CORRECTION_CREDIT,
+            date=date.today(),
+            description="Seed person balance",
+            officer=self.officer_user,
+        ).save()
+
+        op = self._make_op(source=person, amount=Decimal("400.00"))
+        op.save()
+
+        for tx in op.get_all_transactions():
+            self.assertEqual(tx.source, person)
+            self.assertEqual(tx.target, self.system_entity)
+
+        person.refresh_from_db()
+        self.assertEqual(person.balance, Decimal("600.00"))
+
+    def test_source_world_entity_raises_validation_error(self):
+        world_entity = Entity.create(EntityType.WORLD)
+        op = self._make_op(source=world_entity)
         with self.assertRaises(ValidationError):
             op.save()
 

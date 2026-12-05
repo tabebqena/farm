@@ -12,8 +12,8 @@ from apps.app_transaction.transaction_type import TransactionType
 
 
 class CorrectionOperation(OneShotTransactionMixin, Operation):
-    """Single proxy for Correction Credit (system -> project) and Correction
-    Debit (project -> system).
+    """Single proxy for Correction Credit (system -> person/project) and
+    Correction Debit (person/project -> system).
 
     Both operation types share this one proxy class; per-type configuration
     (transaction types, URL slug, label, roles, theme, validation) is dispatched
@@ -138,17 +138,17 @@ class CorrectionOperation(OneShotTransactionMixin, Operation):
                     "Correction Credit source must be the System entity."
                 )
         else:
-            if not self.source.is_project:
+            if not (self.source.is_person or self.source.is_project):
                 raise ValidationError(
-                    "Correction Debit source must be a Project entity."
+                    "Correction Debit source must be a Person or Project entity."
                 )
 
     def clean_destination(self):
         """Enforce the correct destination entity type for each correction variant."""
         if self.operation_type == OperationType.CORRECTION_CREDIT:
-            if not self.destination.is_project:
+            if not (self.destination.is_person or self.destination.is_project):
                 raise ValidationError(
-                    "Correction Credit destination must be a Project entity."
+                    "Correction Credit destination must be a Person or Project entity."
                 )
         else:
             if not self.destination.is_system:

@@ -157,7 +157,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 ### 3.3 R5 — Income Statement / P&L
 
 - **Purpose:** summarize **revenues** and **expenses** over a period → **net profit or loss**.
-- **Scope:** project **only** — `Entity.profit_loss` raises `ValueError` for non-project funds.
+- **Scope:** project **only** — `Entity.profit_loss` raises `ValueError` for non-project funds. Correction Credit/Debit may also target a **Person** fund, but persons have no P&L: those transactions are outside the income statement.
 - **Calculation (models):** over `Transaction` where
   - `deleted_at IS NULL`,
   - `date ∈ [period.start_date, period.end_date)` (when the period is open, `date ≥ period.start_date`):
@@ -215,6 +215,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
     - opening equity = `previous_balance`
     - contributions (incoming payment txs) = `CASH_INJECTION_PAYMENT` + `PROJECT_FUNDING_PAYMENT` (as `target`)
     - withdrawals (outgoing payment txs) = `CAPITAL_WITHDRAWAL_PAYMENT` + `PROJECT_REFUND_PAYMENT` (as `source`)
+    - correction payments (`CORRECTION_CREDIT_PAYMENT` / `CORRECTION_DEBIT_PAYMENT`) are neither contributions nor withdrawals; they land in the `other_changes` residual (closing − opening − contributions + withdrawals)
     - net change = contributions − withdrawals; closing equity = `balance` / `end_balance`.
   - **Project** (equity = contributed capital + retained earnings):
     - contributed capital = Σ incoming financing payment types (funding, injections) − Σ outgoing financing payment types (refunds, withdrawals)
