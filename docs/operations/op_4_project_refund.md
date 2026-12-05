@@ -35,7 +35,7 @@
 | `can_pay` | `False` | `process_payment()` is a no-op |
 | `is_partially_payable` | `False` | payment must equal amount (one-shot) |
 | `max_payment_transaction_count` | `1` | exactly one payment tx ever |
-| `check_balance_on_payment` | `False` (inherited default) | balance + investment-cap enforced by `clean()` at create, not per-payment |
+| `check_balance_on_payment` | `False` (inherited default) | balance + investment-cap enforced by `clean_on_create()` at create, not per-payment (metadata/date edits do not re-check them) |
 | `has_category` | `False` | no financial category |
 | `has_repayment` | `False` | no repayment action |
 | `has_invoice` | `False` | no invoice items / no inventory movements |
@@ -50,7 +50,7 @@ The tables below **register every file that implements this operation**. The spe
 
 | Concern | Implementing code |
 |---------|-------------------|
-| Proxy class + type-specific config + `clean_source`/`clean_destination` + `clean()` (shareholder, balance, net-funded cap) | |
+| Proxy class + type-specific config + `clean_source`/`clean_destination` + `clean()` (shareholder) + `clean_on_create()` (balance, net-funded cap) | |
 | Project picker (`get_related_entities` — projects the URL person is a shareholder of) | |
 | Proxy registry / URL→class resolution | |
 | Shared `Operation` engine (`clean`, `save`, `reverse`, `create`, `resolve_request`, period assignment, reversable tx types) | |
@@ -164,12 +164,12 @@ Entry points: model `ProjectRefundOperation.save()` (tests) or `Operation.create
 | VC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `ProjectRefundCreateTest.test_officer_must_be_active` |
 | VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
 | VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
-| VC12 | Balance checked at create (project pays) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient project funds: balance is %(balance)s, cannot refund %(amount)s."` | `Entity.can_pay` | `ProjectRefundCreateTest.test_amount_exceeding_project_balance_raises_error` |
+| VC12 | Balance checked at create (project pays) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient project funds: balance is %(balance)s, cannot refund %(amount)s."` | `Entity.can_pay` via `clean_on_create()` | `ProjectRefundCreateTest.test_amount_exceeding_project_balance_raises_error` · `test_metadata_edit_succeeds_after_project_fund_is_drained` |
 | VC13 | Tx entity-type contract | `source.is_project` and `target.is_person` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC14 | Tx operation-type allowed | document is `PROJECT_REFUND` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
 | VC15 | Source ≠ target | project ≠ person | always true | `"Source and target funds must be different."` | `Transaction.clean()` | structural (project ≠ person) |
 | VC16 | Destination is active shareholder of source | an active `StakeholderRole.SHAREHOLDER` link exists from the source project to the destination | `ValidationError` | `"The refund destination must be a registered shareholder of the project."` | | `ProjectRefundCreateTest.test_destination_must_be_shareholder_of_source_project` |
-| VC17 | Refund ≤ net funded by shareholder | `amount <= total_funded − total_refunded` (unreversed `PROJECT_FUNDING` − unreversed `PROJECT_REFUND` for this project↔person pair) | `ValidationError` | `"Refund amount %(amount)s exceeds the net amount funded (%(net_refundable)s) by this shareholder."` | | `ProjectRefundCreateTest.test_amount_exceeding_shareholder_funded_amount_raises_error` · `test_partial_refund_then_second_refund_exceeding_net_raises_error` · `test_amount_equal_to_funded_amount_succeeds` |
+| VC17 | Refund ≤ net funded by shareholder | `amount <= total_funded − total_refunded` (unreversed `PROJECT_FUNDING` − unreversed `PROJECT_REFUND` for this project↔person pair) | `ValidationError` | `"Refund amount %(amount)s exceeds the net amount funded (%(net_refundable)s) by this shareholder."` | `clean_on_create()` | `ProjectRefundCreateTest.test_amount_exceeding_shareholder_funded_amount_raises_error` · `test_partial_refund_then_second_refund_exceeding_net_raises_error` · `test_amount_equal_to_funded_amount_succeeds` · `test_metadata_edit_succeeds_after_project_fund_is_drained` |
 
 #### 5.1.2 Success effects
 
@@ -252,9 +252,9 @@ There is **no standalone pay action** for Project Refund:
 
 - Project is the only allowed source; person (shareholder) the only allowed destination — enforced at model (VC1/VC2/VC16) and transaction (VC13) layers.
 - The destination must be a registered **active shareholder** of the source project (VC16) — enforced in `clean()` via the project's `stakeholders` relation.
-- Refunds are capped by the shareholder's **net funded amount** into the project (VC17) — computed in `clean()` as unreversed `PROJECT_FUNDING` minus unreversed `PROJECT_REFUND` for the project↔person pair.
+- Refunds are capped by the shareholder's **net funded amount** into the project (VC17) — computed in `clean_on_create()` as unreversed `PROJECT_FUNDING` minus unreversed `PROJECT_REFUND` for the project↔person pair.
 - `project.balance` / `person.balance` are derived exclusively from **payment-type** transactions (`balance_at`); the issuance tx never moves a balance.
-- The project fund is a **real internal fund** and is balance-checked at create (`clean()`, VC12). `check_balance_on_payment` stays `False` — the balance + cap are guaranteed once at creation, and the one-shot payment then matches it exactly.
+- The project fund is a **real internal fund** and is balance-checked at create (`clean_on_create()`, VC12). `check_balance_on_payment` stays `False` — the balance + cap are guaranteed once at creation, and the one-shot payment then matches it exactly. Metadata/date edits do not re-run the check.
 - Project Refund is the mirror of Project Funding (PF): PF moves `person → project` (funder pays), PR moves `project → person` (project pays, capped by net funded).
 
 ---
@@ -277,7 +277,7 @@ There is **no standalone pay action** for Project Refund:
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=person · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked (clean) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 dest is active shareholder of source · VC17 refund ≤ net funded
+**create — validation:** VC1 source=project · VC2 dest=person · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked at create (`clean_on_create`) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 dest is active shareholder of source · VC17 refund ≤ net funded
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction project→person · SC5 settled immediately · SC6 project ▼ · SC7 shareholder ▲ · SC8 no invoice/movements · SC9 period assigned · SC10 payables/receivables net zero
 
@@ -302,7 +302,7 @@ There is **no standalone pay action** for Project Refund:
 | Shareholder check | `ProjectRefundCreateTest.test_destination_must_be_shareholder_of_source_project` | VC16 |
 | Active entities | `ProjectRefundCreateTest.test_source_entity_must_be_active` · `test_source_fund_must_be_active` · `test_destination_entity_must_be_active` | VC3–VC6 |
 | Amount | `ProjectRefundCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` | VC7 |
-| Balance check | `ProjectRefundCreateTest.test_amount_exceeding_project_balance_raises_error` | VC12 |
+| Balance check | `ProjectRefundCreateTest.test_amount_exceeding_project_balance_raises_error` · `test_metadata_edit_succeeds_after_project_fund_is_drained` | VC12 |
 | Net-funded cap | `ProjectRefundCreateTest.test_amount_exceeding_shareholder_funded_amount_raises_error` · `test_partial_refund_then_second_refund_exceeding_net_raises_error` · `test_amount_equal_to_funded_amount_succeeds` | VC17 |
 | Officer | `ProjectRefundCreateTest.test_officer_user_must_be_staff` · `test_officer_must_be_active` | VC8, VC9 |
 | Immutability | `ProjectRefundCreateTest.test_source_is_immutable` · `test_destination_is_immutable` · `test_amount_is_immutable` | IM1–IM3 |

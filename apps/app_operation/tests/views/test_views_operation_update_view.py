@@ -14,8 +14,16 @@ from django.urls import reverse
 from apps.app_entity.models import Entity, EntityType
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.period import FinancialPeriod
-from apps.app_operation.models.proxies import CashInjectionOperation
-from apps.app_operation.tests.base import make_officer
+from apps.app_operation.models.proxies import (
+    CashInjectionOperation,
+    WorkerAdvanceOperation,
+)
+from apps.app_operation.tests.base import (
+    inject_project_fund,
+    make_officer,
+    make_project,
+    make_worker,
+)
 
 TODAY = date.today()
 START = TODAY - timedelta(days=15)
@@ -101,3 +109,49 @@ class OperationUpdateViewTest(TestCase):
         self.operation.refresh_from_db()
         self.assertEqual(self.operation.description, "updated notes")
         self.assertEqual(self.operation.date, OP_DATE)
+
+
+class OperationUpdateViewDrainedFundTest(TestCase):
+    """A metadata edit must not re-check a fund that the operation already drained."""
+
+    def setUp(self):
+        self.client = Client()
+        self.system = Entity.create(EntityType.SYSTEM)
+        self.officer = make_officer(username="officer_drained")
+        self.project = make_project("Drained Fund Project")
+        self.project.is_internal = True
+        self.project.save()
+        inject_project_fund(
+            self.system, self.project, Decimal("1000.00"), self.officer
+        )
+        self.worker = make_worker(self.project, "Drained Fund Worker")
+
+        self.operation = WorkerAdvanceOperation(
+            source=self.project,
+            destination=self.worker,
+            officer=self.officer,
+            operation_type=OperationType.WORKER_ADVANCE,
+            amount=Decimal("1000.00"),
+            date=TODAY,
+            description="original notes",
+        )
+        self.operation.save()
+
+        self.client.login(username="officer_drained", password="testpass")
+        self.url = reverse(
+            "operation_update_view", kwargs={"pk": self.operation.pk}
+        )
+
+    def test_description_edit_succeeds_after_source_fund_is_drained(self):
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.balance, Decimal("0.00"))
+
+        response = self.client.post(
+            self.url,
+            {"date": TODAY.isoformat(), "description": "updated after drain"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.operation.refresh_from_db()
+        self.assertEqual(self.operation.description, "updated after drain")
+        self.assertEqual(self.operation.date, TODAY)

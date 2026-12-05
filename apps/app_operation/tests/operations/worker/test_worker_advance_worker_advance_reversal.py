@@ -64,6 +64,14 @@ class WorkerAdvanceReversalTest(BaseOperationTestCase):
         self.assertEqual(reversal.source, self.op.source)
         self.assertEqual(reversal.destination, self.op.destination)
 
+    def test_metadata_edit_is_blocked_after_reversal(self):
+        self._reversal()
+        self.op.refresh_from_db()
+
+        with self.assertRaises(ValidationError):
+            self.op.update_metadata(description="edited after reversal")
+        self.assertNotEqual(self.op.description, "edited after reversal")
+
     # ------------------------------------------------------------------
     # SE2 — counter-transactions
     # ------------------------------------------------------------------

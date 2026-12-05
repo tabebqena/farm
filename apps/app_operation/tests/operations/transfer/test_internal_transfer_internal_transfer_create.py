@@ -267,6 +267,31 @@ class InternalTransferCreateTest(TestCase):
             op.save()
 
     # ------------------------------------------------------------------
+    # Metadata edits after creation
+    # ------------------------------------------------------------------
+
+    def test_metadata_edit_succeeds_after_source_fund_is_drained(self):
+        """Editing description must not re-run the create-time balance check.
+
+        Transferring the whole source balance leaves the source fund at zero,
+        which used to make ``save()`` fail on a metadata-only change.
+        """
+        op = self._make_op(amount=Decimal("2000.00"))
+        op.save()
+
+        self.source_entity.refresh_from_db()
+        self.assertEqual(self.source_entity.balance, Decimal("0.00"))
+
+        op.update_metadata(description="edited after drain", date=date.today())
+
+        op.refresh_from_db()
+        self.assertEqual(op.description, "edited after drain")
+        self.assertEqual(op.date, date.today())
+        # Metadata edits never move money.
+        self.source_entity.refresh_from_db()
+        self.assertEqual(self.source_entity.balance, Decimal("0.00"))
+
+    # ------------------------------------------------------------------
     # One-shot constraint
     # ------------------------------------------------------------------
 

@@ -307,6 +307,31 @@ class ProjectRefundCreateTest(TestCase):
             op.save()
 
     # ------------------------------------------------------------------
+    # Metadata edits after creation
+    # ------------------------------------------------------------------
+
+    def test_metadata_edit_succeeds_after_project_fund_is_drained(self):
+        """Editing description must not re-run the create-time balance check.
+
+        Refunding the whole project balance leaves the project at zero, which
+        used to make a metadata-only save fail with "Insufficient funds".
+        """
+        op = self._make_op(amount=self.project_entity.balance)
+        op.save()
+
+        self.project_entity.refresh_from_db()
+        self.assertEqual(self.project_entity.balance, Decimal("0.00"))
+
+        op.update_metadata(description="edited after drain", date=date.today())
+
+        op.refresh_from_db()
+        self.assertEqual(op.description, "edited after drain")
+        self.assertEqual(op.date, date.today())
+        # Metadata edits never move money.
+        self.project_entity.refresh_from_db()
+        self.assertEqual(self.project_entity.balance, Decimal("0.00"))
+
+    # ------------------------------------------------------------------
     # One-shot constraint
     # ------------------------------------------------------------------
 

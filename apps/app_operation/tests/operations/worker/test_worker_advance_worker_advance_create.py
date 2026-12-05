@@ -289,6 +289,31 @@ class WorkerAdvanceCreateTest(BaseOperationTestCase):
             op.save()
 
     # ------------------------------------------------------------------
+    # Metadata edits after creation
+    # ------------------------------------------------------------------
+
+    def test_metadata_edit_succeeds_after_source_fund_is_drained(self):
+        """Editing description must not re-run the create-time balance check.
+
+        The advance itself drains the project fund to zero; in production the
+        payer fund is exactly in this state when a user edits the operation.
+        """
+        op = self._make_op(amount=self.project_funding)
+        op.save()
+
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.balance, Decimal("0.00"))
+
+        op.update_metadata(description="edited after drain", date=date.today())
+
+        op.refresh_from_db()
+        self.assertEqual(op.description, "edited after drain")
+        self.assertEqual(op.date, date.today())
+        # Metadata edits never move money.
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.balance, Decimal("0.00"))
+
+    # ------------------------------------------------------------------
     # check_balance_on_payment
     # ------------------------------------------------------------------
 

@@ -98,9 +98,10 @@ class ProjectFundingOperation(OneShotTransactionMixin, Operation):
             raise
         except Exception:
             pass  # type errors handled by clean_source / clean_destination
-        # Balance check (create only — amount is immutable so updates skip this)
-        if self.pk:
-            return
+
+    def clean_on_create(self):
+        """Check the funder can cover the funding amount on create."""
+        super().clean_on_create()
         try:
             fund = self.payment_source_fund
         except Exception:

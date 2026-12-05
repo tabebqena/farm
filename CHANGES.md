@@ -15,6 +15,41 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-05 — Metadata edits no longer re-run create-time fund checks
+
+### Fixed
+- **Editing an operation's description/date no longer fails with an
+  "Insufficient funds" error.** The payer fund has already been debited by the
+  operation, so re-running the create-time balance guard on a metadata save
+  rejected valid edits (notably Worker Advance and Internal Transfer, whose
+  proxies checked unconditionally in `clean()`).
+
+### Changed
+- Added `Operation.clean_on_create()`, invoked from `clean()` only for a new,
+  non-reversal row (`_state.adding` and no `reversal_of`). Create-only
+  preconditions belong there; always-valid invariants stay in `clean()`.
+- Moved the payer-balance checks of **Worker Advance**, **Internal Transfer**,
+  **Project Funding** and **Project Refund** into `clean_on_create()` (the
+  latter two replace their local `if self.pk` guards). Reversal clones skip the
+  hook, and existing insufficient-funds tests still fail creation as before.
+- Added `Operation.update_metadata(description=..., date=...)`: the single
+  supported post-creation edit path. `OperationUpdateView` now delegates to it,
+  so financial fields are structurally unreachable from the edit view.
+- Invoice-item validation now runs only when the operation row is created, not
+  on later metadata saves.
+- Specs updated: `docs/operations/op_3_project_funding.md`,
+  `op_4_project_refund.md`, `op_5_internal_transfer.md`,
+  `op_7_worker_advance.md`.
+
+### Tests
+- Regression tests create each of the four operation types for the payer's full
+  balance (leaving the fund at zero), then update description/date through
+  `update_metadata()`; balances and ledger must stay unchanged.
+- View-level regression posts a description edit on a Worker Advance whose
+  project fund is already drained and expects a redirect plus the saved text.
+
+---
+
 ## 2026-12-05 — All-entities operation list at `/operations/`
 
 ### Added

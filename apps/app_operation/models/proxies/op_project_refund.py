@@ -98,9 +98,11 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
             raise
         except Exception:
             pass  # type errors handled by clean_source / clean_destination
-        # Balance and investment-cap checks (new operations only; reversals bypass these)
-        if self.pk or getattr(self, "reversal_of", None) is not None:
-            return
+
+    def clean_on_create(self):
+        """Check the project can pay the refund and the shareholder's net funded
+        amount is not exceeded (create only; reversals bypass these)."""
+        super().clean_on_create()
         try:
             fund = self.payment_source_fund
         except Exception:

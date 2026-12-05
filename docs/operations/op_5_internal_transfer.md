@@ -35,7 +35,7 @@
 | `can_pay` | `False` | `process_payment()` is a no-op |
 | `is_partially_payable` | `False` | payment must equal amount (one-shot) |
 | `max_payment_transaction_count` | `1` | exactly one payment tx ever |
-| `check_balance_on_payment` | `False` (inherited default) | balance enforced by `clean()` at create, not per-payment |
+| `check_balance_on_payment` | `False` (inherited default) | balance enforced by `clean_on_create()` at create, not per-payment (metadata/date edits do not re-check it) |
 | `has_category` | `False` | no financial category |
 | `has_repayment` | `False` | no repayment action |
 | `has_invoice` | `False` | no invoice items / no inventory movements |
@@ -50,7 +50,7 @@ The tables below **register every file that implements this operation**. The spe
 
 | Concern | Implementing code |
 |---------|-------------------|
-| Proxy class + type-specific config + `clean()` (internal/source/dest/system-world guards + balance) | |
+| Proxy class + type-specific config + `clean()` (internal/source/dest/system-world guards) + `clean_on_create()` (balance) | |
 | Destination picker (`get_related_entities` — all Persons except the URL person) | |
 | Proxy registry / URL→class resolution | |
 | Shared `Operation` engine (`clean`, `save`, `reverse`, `create`, `resolve_request`, period assignment, reversable tx types) | |
@@ -167,7 +167,7 @@ Entry points: model `InternalTransferOperation.save()` (tests) or `Operation.cre
 | VC11 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `InternalTransferCreateTest.test_officer_must_be_active` |
 | VC12 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
 | VC13 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
-| VC14 | Balance checked at create (source pays) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: source fund balance (%(balance)s) is less than transfer amount (%(amount)s)."` | `Entity.can_pay` | `InternalTransferCreateTest.test_source_insufficient_balance_raises_validation_error` |
+| VC14 | Balance checked at create (source pays) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: source fund balance (%(balance)s) is less than transfer amount (%(amount)s)."` | `Entity.can_pay` via `clean_on_create()` | `InternalTransferCreateTest.test_source_insufficient_balance_raises_validation_error` · `test_metadata_edit_succeeds_after_source_fund_is_drained` |
 | VC15 | Tx entity-type contract | `source.is_virtual == False` and `target.is_virtual == False` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1–VC4 (model clean blocks first) |
 | VC16 | Tx operation-type allowed | document is `INTERNAL_TRANSFER` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1–VC4 |
 | VC17 | Source ≠ destination | distinct internal persons | `ValidationError` | `"Source and target funds must be different."` | `Transaction.clean()` + picker excludes URL person | structural (picker excludes the URL person — `InternalTransferGetRelatedEntitiesTest.test_excludes_url_entity_itself`) |
@@ -252,7 +252,7 @@ There is **no standalone pay action** for Internal Transfer:
 - **Requirement — no virtual funds.** A virtual entity (**System** or **World**) can never be the source or the destination of an Internal Transfer, because a virtual fund cannot own a transferable balance. Enforced at model `clean()` (VC3/VC4 — `"Internal Transfer source/destination cannot be a system or world entity."`) and again at the transaction layer (VC15 — requires `not_virtual` on both sides).
 - Both sides must additionally be **internal** (VC1/VC2) — enforced at model `clean()`.
 - `source.balance` / `destination.balance` are derived exclusively from **payment-type** transactions (`balance_at`); the issuance tx never moves a balance.
-- The source fund is a **real internal fund** and is balance-checked at create (`clean()`, VC14). `check_balance_on_payment` stays `False` — the balance is guaranteed once at creation, and the one-shot payment then matches it exactly.
+- The source fund is a **real internal fund** and is balance-checked at create (`clean_on_create()`, VC14). `check_balance_on_payment` stays `False` — the balance is guaranteed once at creation, and the one-shot payment then matches it exactly. Metadata/date edits do not re-run the balance check.
 - Source ≠ destination is guaranteed structurally by the picker (which excludes the URL person) plus the `Transaction.clean()` guard (VC17).
 
 ---
@@ -275,7 +275,7 @@ There is **no standalone pay action** for Internal Transfer:
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source internal · VC2 dest internal · VC3 source not system/world · VC4 dest not system/world · VC5 source active · VC6 dest active · VC7 source fund active · VC8 target fund active · VC9 amount>0 · VC10 officer staff · VC11 officer active · VC12 not closed-period · VC13 covering period exists · VC14 balance checked (clean) · VC15 tx entity-type · VC16 tx op-type · VC17 source≠destination
+**create — validation:** VC1 source internal · VC2 dest internal · VC3 source not system/world · VC4 dest not system/world · VC5 source active · VC6 dest active · VC7 source fund active · VC8 target fund active · VC9 amount>0 · VC10 officer staff · VC11 officer active · VC12 not closed-period · VC13 covering period exists · VC14 balance checked at create (`clean_on_create`) · VC15 tx entity-type · VC16 tx op-type · VC17 source≠destination
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction source→destination · SC5 settled immediately · SC6 source ▼ · SC7 destination ▲ · SC8 no invoice/movements · SC9 period assigned
 

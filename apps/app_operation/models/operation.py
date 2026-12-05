@@ -1082,8 +1082,43 @@ class Operation(
             raise ValidationError(
                 _("Category is required for this operation.")
             )
+        # Creation-time preconditions are a separate phase: on an update the
+        # financial event has already happened (the payer funds have moved),
+        # so re-running them would block metadata/date edits. Reversals are
+        # new rows but not new financial events, so they skip this phase too.
+        if self._state.adding and not self.reversal_of_id:
+            self.clean_on_create()
         logger.debug("Operation validation passed")
         return super().clean()
+
+    def clean_on_create(self):
+        """Validate preconditions that only apply to a brand-new operation.
+
+        Proxy models override this hook for creation-only guards (for example
+        payer-fund sufficiency). Putting such checks in :meth:`clean` would
+        re-run them on every metadata update, after the operation has already
+        moved the funds.
+        """
+
+    def update_metadata(self, *, description=None, date=None):
+        """Update the user-editable metadata without touching financial fields.
+
+        Only ``description`` and ``date`` can change after creation; the date
+        rules in :meth:`clean` still apply. Passing ``None`` leaves a field
+        unchanged.
+        """
+        if self.is_reversed:
+            raise ValidationError("Cannot edit a reversed operation.")
+
+        update_fields = []
+        if description is not None:
+            self.description = description
+            update_fields.append("description")
+        if date is not None:
+            self.date = date
+            update_fields.append("date")
+        if update_fields:
+            self.save(update_fields=update_fields)
 
     def save(self, *args, **kwargs):
         """Auto-assign the covering financial period, then save and validate items."""
@@ -1123,13 +1158,17 @@ class Operation(
                 item.full_clean()
             logger.debug(f"All {items.count()} invoice items validated")
 
-        kwargs.setdefault("post_save_tasks", []).append(
-            (
-                _validate_invoice_items,
-                (self,),
-                {},
+        # Item validation belongs to the creation event. On a later metadata
+        # save the items have already been validated and may legitimately no
+        # longer pass (stock moved, product consumed), so do not re-run it.
+        if is_new:
+            kwargs.setdefault("post_save_tasks", []).append(
+                (
+                    _validate_invoice_items,
+                    (self,),
+                    {},
+                )
             )
-        )
 
         result = super().save(*args, **kwargs)
         logger.debug(f"Operation saved | pk={self.pk}")

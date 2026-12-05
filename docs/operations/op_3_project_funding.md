@@ -35,7 +35,7 @@
 | `can_pay` | `False` | `process_payment()` is a no-op |
 | `is_partially_payable` | `False` | payment must equal amount (one-shot) |
 | `max_payment_transaction_count` | `1` | exactly one payment tx ever |
-| `check_balance_on_payment` | `False` (inherited default) | balance enforced by `clean()` at create, not per-payment |
+| `check_balance_on_payment` | `False` (inherited default) | balance enforced by `clean_on_create()` at create, not per-payment (metadata/date edits do not re-check it) |
 | `has_category` | `False` | no financial category |
 | `has_repayment` | `False` | no repayment action |
 | `has_invoice` | `False` | no invoice items / no inventory movements |
@@ -50,7 +50,7 @@ The tables below **register every file that implements this operation**. The spe
 
 | Concern | Implementing code |
 |---------|-------------------|
-| Proxy class + type-specific config + `clean_source`/`clean_destination` + `clean()` (shareholder + balance) | |
+| Proxy class + type-specific config + `clean_source`/`clean_destination` + `clean()` (shareholder) + `clean_on_create()` (balance) | |
 | Project picker (`get_related_entities` — projects the URL person is a shareholder of) | |
 | Proxy registry / URL→class resolution | |
 | Shared `Operation` engine (`clean`, `save`, `reverse`, `create`, `resolve_request`, period assignment, reversable tx types) | |
@@ -163,7 +163,7 @@ Entry points: model `ProjectFundingOperation.save()` (tests) or `Operation.creat
 | VC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `ProjectFundingCreateTest.test_officer_must_be_active` |
 | VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | `ProjectFundingCreateTest.test_operation_blocked_when_source_in_closed_period` · `test_operation_blocked_when_destination_in_closed_period` |
 | VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
-| VC12 | Balance checked at create (funder pays) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: balance is %(balance)s, cannot fund %(amount)s."` | `Entity.can_pay` | `ProjectFundingCreateTest.test_amount_exceeding_funder_balance_raises_error` · `test_amount_equal_to_funder_balance_succeeds` |
+| VC12 | Balance checked at create (funder pays) | `payment_source_fund.can_pay(amount)` | `ValidationError` | `"Insufficient funds: balance is %(balance)s, cannot fund %(amount)s."` | `Entity.can_pay` via `clean_on_create()` | `ProjectFundingCreateTest.test_amount_exceeding_funder_balance_raises_error` · `test_amount_equal_to_funder_balance_succeeds` · `test_metadata_edit_succeeds_after_funder_fund_is_drained` |
 | VC13 | Tx entity-type contract | `source.is_person` and `target.is_project` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC14 | Tx operation-type allowed | document is `PROJECT_FUNDING` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
 | VC15 | Source ≠ target | person ≠ project | always true | `"Source and target funds must be different."` | `Transaction.clean()` | structural (person ≠ project) |
@@ -249,7 +249,7 @@ There is **no standalone pay action** for Project Funding:
 - Person (shareholder) is the only allowed source; project the only allowed destination — enforced at model (VC1/VC2/VC16) and transaction (VC13) layers.
 - The funder must be a registered **active shareholder** of the destination project (VC16) — enforced in `clean()` via the project's `stakeholders` relation.
 - `person.balance` / `project.balance` are derived exclusively from **payment-type** transactions (`balance_at`); the issuance tx never moves a balance.
-- The funder's fund is a **real internal fund** and is balance-checked at create (`clean()`, VC12). `check_balance_on_payment` stays `False` — the balance is guaranteed once at creation, and the one-shot payment then matches it exactly.
+- The funder's fund is a **real internal fund** and is balance-checked at create (`clean_on_create()`, VC12). `check_balance_on_payment` stays `False` — the balance is guaranteed once at creation, and the one-shot payment then matches it exactly. Metadata/date edits do not re-run the balance check.
 
 ---
 
@@ -271,7 +271,7 @@ There is **no standalone pay action** for Project Funding:
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=person · VC2 dest=project · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked (clean) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 source is active shareholder of dest
+**create — validation:** VC1 source=person · VC2 dest=project · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked at create (`clean_on_create`) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 source is active shareholder of dest
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction person→project · SC5 settled immediately · SC6 project ▲ · SC7 funder ▼ · SC8 no invoice/movements · SC9 period assigned
 
@@ -295,7 +295,7 @@ There is **no standalone pay action** for Project Funding:
 | Shareholder check | `ProjectFundingCreateTest.test_source_must_be_shareholder_of_destination_project` | VC16 |
 | Active entities | `ProjectFundingCreateTest.test_source_entity_must_be_active` · `test_source_fund_must_be_active` · `test_destination_entity_must_be_active` | VC3–VC6 |
 | Amount | `ProjectFundingCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` | VC7 |
-| Balance check | `ProjectFundingCreateTest.test_amount_exceeding_funder_balance_raises_error` · `test_amount_equal_to_funder_balance_succeeds` | VC12 |
+| Balance check | `ProjectFundingCreateTest.test_amount_exceeding_funder_balance_raises_error` · `test_amount_equal_to_funder_balance_succeeds` · `test_metadata_edit_succeeds_after_funder_fund_is_drained` | VC12 |
 | Officer | `ProjectFundingCreateTest.test_officer_user_must_be_staff` · `test_officer_must_be_active` | VC8, VC9 |
 | Immutability | `ProjectFundingCreateTest.test_source_is_immutable` · `test_destination_is_immutable` · `test_amount_is_immutable` | IM1–IM3 |
 | One-shot guard | `ProjectFundingCreateTest.test_one_shot_prevents_second_payment` | BP2 |

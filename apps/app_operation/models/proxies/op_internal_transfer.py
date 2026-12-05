@@ -69,6 +69,11 @@ class InternalTransferOperation(OneShotTransactionMixin, Operation):
             raise ValidationError(
                 "Internal Transfer destination cannot be a system or world entity."
             )
+        return super().clean()
+
+    def clean_on_create(self):
+        """Check the source fund can cover the transfer amount on create."""
+        super().clean_on_create()
         source_fund = self.source
         # Route through can_pay so the virtual (system/world) exemption and the
         # active-entity rule stay centralized on the Entity model.
@@ -77,4 +82,3 @@ class InternalTransferOperation(OneShotTransactionMixin, Operation):
                 f"Insufficient funds: source fund balance ({source_fund.balance}) "
                 f"is less than transfer amount ({self.amount})."
             )
-        return super().clean()

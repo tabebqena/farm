@@ -85,9 +85,9 @@ class WorkerAdvanceOperation(
                 "Worker Advance destination must be an active worker in the selected project."
             )
 
-    def clean(self):
+    def clean_on_create(self):
         """Check the project can pay the advance amount on create."""
-        super().clean()
+        super().clean_on_create()
         if self.source_id:
             # Route through can_pay so the virtual (system/world) exemption and the
             # active-entity rule stay centralized on the Entity model.

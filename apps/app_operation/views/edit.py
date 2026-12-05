@@ -100,14 +100,15 @@ class OperationUpdateView(View):
                 old_description = operation.description
                 old_date = operation.date
 
-                operation.description = request.POST.get("description", "")
+                new_description = request.POST.get("description", "")
+                new_date = None
                 date_str = request.POST.get("date")
                 if date_str:
                     try:
-                        operation.date = datetime.strptime(date_str, "%Y-%m-%d").date()
+                        new_date = datetime.strptime(date_str, "%Y-%m-%d").date()
                     except ValueError:
                         raise ValidationError("Invalid date format.")
-                operation.save()  # full_clean -> same-period date guard
+                operation.update_metadata(description=new_description, date=new_date)
 
                 logger.debug(
                     f"Operation updated | operation_id={operation.pk} | "
