@@ -15,6 +15,16 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Unit-price / total entry toggle on the purchase add-item page
+
+### Changed
+- The purchase add/edit item page now shows a read-only **Total** field that
+  updates automatically from quantity × unit price. An **Enter total** action
+  switches the form to total entry: the total becomes editable and the unit
+  price is derived (total ÷ quantity) and disabled; the same action toggles
+  back to unit-price entry. Purely client-side — the submitted payload and
+  server-side validation are unchanged.
+
 ## 2026-12-06 — Mark already-added products on the sale stock picker
 
 ### Changed
