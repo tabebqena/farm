@@ -15,6 +15,19 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Consumption hidden by default in the operation lists
+
+### Changed
+- The operation lists — the entity operation history
+  (`/entities/operations/<pk>/list/`) and the global list (`/operations/`) —
+  now hide **Consumption** rows whenever no operation type is selected in the
+  filter card. Consumption is a high-volume feed/medicine write-off and no
+  longer drowns the financial operations. Checking **Consumption** in the type
+  filter brings the rows back, alone or together with other types, and a hint
+  under the type filter states that the default hides them.
+
+---
+
 ## 2026-12-07 — Full-description label on the invoice-items cards
 
 ### Added

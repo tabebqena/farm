@@ -12,6 +12,7 @@ from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import (
     CashInjectionOperation,
     CashWithdrawalOperation,
+    ConsumptionOperation,
 )
 
 
@@ -64,6 +65,39 @@ class AllOperationsListViewTest(TestCase):
         self.assertContains(response, "All Operations")
         self.assertContains(response, "Alice")
         self.assertContains(response, "Bob")
+
+    def test_hides_consumption_by_default(self):
+        """Consumption rows are hidden until the type filter asks for them."""
+        project = Entity.create(
+            EntityType.PROJECT,
+            name="Consumption Farm",
+            start_date=datetime.date(2020, 1, 1),
+        )
+        system = Entity.create(EntityType.SYSTEM)
+        consumption = ConsumptionOperation.objects.create(
+            source=project,
+            destination=system,
+            officer=self.officer,
+            operation_type=OperationType.CONSUMPTION,
+            amount=Decimal("25.00"),
+            date=datetime.date(2024, 8, 1),
+        )
+
+        default_response = self.client.get(reverse("all_operations_list_view"))
+        self.assertEqual(default_response.status_code, 200)
+        self.assertEqual(
+            self._listed_pks(default_response),
+            {self.alice_op.pk, self.bob_op.pk},
+        )
+        # The type stays selectable so the rows can be brought back.
+        self.assertContains(default_response, 'value="CONSUMPTION"')
+
+        selected_response = self.client.get(
+            reverse("all_operations_list_view"),
+            {"types": OperationType.CONSUMPTION},
+        )
+        self.assertEqual(selected_response.status_code, 200)
+        self.assertEqual(self._listed_pks(selected_response), {consumption.pk})
 
     def test_filters_by_date_range(self):
         """Only operations inside the requested date range are listed."""

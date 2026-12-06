@@ -173,6 +173,69 @@ class OperationListViewTest(TestCase):
         self.assertEqual(loan_item["paid"], Decimal("0.00"))
         self.assertEqual(loan_item["remaining"], Decimal("1000.00"))
 
+    def test_operation_list_hides_consumption_by_default(self):
+        """Consumption rows are hidden until the type filter asks for them."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import ConsumptionOperation
+
+        system = Entity.create(EntityType.SYSTEM)
+        vendor = Entity.create(
+            EntityType.PERSON,
+            name="Consumption Vendor",
+            is_vendor=True,
+            start_date=datetime.date(2020, 1, 1),
+        )
+        project = Entity.create(
+            EntityType.PROJECT,
+            name="Consumption Farm",
+            start_date=datetime.date(2020, 1, 1),
+        )
+        Stakeholder.objects.create(
+            parent=project,
+            target=vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        purchase = PurchaseOperation.objects.create(
+            source=project,
+            destination=vendor,
+            officer=self.officer,
+            operation_type=OperationType.PURCHASE,
+            amount=Decimal("100.00"),
+            date=datetime.date.today(),
+        )
+        consumption = ConsumptionOperation.objects.create(
+            source=project,
+            destination=system,
+            officer=self.officer,
+            operation_type=OperationType.CONSUMPTION,
+            amount=Decimal("25.00"),
+            date=datetime.date.today(),
+        )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": project.pk})
+
+        default_response = self.client.get(url)
+        self.assertEqual(default_response.status_code, 200)
+        default_pks = {
+            item["operation"].pk for item in default_response.context["operations"]
+        }
+        self.assertEqual(default_pks, {purchase.pk})
+        # The type stays selectable so the rows can be brought back.
+        self.assertContains(default_response, 'value="CONSUMPTION"')
+
+        selected_response = self.client.get(
+            url, {"types": OperationType.CONSUMPTION}
+        )
+        self.assertEqual(selected_response.status_code, 200)
+        selected_pks = {
+            item["operation"].pk for item in selected_response.context["operations"]
+        }
+        self.assertEqual(selected_pks, {consumption.pk})
+
     def test_operation_list_filters_by_date_range(self):
         """The list only shows operations inside the requested date range."""
         import datetime

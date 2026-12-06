@@ -19,6 +19,13 @@ from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import PROXY_MAP
 
+# Operation types hidden from the list while no type is explicitly selected in
+# the filter card. Consumption rows are high-volume feed/medicine write-offs
+# and would otherwise drown the financial operations in the history. They stay
+# available in the type filter, so checking "Consumption" (alone or with other
+# types) brings them back.
+DEFAULT_HIDDEN_TYPES = (OperationType.CONSUMPTION,)
+
 
 class _OperationListMixin:
     """Shared filtering and date-group helpers for operation list views."""
@@ -115,6 +122,10 @@ class OperationListView(_OperationListMixin, View):
             filtered_operations = filtered_operations.filter(
                 operation_type__in=filters["types"]
             )
+        else:
+            filtered_operations = filtered_operations.exclude(
+                operation_type__in=DEFAULT_HIDDEN_TYPES
+            )
 
         all_operations = filtered_operations.order_by("-date", "-created_at")
         logger.debug(f"Operations query executed | count={all_operations.count()}")
@@ -209,6 +220,10 @@ class AllOperationsListView(_OperationListMixin, View):
         if filters["types"]:
             filtered_operations = filtered_operations.filter(
                 operation_type__in=filters["types"]
+            )
+        else:
+            filtered_operations = filtered_operations.exclude(
+                operation_type__in=DEFAULT_HIDDEN_TYPES
             )
 
         ordered_operations = filtered_operations.order_by("-date", "-created_at")
