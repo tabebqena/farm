@@ -51,6 +51,14 @@ class AllOperationsListViewTest(TestCase):
         """Return the primary keys of the operations rendered on the page."""
         return {item["operation"].pk for item in response.context["operations"]}
 
+    @staticmethod
+    def _badge_is_checked(response, value):
+        """Return whether the type badge input for *value* renders checked."""
+        after_value = response.content.decode().split(
+            f'value="{value}"', 1
+        )[1].split(">", 1)[0]
+        return "checked" in after_value
+
     def test_lists_operations_from_every_entity(self):
         """The global list is not scoped to a single entity."""
         response = self.client.get(reverse("all_operations_list_view"))
@@ -89,8 +97,14 @@ class AllOperationsListViewTest(TestCase):
             self._listed_pks(default_response),
             {self.alice_op.pk, self.bob_op.pk},
         )
-        # The type stays selectable so the rows can be brought back.
-        self.assertContains(default_response, 'value="CONSUMPTION"')
+        # Badges are on by default, except consumption, which stays selectable.
+        self.assertEqual(
+            set(default_response.context["filters"]["types"]),
+            {OperationType.CASH_INJECTION},
+        )
+        self.assertFalse(default_response.context["filters"]["types_provided"])
+        self.assertTrue(self._badge_is_checked(default_response, "CASH_INJECTION"))
+        self.assertFalse(self._badge_is_checked(default_response, "CONSUMPTION"))
 
         selected_response = self.client.get(
             reverse("all_operations_list_view"),
@@ -98,6 +112,17 @@ class AllOperationsListViewTest(TestCase):
         )
         self.assertEqual(selected_response.status_code, 200)
         self.assertEqual(self._listed_pks(selected_response), {consumption.pk})
+        self.assertTrue(self._badge_is_checked(selected_response, "CONSUMPTION"))
+        self.assertFalse(
+            self._badge_is_checked(selected_response, "CASH_INJECTION")
+        )
+
+        all_off_response = self.client.get(
+            reverse("all_operations_list_view"), {"types_filter": "1"}
+        )
+        self.assertEqual(all_off_response.status_code, 200)
+        self.assertEqual(all_off_response.context["operations"], [])
+        self.assertContains(all_off_response, "No operations found.")
 
     def test_filters_by_date_range(self):
         """Only operations inside the requested date range are listed."""

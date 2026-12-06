@@ -20,10 +20,10 @@ from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import PROXY_MAP
 
 # Operation types hidden from the list while no type is explicitly selected in
-# the filter card. Consumption rows are high-volume feed/medicine write-offs
-# and would otherwise drown the financial operations in the history. They stay
-# available in the type filter, so checking "Consumption" (alone or with other
-# types) brings them back.
+# the badge filter. Consumption rows are high-volume feed/medicine write-offs
+# and would otherwise drown the financial operations in the history. Their
+# badge stays available (unselected by default), so clicking it brings them
+# back, alone or with other types.
 DEFAULT_HIDDEN_TYPES = (OperationType.CONSUMPTION,)
 
 
@@ -31,18 +31,34 @@ class _OperationListMixin:
     """Shared filtering and date-group helpers for operation list views."""
 
     @staticmethod
-    def _parse_filters(request):
-        """Read and validate date-range and operation-type filters from GET."""
+    def _parse_filters(request, available_types):
+        """Read and validate date-range and operation-type filters from GET.
+
+        The type filter is a badge row: when nothing has been submitted every
+        available type except :data:`DEFAULT_HIDDEN_TYPES` is selected, which
+        hides consumption operations by default while keeping the badge
+        available. Once the form is applied (``types_filter=1``) or an explicit
+        ``types`` list is present, exactly the submitted set is used — so
+        turning every badge off shows no operations instead of falling back to
+        the default.
+        """
         valid_types = set(OperationType.values)
-        selected_types = [
+        requested_types = [
             value
             for value in request.GET.getlist("types")
             if value in valid_types
         ]
+        explicit = bool(requested_types) or request.GET.get("types_filter") == "1"
+        selected_types = (
+            requested_types
+            if explicit
+            else sorted(set(available_types) - set(DEFAULT_HIDDEN_TYPES))
+        )
         return {
             "date_from": parse_date(request.GET.get("date_from", "")),
             "date_to": parse_date(request.GET.get("date_to", "")),
             "types": selected_types,
+            "types_provided": explicit,
             "date_from_raw": request.GET.get("date_from", ""),
             "date_to_raw": request.GET.get("date_to", ""),
         }
@@ -108,8 +124,10 @@ class OperationListView(_OperationListMixin, View):
             key=lambda choice: choice["label"],
         )
 
-        filters = self._parse_filters(request)
-        filtered_operations = entity_operations
+        filters = self._parse_filters(request, available_types)
+        filtered_operations = entity_operations.filter(
+            operation_type__in=filters["types"]
+        )
         if filters["date_from"]:
             filtered_operations = filtered_operations.filter(
                 date__gte=filters["date_from"]
@@ -117,14 +135,6 @@ class OperationListView(_OperationListMixin, View):
         if filters["date_to"]:
             filtered_operations = filtered_operations.filter(
                 date__lte=filters["date_to"]
-            )
-        if filters["types"]:
-            filtered_operations = filtered_operations.filter(
-                operation_type__in=filters["types"]
-            )
-        else:
-            filtered_operations = filtered_operations.exclude(
-                operation_type__in=DEFAULT_HIDDEN_TYPES
             )
 
         all_operations = filtered_operations.order_by("-date", "-created_at")
@@ -207,8 +217,10 @@ class AllOperationsListView(_OperationListMixin, View):
             key=lambda choice: choice["label"],
         )
 
-        filters = self._parse_filters(request)
-        filtered_operations = all_operations
+        filters = self._parse_filters(request, available_types)
+        filtered_operations = all_operations.filter(
+            operation_type__in=filters["types"]
+        )
         if filters["date_from"]:
             filtered_operations = filtered_operations.filter(
                 date__gte=filters["date_from"]
@@ -216,14 +228,6 @@ class AllOperationsListView(_OperationListMixin, View):
         if filters["date_to"]:
             filtered_operations = filtered_operations.filter(
                 date__lte=filters["date_to"]
-            )
-        if filters["types"]:
-            filtered_operations = filtered_operations.filter(
-                operation_type__in=filters["types"]
-            )
-        else:
-            filtered_operations = filtered_operations.exclude(
-                operation_type__in=DEFAULT_HIDDEN_TYPES
             )
 
         ordered_operations = filtered_operations.order_by("-date", "-created_at")

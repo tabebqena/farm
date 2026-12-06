@@ -173,6 +173,14 @@ class OperationListViewTest(TestCase):
         self.assertEqual(loan_item["paid"], Decimal("0.00"))
         self.assertEqual(loan_item["remaining"], Decimal("1000.00"))
 
+    @staticmethod
+    def _badge_is_checked(response, value):
+        """Return whether the type badge input for *value* renders checked."""
+        after_value = response.content.decode().split(
+            f'value="{value}"', 1
+        )[1].split(">", 1)[0]
+        return "checked" in after_value
+
     def test_operation_list_hides_consumption_by_default(self):
         """Consumption rows are hidden until the type filter asks for them."""
         import datetime
@@ -224,8 +232,14 @@ class OperationListViewTest(TestCase):
             item["operation"].pk for item in default_response.context["operations"]
         }
         self.assertEqual(default_pks, {purchase.pk})
-        # The type stays selectable so the rows can be brought back.
-        self.assertContains(default_response, 'value="CONSUMPTION"')
+        # Badges are on by default, except consumption, which stays selectable.
+        self.assertEqual(
+            set(default_response.context["filters"]["types"]),
+            {OperationType.PURCHASE},
+        )
+        self.assertFalse(default_response.context["filters"]["types_provided"])
+        self.assertTrue(self._badge_is_checked(default_response, "PURCHASE"))
+        self.assertFalse(self._badge_is_checked(default_response, "CONSUMPTION"))
 
         selected_response = self.client.get(
             url, {"types": OperationType.CONSUMPTION}
@@ -235,6 +249,13 @@ class OperationListViewTest(TestCase):
             item["operation"].pk for item in selected_response.context["operations"]
         }
         self.assertEqual(selected_pks, {consumption.pk})
+        self.assertTrue(self._badge_is_checked(selected_response, "CONSUMPTION"))
+        self.assertFalse(self._badge_is_checked(selected_response, "PURCHASE"))
+
+        all_off_response = self.client.get(url, {"types_filter": "1"})
+        self.assertEqual(all_off_response.status_code, 200)
+        self.assertEqual(all_off_response.context["operations"], [])
+        self.assertContains(all_off_response, "No operations found for this person.")
 
     def test_operation_list_filters_by_date_range(self):
         """The list only shows operations inside the requested date range."""

@@ -27,28 +27,20 @@
         </div>
         <div class="col-12 col-md-6 col-lg-4">
           <label class="form-label small fw-bold mb-0">{% trans 'Operation type' %}</label>
-          <div class="border rounded bg-light-subtle p-2" style="max-height: 9.5rem; overflow-y: auto;">
-            <div class="row g-1">
-              {% for choice in operation_type_choices %}
-              <div class="col-12 col-sm-6">
-                <div class="form-check">
-                  <input class="form-check-input" type="checkbox" name="types"
-                    value="{{ choice.value }}" id="all-operation-type-{{ forloop.counter }}"
-                    {% if choice.value in filters.types %}checked{% endif %}>
-                  <label class="form-check-label small" for="all-operation-type-{{ forloop.counter }}">
-                    {{ choice.label }}
-                  </label>
-                </div>
-              </div>
-              {% empty %}
-              <div class="col-12">
-                <small class="text-muted">{% trans 'No operation types available.' %}</small>
-              </div>
-              {% endfor %}
-            </div>
+          <input type="hidden" name="types_filter" value="1">
+          <div class="d-flex flex-wrap gap-2 pt-1">
+            {% for choice in operation_type_choices %}
+            <input class="btn-check" type="checkbox" name="types"
+              value="{{ choice.value }}" id="all-operation-type-{{ forloop.counter }}"
+              autocomplete="off" {% if choice.value in filters.types %}checked{% endif %}>
+            <label class="btn btn-sm btn-outline-primary rounded-pill" for="all-operation-type-{{ forloop.counter }}">
+              {{ choice.label }}
+            </label>
+            {% empty %}
+            <small class="text-muted">{% trans 'No operation types available.' %}</small>
+            {% endfor %}
           </div>
-          <div class="form-text mt-0">{% trans 'Check one or more operation types.' %}</div>
-          <div class="form-text mt-1">{% trans 'Consumption operations stay hidden until the Consumption type is selected.' %}</div>
+          <div class="form-text mt-0">{% trans 'Click a type to toggle it, then apply. Consumption is off by default.' %}</div>
         </div>
         <div class="col-12 col-lg-4 d-flex gap-2">
           <button type="submit" class="btn btn-primary btn-sm flex-grow-1">

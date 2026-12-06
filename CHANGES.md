@@ -44,6 +44,26 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Operation-type badges in the operation lists
+
+### Changed
+- The operation-type filter on the entity operation history
+  (`/entities/operations/<pk>/list/`) and the global `/operations/` list is now
+  a row of toggleable pill badges instead of a checkbox grid. Every badge is
+  selected by default **except Consumption**, so consumption rows stay hidden
+  until the user explicitly selects that badge and applies the filter.
+- The form submits a `types_filter` marker, so turning every badge off shows no
+  operations instead of falling back to the default selection. Dates, **Apply
+  filters**, and **Reset filters** keep working as before.
+- Explicit `?types=...` links (bookmarks and pagination) keep selecting exactly
+  the listed types; any `types` parameter still counts as an explicit choice.
+
+### Added
+- Tests cover the default badge state (all on except Consumption), explicitly
+  selecting Consumption, all badges off, and the checked-state rendering.
+
+---
+
 ## 2026-12-07 — Consumption hidden by default in the operation lists
 
 ### Changed
