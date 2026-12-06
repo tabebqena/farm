@@ -17,14 +17,16 @@ from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 
 from apps.app_entity.models import Entity
+from apps.app_operation.amounts import TOLERANCE, line_total
 
 logger = logging.getLogger(__name__)
 
 
 def sum_item_totals(items):
-    """Sum of (quantity × unit_price) for a list of session item dicts."""
+    """Sum of rounded (quantity × unit_price) line amounts."""
     return sum(
-        Decimal(item["quantity"]) * Decimal(item["unit_price"]) for item in items
+        (line_total(item["quantity"], item["unit_price"]) for item in items),
+        Decimal("0.00"),
     )
 
 
@@ -167,11 +169,13 @@ class Wizard:
         for item in raw_items:
             qty = Decimal(item["quantity"])
             price = Decimal(item["unit_price"])
-            items.append({**item, **augment_item(item), "total_price": qty * price})
+            items.append(
+                {**item, **augment_item(item), "total_price": line_total(qty, price)}
+            )
 
         items_total = sum_item_totals(raw_items)
         difference = total_amount - items_total
-        submit_enabled = abs(difference) <= Decimal("0.01")
+        submit_enabled = abs(difference) <= TOLERANCE
         counterpart = self.resolve_step1_display(session).get(self.counterpart_field)
 
         return render(

@@ -27,6 +27,7 @@ from apps.app_base.mixins import (
     OfficerMixin,
 )
 from apps.app_base.models import BaseModel, ReversableModel
+from apps.app_operation.amounts import TOLERANCE, line_total
 from apps.app_transaction.transaction_type import TransactionType
 
 from .managers import AllOperationManager, OperationManager
@@ -744,8 +745,12 @@ class Operation(
         cls, items_data: list[dict], declared_total: Decimal
     ) -> None:
         """
-        Validate that the sum of (item quantity × item unit_price)
-        matches the declared total.
+        Validate that the sum of rounded (item quantity × item unit_price)
+        line amounts matches the declared total.
+
+        Each line amount is rounded half-up to 2 decimals before summing, the
+        same way invoices are printed, so sub-cent fractions on many lines do
+        not accumulate into a false mismatch.
 
         Used by proxy subclasses (Purchase, Sale) that create invoice
         items from structured data rather than form submissions.
@@ -755,10 +760,10 @@ class Operation(
         from django.utils.translation import gettext as _
 
         computed = sum(
-            Decimal(item["quantity"]) * Decimal(item["unit_price"])
-            for item in items_data
+            (line_total(item["quantity"], item["unit_price"]) for item in items_data),
+            Decimal("0.00"),
         )
-        if abs(computed - declared_total) > Decimal("0.01"):
+        if abs(computed - declared_total) > TOLERANCE:
             raise ValueError(
                 _("Items total %(items)s does not match declared total %(total)s.")
                 % {"items": computed, "total": declared_total}

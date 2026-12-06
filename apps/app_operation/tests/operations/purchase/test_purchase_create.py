@@ -881,6 +881,32 @@ class PurchaseCreateFromSessionTest(TestCase):
 
         self.assertIsNotNone(op.pk)
 
+    def test_create_from_session_item_totals_rounded_per_line(self):
+        """Per-line rounding prevents sub-cent drift from blocking the total.
+
+        Each line 1.50 × 10.01 = 15.015 rounds to 15.02; ten lines sum to
+        150.20, the declared total. The raw sum (150.15) differs by 0.05 and
+        used to be rejected even though the printed invoice totals match.
+        """
+        items = [
+            _item_data(self.template.pk, quantity="1.50", unit_price="10.01")
+            for _ in range(10)
+        ]
+        raw_total = Decimal("15.015") * 10
+        self.assertGreater(abs(raw_total - Decimal("150.20")), Decimal("0.01"))
+
+        PurchaseOperation._validate_item_totals(items, Decimal("150.20"))
+
+    def test_create_from_session_item_totals_rounding_keeps_real_mismatch(self):
+        """Rounding must not mask a real mismatch beyond the tolerance."""
+        items = [
+            _item_data(self.template.pk, quantity="1.50", unit_price="10.01")
+            for _ in range(10)
+        ]
+
+        with self.assertRaises(ValueError):
+            PurchaseOperation._validate_item_totals(items, Decimal("150.25"))
+
     # ------------------------------------------------------------------
     # Validation — missing / invalid vendor
     # ------------------------------------------------------------------

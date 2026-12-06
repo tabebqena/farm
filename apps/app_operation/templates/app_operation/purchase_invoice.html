@@ -149,16 +149,23 @@
                     </tr>
                     <tr>
                         <td colspan="4" class="text-end
-                            {% if difference == 0 %}text-success{% else %}text-danger{% endif %}
+                            {% if submit_enabled %}text-success{% else %}text-danger{% endif %}
                             fw-bold">
                             {% trans "Difference" %}
                         </td>
                         <td class="fw-bold
-                            {% if difference == 0 %}text-success{% else %}text-danger{% endif %}">
+                            {% if submit_enabled %}text-success{% else %}text-danger{% endif %}">
                             {{ difference|money }}
                         </td>
                         <td colspan="2"></td>
                     </tr>
+                    {% if submit_enabled and difference != 0 %}
+                    <tr>
+                        <td colspan="7" class="text-muted small">
+                            {% trans "The difference is due to rounding and is within the accepted tolerance." %}
+                        </td>
+                    </tr>
+                    {% endif %}
                 </tfoot>
             </table>
         </div>

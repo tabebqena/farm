@@ -15,6 +15,21 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Round invoice line totals before matching the declared total
+
+### Fixed
+- Purchase and sale invoices now round each line amount (`quantity × unit_price`)
+  half-up to 2 decimals before summing. Sub-cent fractions on many lines no
+  longer accumulate into a false mismatch that pushed users to enter fudged
+  prices to enable submit. The 1-cent tolerance is unchanged, and the difference
+  row is coloured by whether it is accepted, with a note when a non-zero
+  difference is just rounding.
+
+### Tests
+- Added per-line rounding tests to `PurchaseCreateFromSessionTest` and a new
+  `PurchaseInvoiceViewTest` covering the totals, the tolerated 1-cent
+  difference and a genuine beyond-tolerance mismatch.
+
 ## 2026-12-07 — Unit-price / total entry toggle on the purchase add-item page
 
 ### Changed
