@@ -15,6 +15,20 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-06 — Client-side filter on the sale stock picker
+
+### Changed
+- The sale wizard's **Select Product from Stock** page now has a filter bar
+  above the product cards: a search box (matches tag/ID, product name, Arabic
+  name and sub-category), a **Nature** picker and a **Tracking** picker. Cards
+  with no matching rows are hidden, and a live count plus an empty state and a
+  **Clear** action are shown while a filter is active. Filtering is client-side
+  only — it never reloads the page or changes the URL.
+
+### Tests
+- `SaleSelectProductViewTest.test_page_exposes_client_side_filter` covers the
+  filter form, row/card hooks and the nature/tracking choices.
+
 ## 2026-12-06 — Unit and total price on the sale stock picker
 
 ### Changed

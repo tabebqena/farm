@@ -17,16 +17,62 @@
         </ol>
     </nav>
 
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
         <h2 class="mb-0">{% trans "Select Product from Stock" %}</h2>
         <a href="{% url 'sale_invoice' pk=project.pk %}" class="btn btn-outline-secondary">
             &larr; {% trans "Back to Invoice" %}
         </a>
     </div>
 
+    <!-- Filters (client-side only: no page reload, URL stays clean) -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-body py-3">
+            <form id="product-filter-form">
+                <div class="row g-2 align-items-end">
+                    <div class="col-12 col-lg-5">
+                        <label for="filter-q" class="form-label small mb-1">{% trans "Search" %}</label>
+                        <input type="search" id="filter-q"
+                               class="form-control form-control-sm"
+                               placeholder="{% trans 'Tag / ID or product name...' %}"
+                               autofocus autocomplete="off">
+                    </div>
+                    <div class="col-6 col-md-3 col-lg-2">
+                        <label for="filter-nature" class="form-label small mb-1">{% trans "Nature" %}</label>
+                        <select id="filter-nature" class="form-select form-select-sm">
+                            <option value="">{% trans "All" %}</option>
+                            {% for value, label in nature_choices %}
+                                <option value="{{ value }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-lg-2">
+                        <label for="filter-tracking" class="form-label small mb-1">{% trans "Tracking" %}</label>
+                        <select id="filter-tracking" class="form-select form-select-sm">
+                            <option value="">{% trans "All" %}</option>
+                            {% for value, label in tracking_choices %}
+                                <option value="{{ value }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-lg-2">
+                        <button type="button" id="filter-clear"
+                                class="btn btn-outline-secondary btn-sm w-100" hidden>
+                            {% trans "Clear" %}
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <p id="filter-result-count" class="text-muted small mb-3" hidden
+       data-count-template="{% trans 'Showing {shown} of {total} products' %}"></p>
+
     {% if templates %}
         {% for template, rows in templates %}
-        <div class="card mb-4">
+        <div class="card mb-4" data-template-card
+             data-nature="{{ template.nature }}"
+             data-tracking="{{ template.tracking_mode }}">
             <div class="card-header">
                 <strong>{{ template.name }}</strong>
                 {% if template.name_ar %}
@@ -49,7 +95,8 @@
                     </thead>
                     <tbody>
                         {% for row in rows %}
-                        <tr>
+                        <tr data-product-row
+                            data-search="{{ template.name|lower }} {{ template.name_ar|lower }} {{ template.sub_category|lower }} {{ row.product.unique_id|default:''|lower }}">
                             <td>
                                 {% if row.product.unique_id %}
                                     <span class="font-monospace">{{ row.product.unique_id }}</span>
@@ -76,10 +123,105 @@
             </div>
         </div>
         {% endfor %}
+        <div class="alert alert-info" id="filter-empty" hidden>
+            {% trans "No products match these filters." %}
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-filter-clear>
+                {% trans "Clear filters" %}
+            </button>
+        </div>
     {% else %}
     <div class="alert alert-warning">
         {% trans "No products are currently in this project's stock. Receive goods via a purchase or birth first." %}
     </div>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var form = document.getElementById('product-filter-form');
+    if (!form) {
+        return;
+    }
+
+    var searchInput = document.getElementById('filter-q');
+    var natureSelect = document.getElementById('filter-nature');
+    var trackingSelect = document.getElementById('filter-tracking');
+    var clearButton = document.getElementById('filter-clear');
+    var countElement = document.getElementById('filter-result-count');
+    var emptyState = document.getElementById('filter-empty');
+    var cards = Array.prototype.slice.call(
+        document.querySelectorAll('[data-template-card]')
+    );
+
+    function applyFilters() {
+        var query = searchInput.value.trim().toLowerCase();
+        var nature = natureSelect.value;
+        var tracking = trackingSelect.value;
+        var active = Boolean(query || nature || tracking);
+        var shown = 0;
+        var total = 0;
+
+        cards.forEach(function (card) {
+            var cardMatches = (
+                (!nature || card.dataset.nature === nature)
+                && (!tracking || card.dataset.tracking === tracking)
+            );
+            var rows = Array.prototype.slice.call(
+                card.querySelectorAll('[data-product-row]')
+            );
+            var visibleInCard = 0;
+
+            rows.forEach(function (row) {
+                total += 1;
+                var matches = (
+                    cardMatches
+                    && (!query || row.dataset.search.indexOf(query) !== -1)
+                );
+                row.hidden = !matches;
+                if (matches) {
+                    visibleInCard += 1;
+                }
+            });
+
+            card.hidden = !cardMatches || visibleInCard === 0;
+            shown += visibleInCard;
+        });
+
+        clearButton.hidden = !active;
+        countElement.hidden = !active;
+        emptyState.hidden = !(active && shown === 0);
+
+        if (active) {
+            countElement.textContent = countElement.dataset.countTemplate
+                .replace('{shown}', shown)
+                .replace('{total}', total);
+        }
+    }
+
+    function clearFilters() {
+        searchInput.value = '';
+        natureSelect.value = '';
+        trackingSelect.value = '';
+        applyFilters();
+        searchInput.focus();
+    }
+
+    // Filtering is local; never submit the form or touch the URL.
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+    });
+    searchInput.addEventListener('input', applyFilters);
+    [natureSelect, trackingSelect].forEach(function (select) {
+        select.addEventListener('change', applyFilters);
+    });
+    clearButton.addEventListener('click', clearFilters);
+    document.querySelectorAll('[data-filter-clear]').forEach(function (button) {
+        button.addEventListener('click', clearFilters);
+    });
+
+    applyFilters();
+})();
+</script>
 {% endblock %}

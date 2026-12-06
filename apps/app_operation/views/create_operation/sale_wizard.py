@@ -13,7 +13,7 @@ from django.utils.translation import gettext as _
 
 from farm.shortcuts import get_object_or_404
 from apps.app_entity.models import Entity, EntityType
-from apps.app_inventory.models import Product
+from apps.app_inventory.models import Product, ProductTemplate
 from apps.app_inventory.stock import movement_state, portfolio as stock_portfolio
 from apps.app_operation.forms import (
     SaleItemForm,
@@ -170,6 +170,8 @@ def sale_select_product_view(request, pk):
         {
             "project": project,
             "templates": templates,
+            "nature_choices": ProductTemplate.Nature.choices,
+            "tracking_choices": ProductTemplate.TrackingMode.choices,
         },
     )
 

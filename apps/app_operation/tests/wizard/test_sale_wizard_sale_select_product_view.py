@@ -145,3 +145,28 @@ class SaleSelectProductViewTest(TestCase):
         self.assertEqual(rows[0]["unit_price"], Decimal("250.00"))
         self.assertEqual(rows[0]["total_price"], Decimal("250.00"))
         self.assertContains(response, "E£ 250.00")
+
+    def test_page_exposes_client_side_filter(self):
+        """The picker ships a client-side filter above the product cards."""
+        commodity = ProductTemplate.objects.create(
+            name="Hay",
+            nature=ProductTemplate.Nature.FEED,
+            sub_category="Feed",
+            default_unit="Kg",
+        )
+        self._stocked_product(commodity, quantity="10", unit_price="100.00")
+
+        response = self._get_page()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="product-filter-form"')
+        self.assertContains(response, 'id="filter-q"')
+        self.assertContains(response, "data-template-card")
+        self.assertContains(response, "data-product-row")
+        self.assertEqual(
+            response.context["nature_choices"], ProductTemplate.Nature.choices
+        )
+        self.assertEqual(
+            response.context["tracking_choices"],
+            ProductTemplate.TrackingMode.choices,
+        )
