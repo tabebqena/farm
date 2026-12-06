@@ -23,68 +23,66 @@
         </a>
     </div>
 
-    <!-- Filters -->
+    <!-- Filters (client-side only: no page reload, URL stays clean) -->
     <div class="card shadow-sm mb-4">
         <div class="card-body py-3">
-            <form method="get" action="{% url 'purchase_select_template' pk=project.pk %}" id="template-filter-form">
+            <form id="template-filter-form">
                 <div class="row g-2 align-items-end">
                     <div class="col-12 col-lg-4">
                         <label for="filter-q" class="form-label small mb-1">{% trans "Search" %}</label>
-                        <input type="search" id="filter-q" name="q" value="{{ search_query }}"
+                        <input type="search" id="filter-q"
                                class="form-control form-control-sm"
                                placeholder="{% trans 'Name, Arabic name, category or animal type...' %}"
                                autofocus autocomplete="off">
                     </div>
                     <div class="col-6 col-md-3 col-lg-2">
                         <label for="filter-nature" class="form-label small mb-1">{% trans "Nature" %}</label>
-                        <select id="filter-nature" name="nature" class="form-select form-select-sm">
+                        <select id="filter-nature" class="form-select form-select-sm">
                             <option value="">{% trans "All" %}</option>
                             {% for value, label in nature_choices %}
-                                <option value="{{ value }}" {% if active_nature == value %}selected{% endif %}>{{ label }}</option>
+                                <option value="{{ value }}">{{ label }}</option>
                             {% endfor %}
                         </select>
                     </div>
                     <div class="col-6 col-md-3 col-lg-2">
                         <label for="filter-tracking" class="form-label small mb-1">{% trans "Tracking" %}</label>
-                        <select id="filter-tracking" name="tracking" class="form-select form-select-sm">
+                        <select id="filter-tracking" class="form-select form-select-sm">
                             <option value="">{% trans "All" %}</option>
                             {% for value, label in tracking_choices %}
-                                <option value="{{ value }}" {% if active_tracking == value %}selected{% endif %}>{{ label }}</option>
+                                <option value="{{ value }}">{{ label }}</option>
                             {% endfor %}
                         </select>
                     </div>
                     <div class="col-6 col-md-3 col-lg-2">
                         <label for="filter-has-tag" class="form-label small mb-1">{% trans "Tag ID" %}</label>
-                        <select id="filter-has-tag" name="has_tag" class="form-select form-select-sm">
+                        <select id="filter-has-tag" class="form-select form-select-sm">
                             <option value="">{% trans "All" %}</option>
-                            <option value="yes" {% if active_has_tag == 'yes' %}selected{% endif %}>{% trans "Requires Tag" %}</option>
-                            <option value="no" {% if active_has_tag == 'no' %}selected{% endif %}>{% trans "No Tag" %}</option>
+                            <option value="yes">{% trans "Requires Tag" %}</option>
+                            <option value="no">{% trans "No Tag" %}</option>
                         </select>
                     </div>
-                    <div class="col-6 col-md-3 col-lg-2 d-flex gap-2">
-                        <button type="submit" class="btn btn-primary btn-sm flex-grow-1">
-                            <i class="bi bi-funnel"></i> {% trans "Filter" %}
+                    <div class="col-6 col-md-3 col-lg-2">
+                        <button type="button" id="filter-clear"
+                                class="btn btn-outline-secondary btn-sm w-100" hidden>
+                            {% trans "Clear" %}
                         </button>
-                        {% if has_filters %}
-                        <a href="{% url 'purchase_select_template' pk=project.pk %}"
-                           class="btn btn-outline-secondary btn-sm">{% trans "Clear" %}</a>
-                        {% endif %}
                     </div>
                 </div>
             </form>
         </div>
     </div>
 
-    {% if has_filters %}
-    <p class="text-muted small mb-3">
-        {% blocktrans count count=total_count %}{{ count }} product template matches your filters.{% plural %}{{ count }} product templates match your filters.{% endblocktrans %}
-    </p>
-    {% endif %}
+    <p id="filter-result-count" class="text-muted small mb-3" hidden
+       data-count-template="{% trans 'Showing {shown} of {total} templates' %}"></p>
 
     {% if templates %}
-    <div class="row g-3">
+    <div class="row g-3" id="template-grid">
         {% for template in templates %}
-        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+        <div class="col-12 col-sm-6 col-md-4 col-lg-3" data-template-card
+             data-search="{{ template.name|lower }} {{ template.name_ar|lower }} {{ template.sub_category|lower }} {{ template.animal_type|lower }}"
+             data-nature="{{ template.nature }}"
+             data-tracking="{{ template.tracking_mode }}"
+             data-has-tag="{{ template.has_tag|yesno:'yes,no' }}">
             <a href="{% url 'purchase_add_item' pk=project.pk %}?template_id={{ template.pk }}"
                class="text-decoration-none">
                 <div class="card h-100 border hover-shadow">
@@ -114,10 +112,11 @@
         </div>
         {% endfor %}
     </div>
-    {% elif has_filters %}
-    <div class="alert alert-info">
+    <div class="alert alert-info" id="filter-empty" hidden>
         {% trans "No product templates match these filters." %}
-        <a href="{% url 'purchase_select_template' pk=project.pk %}" class="alert-link">{% trans "Clear filters" %}</a>
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-filter-clear>
+            {% trans "Clear filters" %}
+        </button>
     </div>
     {% else %}
     <div class="alert alert-warning">
@@ -131,22 +130,77 @@
 <script>
 (function () {
     var form = document.getElementById('template-filter-form');
-    if (!form) {
+    var grid = document.getElementById('template-grid');
+    if (!form || !grid) {
         return;
     }
-    // Selecting a filter applies it immediately; typing in the search box is
-    // debounced so the list refreshes once the user pauses.
-    form.querySelectorAll('select').forEach(function (select) {
-        select.addEventListener('change', function () { form.submit(); });
-    });
+
     var searchInput = document.getElementById('filter-q');
-    if (searchInput) {
-        var timer = null;
-        searchInput.addEventListener('input', function () {
-            clearTimeout(timer);
-            timer = setTimeout(function () { form.submit(); }, 400);
+    var natureSelect = document.getElementById('filter-nature');
+    var trackingSelect = document.getElementById('filter-tracking');
+    var hasTagSelect = document.getElementById('filter-has-tag');
+    var clearButton = document.getElementById('filter-clear');
+    var countElement = document.getElementById('filter-result-count');
+    var emptyState = document.getElementById('filter-empty');
+    var cards = Array.prototype.slice.call(
+        grid.querySelectorAll('[data-template-card]')
+    );
+
+    function applyFilters() {
+        var query = searchInput.value.trim().toLowerCase();
+        var nature = natureSelect.value;
+        var tracking = trackingSelect.value;
+        var hasTag = hasTagSelect.value;
+        var active = Boolean(query || nature || tracking || hasTag);
+        var shown = 0;
+
+        cards.forEach(function (card) {
+            var matches = (
+                (!query || card.dataset.search.indexOf(query) !== -1)
+                && (!nature || card.dataset.nature === nature)
+                && (!tracking || card.dataset.tracking === tracking)
+                && (!hasTag || card.dataset.hasTag === hasTag)
+            );
+            card.hidden = !matches;
+            if (matches) {
+                shown += 1;
+            }
         });
+
+        clearButton.hidden = !active;
+        countElement.hidden = !active;
+        emptyState.hidden = !(active && shown === 0);
+
+        if (active) {
+            countElement.textContent = countElement.dataset.countTemplate
+                .replace('{shown}', shown)
+                .replace('{total}', cards.length);
+        }
     }
+
+    function clearFilters() {
+        searchInput.value = '';
+        natureSelect.value = '';
+        trackingSelect.value = '';
+        hasTagSelect.value = '';
+        applyFilters();
+        searchInput.focus();
+    }
+
+    // Filtering is local; never submit the form or touch the URL.
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+    });
+    searchInput.addEventListener('input', applyFilters);
+    [natureSelect, trackingSelect, hasTagSelect].forEach(function (select) {
+        select.addEventListener('change', applyFilters);
+    });
+    clearButton.addEventListener('click', clearFilters);
+    document.querySelectorAll('[data-filter-clear]').forEach(function (button) {
+        button.addEventListener('click', clearFilters);
+    });
+
+    applyFilters();
 })();
 </script>
 {% endblock %}

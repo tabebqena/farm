@@ -1,4 +1,8 @@
-"""GET tests for the purchase wizard's product-template picker filters."""
+"""GET tests for the purchase wizard's product-template picker.
+
+Filtering is client-side, so the view always renders every template assigned to
+the project; these tests pin the markup the browser-side filter relies on.
+"""
 
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -8,8 +12,8 @@ from apps.app_inventory.models import ProductTemplate
 from apps.app_inventory.tests.general import make_user
 
 
-class PurchaseSelectTemplateFilterTest(TestCase):
-    """The picker filters templates by search text, nature, tracking and tag."""
+class PurchaseSelectTemplateViewTest(TestCase):
+    """The picker renders all templates plus the client-side filter hooks."""
 
     def setUp(self):
         self.client = Client()
@@ -24,6 +28,7 @@ class PurchaseSelectTemplateFilterTest(TestCase):
             has_tag=True,
             name_ar="عجول التسمين",
             sub_category="Cattle",
+            animal_type="Cow",
         )
         self.feed = self._make_template(
             "Alfalfa Hay",
@@ -31,12 +36,6 @@ class PurchaseSelectTemplateFilterTest(TestCase):
             tracking=ProductTemplate.TrackingMode.COMMODITY,
             has_tag=False,
             sub_category="Forage",
-        )
-        self.milk = self._make_template(
-            "Milk",
-            nature=ProductTemplate.Nature.PRODUCT,
-            tracking=ProductTemplate.TrackingMode.COMMODITY,
-            has_tag=False,
         )
 
         session = self.client.session
@@ -60,70 +59,68 @@ class PurchaseSelectTemplateFilterTest(TestCase):
         template.entities.add(self.project)
         return template
 
-    def _names(self, response):
-        return [template.name for template in response.context["templates"]]
-
-    def test_without_filters_lists_every_project_template(self):
+    def test_renders_every_assigned_template(self):
         response = self.client.get(self.url)
 
         self.assertEqual(response.status_code, 200)
         self.assertCountEqual(
-            self._names(response),
-            ["Fattening Calves", "Alfalfa Hay", "Milk"],
+            [template.name for template in response.context["templates"]],
+            ["Fattening Calves", "Alfalfa Hay"],
         )
 
-    def test_search_matches_name_arabic_name_and_sub_category(self):
-        for query, expected in (
-            ("alfalfa", "Alfalfa Hay"),
-            ("عجول", "Fattening Calves"),
-            ("forage", "Alfalfa Hay"),
-        ):
-            with self.subTest(query=query):
-                response = self.client.get(self.url, {"q": query})
-                self.assertEqual(self._names(response), [expected])
-
-    def test_nature_filter(self):
-        response = self.client.get(
-            self.url, {"nature": ProductTemplate.Nature.FEED}
-        )
-
-        self.assertEqual(self._names(response), ["Alfalfa Hay"])
-        self.assertEqual(response.context["active_nature"], "FEED")
-
-    def test_tracking_filter(self):
-        response = self.client.get(
-            self.url, {"tracking": ProductTemplate.TrackingMode.INDIVIDUAL}
-        )
-
-        self.assertEqual(self._names(response), ["Fattening Calves"])
-
-    def test_has_tag_filter(self):
-        with_tag = self.client.get(self.url, {"has_tag": "yes"})
-        without_tag = self.client.get(self.url, {"has_tag": "no"})
-
-        self.assertEqual(self._names(with_tag), ["Fattening Calves"])
-        self.assertCountEqual(
-            self._names(without_tag), ["Alfalfa Hay", "Milk"]
-        )
-
-    def test_unknown_filter_values_are_ignored(self):
+    def test_query_parameters_do_not_filter_server_side(self):
+        """The URL stays clean; stray GET params must not narrow the list."""
         response = self.client.get(
             self.url,
-            {"nature": "NOPE", "tracking": "NOPE", "has_tag": "maybe"},
+            {"q": "alfalfa", "nature": "FEED", "tracking": "COMMODITY"},
         )
 
-        self.assertEqual(response.context["active_nature"], "")
-        self.assertEqual(response.context["active_tracking"], "")
-        self.assertEqual(response.context["active_has_tag"], "")
-        self.assertFalse(response.context["has_filters"])
-        self.assertEqual(response.context["total_count"], 3)
+        self.assertEqual(
+            [template.name for template in response.context["templates"]],
+            ["Fattening Calves", "Alfalfa Hay"],
+        )
 
-    def test_no_match_renders_empty_state(self):
-        response = self.client.get(self.url, {"q": "does-not-exist"})
+    def test_cards_expose_client_filter_data(self):
+        response = self.client.get(self.url)
+        content = response.content.decode()
+
+        self.assertIn("data-template-card", content)
+        self.assertIn('data-nature="ANIMAL"', content)
+        self.assertIn('data-nature="FEED"', content)
+        self.assertIn('data-tracking="INDIVIDUAL"', content)
+        self.assertIn('data-tracking="COMMODITY"', content)
+        self.assertIn('data-has-tag="yes"', content)
+        self.assertIn('data-has-tag="no"', content)
+        # Search haystack: lowercased name, Arabic name, sub-category and
+        # animal type.
+        self.assertIn(
+            "fattening calves عجول التسمين cattle cow",
+            content,
+        )
+        self.assertIn("alfalfa hay  forage ", content)
+
+    def test_filter_controls_and_states_are_rendered(self):
+        response = self.client.get(self.url)
+
+        self.assertContains(response, 'id="filter-q"')
+        self.assertContains(response, 'id="filter-nature"')
+        self.assertContains(response, 'id="filter-tracking"')
+        self.assertContains(response, 'id="filter-has-tag"')
+        self.assertContains(response, 'id="filter-clear"')
+        self.assertContains(response, 'id="filter-result-count"')
+        self.assertContains(response, "No product templates match these filters.")
+
+    def test_no_templates_assigned_renders_setup_warning(self):
+        ProductTemplate.objects.all().delete()
+
+        response = self.client.get(self.url)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self._names(response), [])
-        self.assertContains(response, "No product templates match these filters.")
+        self.assertContains(
+            response,
+            "No product templates are assigned to this project.",
+        )
+        self.assertNotContains(response, 'id="template-grid"')
 
     def test_expired_session_redirects_to_step_one(self):
         session = self.client.session

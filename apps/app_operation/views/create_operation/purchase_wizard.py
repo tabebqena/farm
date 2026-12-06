@@ -6,7 +6,6 @@ operation proxy, creating the receive movements and vendor settlement.
 """
 
 from django.contrib import messages
-from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 
@@ -119,9 +118,8 @@ def purchase_invoice_view(request, pk):
 def purchase_select_template_view(request, pk):
     """Render the product-template picker for adding a purchase item.
 
-    Supports server-side filtering via GET parameters: ``q`` (name / Arabic
-    name / sub-category / animal type), ``nature``, ``tracking`` and
-    ``has_tag`` (``yes`` / ``no``).
+    The list is filtered entirely on the client (search / nature / tracking /
+    tag), so the view always renders every template assigned to the project.
     """
     project, redir = _load_project(request, pk)
     if redir:
@@ -132,60 +130,17 @@ def purchase_select_template_view(request, pk):
         messages.error(request, _("Session expired. Please start from the beginning."))
         return redirect("purchase_wizard_step1", pk=pk)
 
-    templates = ProductTemplate.objects.filter(entities=project)
-
-    search_query = request.GET.get("q", "").strip()
-    active_nature = request.GET.get("nature", "").strip()
-    active_tracking = request.GET.get("tracking", "").strip()
-    active_has_tag = request.GET.get("has_tag", "").strip()
-
-    if search_query:
-        templates = templates.filter(
-            Q(name__icontains=search_query)
-            | Q(name_ar__icontains=search_query)
-            | Q(sub_category__icontains=search_query)
-            | Q(animal_type__icontains=search_query)
-        )
-
-    if active_nature in ProductTemplate.Nature.values:
-        templates = templates.filter(nature=active_nature)
-    else:
-        active_nature = ""
-
-    if active_tracking in ProductTemplate.TrackingMode.values:
-        templates = templates.filter(tracking_mode=active_tracking)
-    else:
-        active_tracking = ""
-
-    if active_has_tag == "yes":
-        templates = templates.filter(has_tag=True)
-    elif active_has_tag == "no":
-        templates = templates.filter(has_tag=False)
-    else:
-        active_has_tag = ""
-
-    total_count = templates.count()
-    templates = templates.order_by("nature", "name")
-
+    templates = ProductTemplate.objects.filter(entities=project).order_by(
+        "nature", "name"
+    )
     return render(
         request,
         "app_operation/purchase_select_template.html",
         {
             "project": project,
             "templates": templates,
-            "total_count": total_count,
-            "search_query": search_query,
-            "active_nature": active_nature,
-            "active_tracking": active_tracking,
-            "active_has_tag": active_has_tag,
             "nature_choices": ProductTemplate.Nature.choices,
             "tracking_choices": ProductTemplate.TrackingMode.choices,
-            "has_filters": bool(
-                search_query
-                or active_nature
-                or active_tracking
-                or active_has_tag
-            ),
         },
     )
 

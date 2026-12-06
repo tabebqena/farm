@@ -21,16 +21,18 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 - Added filters to the purchase invoice's **Select Product Template** page
   (`/entities/…/purchase/invoice/select-template/`): free-text search across
   name, Arabic name, sub-category and animal type, plus nature, tracking-mode
-  and "requires Tag ID" filters. Filters are server-side GET parameters, apply
-  on change, keep the search box debounced, and expose a clear-filters action.
-- Added a result count and a dedicated "no matches" empty state that is
-  distinct from the "no templates assigned to this project" state.
+  and "requires Tag ID" filters. Filtering runs entirely in the browser — cards
+  are shown/hidden in place, so the page never reloads and the URL stays clean.
+- Added a live result count and a dedicated "no matches" empty state that is
+  distinct from the "no templates assigned to this project" state, plus a
+  clear-filters action.
 - Shows each template's sub-category on its card to make the list easier to
   scan.
 
 ### Tests
-- Added `test_views_get_purchase_select_template` covering every filter, the
-  ignored-invalid-value path, the empty state and the expired-session redirect.
+- Added `test_views_get_purchase_select_template` covering the full-list
+  rendering, the client-filter data attributes, both empty states and the
+  expired-session redirect.
 
 ---
 
