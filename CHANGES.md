@@ -15,6 +15,18 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-06 — Mark already-added products on the sale stock picker
+
+### Changed
+- Rows for products already on the current sale invoice are highlighted and
+  show an **Added** badge with an **Edit** action instead of **Add to Sale**, so
+  the same product cannot be selected onto the invoice twice. The match is by
+  product, based on the wizard's session items.
+
+### Tests
+- `SaleSelectProductViewTest.test_product_already_in_invoice_is_marked_and_not_addable`
+  covers the highlight, badge, edit link and the absent add link.
+
 ## 2026-12-06 — Live unit price and total in the sale add-item header
 
 ### Changed

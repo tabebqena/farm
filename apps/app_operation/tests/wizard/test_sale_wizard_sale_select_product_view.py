@@ -194,3 +194,43 @@ class SaleSelectProductViewTest(TestCase):
             f'{reverse("invoice_items_list_view", args=[item.operation_id])}'
             f"#item-{item.pk}",
         )
+
+    def test_product_already_in_invoice_is_marked_and_not_addable(self):
+        """An added product is highlighted and offers Edit instead of Add."""
+        commodity = ProductTemplate.objects.create(
+            name="Hay",
+            nature=ProductTemplate.Nature.FEED,
+            sub_category="Feed",
+            default_unit="Kg",
+        )
+        product = self._stocked_product(commodity, quantity="10", unit_price="100.00")
+
+        session = self.client.session
+        key = f"sale_wizard_{self.project.pk}"
+        state = session[key]
+        state["items"] = [
+            {
+                "idx": 0,
+                "product_id": product.pk,
+                "description": "",
+                "quantity": "1",
+                "unit_price": "100.00",
+            }
+        ]
+        session[key] = state
+        session.save()
+
+        response = self._get_page()
+
+        self.assertEqual(response.status_code, 200)
+        rows = response.context["templates"][0][1]
+        self.assertTrue(rows[0]["added"])
+        self.assertEqual(rows[0]["added_item_idx"], 0)
+        self.assertContains(response, "table-success")
+        self.assertContains(response, "Added")
+        self.assertContains(
+            response,
+            reverse("sale_edit_item", kwargs={"pk": self.project.pk, "idx": 0}),
+        )
+        add_url = reverse("sale_add_item", kwargs={"pk": self.project.pk})
+        self.assertNotContains(response, f"{add_url}?product_id={product.pk}")

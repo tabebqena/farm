@@ -96,6 +96,7 @@
                     <tbody>
                         {% for row in rows %}
                         <tr data-product-row
+                            class="{% if row.added %}table-success{% endif %}"
                             data-search="{{ template.name|lower }} {{ template.name_ar|lower }} {{ template.sub_category|lower }} {{ row.product.unique_id|default:''|lower }}">
                             <td>
                                 {% if row.product.unique_id %}
@@ -109,7 +110,7 @@
                             <td>{{ row.unit_price|money }}</td>
                             <td>{{ row.total_price|money }}</td>
                             <td class="text-end text-nowrap">
-                                <div class="d-inline-flex gap-1">
+                                <div class="d-inline-flex gap-1 align-items-center">
                                     {% if row.invoice_item %}
                                     <a href="{% url 'invoice_items_list_view' row.invoice_item.operation_id %}#item-{{ row.invoice_item.pk }}"
                                        class="btn btn-sm btn-outline-secondary">
@@ -117,8 +118,14 @@
                                         {% trans "Invoice Item" %}
                                     </a>
                                     {% endif %}
+                                    {% if row.added %}
+                                    <span class="badge bg-success">{% trans "Added" %}</span>
+                                    <a href="{% url 'sale_edit_item' pk=project.pk idx=row.added_item_idx %}"
+                                       class="btn btn-sm btn-outline-secondary">{% trans "Edit" %}</a>
+                                    {% else %}
                                     <a href="{% url 'sale_add_item' pk=project.pk %}?product_id={{ row.product.pk }}"
                                        class="btn btn-sm btn-outline-primary">{% trans "Add to Sale" %}</a>
+                                    {% endif %}
                                 </div>
                             </td>
                         </tr>

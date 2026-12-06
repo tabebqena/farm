@@ -176,6 +176,14 @@ def sale_select_product_view(request, pk):
         .order_by("product_template__nature", "product_template__name", "pk")
     )
 
+    # Products already on the current invoice, mapped to their item index, so
+    # the picker can mark them instead of offering a duplicate selection.
+    added_items: dict = {}
+    for position, item in enumerate(session.get("items", [])):
+        product_id = item.get("product_id")
+        if product_id is not None:
+            added_items.setdefault(product_id, item.get("idx", position))
+
     # Group by template; only ACTIVE products are sellable.
     by_template: dict = {}
     for p in products:
@@ -189,6 +197,8 @@ def sale_select_product_view(request, pk):
                 "unit_price": p.unit_price,
                 "total_price": p.unit_price * available,
                 "invoice_item": _inbound_invoice_item(p),
+                "added": p.pk in added_items,
+                "added_item_idx": added_items.get(p.pk),
             }
         )
     templates = sorted(by_template.items(), key=lambda kv: (kv[0].nature, kv[0].name))
