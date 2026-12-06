@@ -15,6 +15,16 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Three-row filter panel in the operation lists
+
+### Changed
+- The filter card on both operation lists (entity history and `/operations/`)
+  is now laid out in three rows: the date range, the operation-type badges, and
+  end-aligned **Reset filters** / **Apply filters** buttons. Filtering behavior
+  is unchanged.
+
+---
+
 ## 2026-12-07 — Current profit/loss including unsold stock
 
 ### Added

@@ -14,43 +14,48 @@
   <!-- Filters -->
   <form method="get" class="card border-0 shadow-sm mb-4">
     <div class="card-body">
-      <div class="row g-2 align-items-end">
-        <div class="col-12 col-md-3 col-lg-2">
+      <!-- Dates -->
+      <div class="row g-2">
+        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
           <label for="filterDateFrom" class="form-label small fw-bold mb-0">{% trans 'From date' %}</label>
           <input type="date" id="filterDateFrom" name="date_from" value="{{ filters.date_from_raw }}"
             class="form-control form-control-sm">
         </div>
-        <div class="col-12 col-md-3 col-lg-2">
+        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
           <label for="filterDateTo" class="form-label small fw-bold mb-0">{% trans 'To date' %}</label>
           <input type="date" id="filterDateTo" name="date_to" value="{{ filters.date_to_raw }}"
             class="form-control form-control-sm">
         </div>
-        <div class="col-12 col-md-6 col-lg-4">
-          <label class="form-label small fw-bold mb-0">{% trans 'Operation type' %}</label>
-          <input type="hidden" name="types_filter" value="1">
-          <div class="d-flex flex-wrap gap-2 pt-1">
-            {% for choice in operation_type_choices %}
-            <input class="btn-check" type="checkbox" name="types"
-              value="{{ choice.value }}" id="all-operation-type-{{ forloop.counter }}"
-              autocomplete="off" {% if choice.value in filters.types %}checked{% endif %}>
-            <label class="btn btn-sm btn-outline-primary rounded-pill" for="all-operation-type-{{ forloop.counter }}">
-              {{ choice.label }}
-            </label>
-            {% empty %}
-            <small class="text-muted">{% trans 'No operation types available.' %}</small>
-            {% endfor %}
-          </div>
-          <div class="form-text mt-0">{% trans 'Click a type to toggle it, then apply. Consumption is off by default.' %}</div>
+      </div>
+
+      <!-- Type badges -->
+      <div class="mt-3">
+        <label class="form-label small fw-bold mb-0">{% trans 'Operation type' %}</label>
+        <input type="hidden" name="types_filter" value="1">
+        <div class="d-flex flex-wrap gap-2 pt-1">
+          {% for choice in operation_type_choices %}
+          <input class="btn-check" type="checkbox" name="types"
+            value="{{ choice.value }}" id="all-operation-type-{{ forloop.counter }}"
+            autocomplete="off" {% if choice.value in filters.types %}checked{% endif %}>
+          <label class="btn btn-sm btn-outline-primary rounded-pill" for="all-operation-type-{{ forloop.counter }}">
+            {{ choice.label }}
+          </label>
+          {% empty %}
+          <small class="text-muted">{% trans 'No operation types available.' %}</small>
+          {% endfor %}
         </div>
-        <div class="col-12 col-lg-4 d-flex gap-2">
-          <button type="submit" class="btn btn-primary btn-sm flex-grow-1">
-            <i class="bi bi-funnel me-1"></i>{% trans 'Apply filters' %}
-          </button>
-          <a href="{% url 'all_operations_list_view' %}"
-            class="btn btn-outline-secondary btn-sm flex-grow-1">
-            <i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reset filters' %}
-          </a>
-        </div>
+        <div class="form-text mt-0">{% trans 'Click a type to toggle it, then apply. Consumption is off by default.' %}</div>
+      </div>
+
+      <!-- Actions -->
+      <div class="d-flex justify-content-end gap-2 mt-3">
+        <a href="{% url 'all_operations_list_view' %}"
+          class="btn btn-outline-secondary btn-sm">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reset filters' %}
+        </a>
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="bi bi-funnel me-1"></i>{% trans 'Apply filters' %}
+        </button>
       </div>
     </div>
   </form>
