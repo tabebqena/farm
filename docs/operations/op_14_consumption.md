@@ -103,6 +103,8 @@ The tables below **register every file that implements this operation**. The spe
 | Concern | Implementing code |
 |---------|-------------------|
 | Create view (generic — resolves the project URL source + system destination, builds the select formset) | `OperationCreateView` |
+| Product picker (consumable + on-hand only, useful option labels, max allowed) | `InvoiceItemSelectForm` / `ProductSelect` |
+| Create-form selection guards (per-line cap, unit increment, one line per product) | `InvoiceItemSelectForm.clean` / `BaseInvoiceItemSelectFormSet.clean` |
 | POST parsing/validation | `OperationDataValidator` |
 | Quick-consume view (one-step from stock detail) | `quick_consume` |
 | Reverse view (reason required) | `operation_reverse_view` |
@@ -121,6 +123,7 @@ The tables below **register every file that implements this operation**. The spe
 | Reverse branches (reversal record, no counter-tx, auto lines reversed, ledger negation, status CONSUMED→ACTIVE, VR1/VR2/VR4, SR10) | `test_consumption_consumption_reversal` (`ConsumptionReversalTest`) |
 | Stock detail/history UI branches | `test_consumption_stock_detail` (`ConsumptionStockDetailTest`) |
 | One-step quick-consume branches | `test_quick_consume_from_stock` (`QuickConsumeFromStockTest`) |
+| Full create-form selection/availability/duplicate branches | `test_views_consumption_create_form` (`ConsumptionCreateFormSelectionTests` + `ConsumptionCreateFormPostTests`) |
 
 ---
 
@@ -165,6 +168,7 @@ Entry points: model `ConsumptionOperation.save()` (tests) or `Operation.create()
 | VC13 | Availability — quantity ≤ on-hand | `quantity ≤ movement_state(product, as_of=date)["quantity"]` | `ValidationError` | availability error | `InventoryMovementLine.clean` + `_auto_create_inventory_movements` | shared inventory suite (`QuickConsumeFromStockTest.test_quick_consume_over_consumption_is_rejected`; `InventoryMovementCreationTest.test_consumption_movement_rejects_qty_beyond_on_hand`) |
 | VC14 | Unit consistency | quantity is a multiple of `product_template.minimum_quantity` | `ValidationError` | unit-step error | `InventoryMovementLine.clean` | shared inventory suite (`QuickConsumeFromStockTest.test_quick_consume_rejects_quantity_not_multiple_of_minimum`) |
 | VC15 | Product not already terminal | `Product.status` is not CONSUMED/SOLD/DEAD/REMOVED (unless reversal/adjustment) | `ValidationError` | `"Product '%(id)s' has status %(status)s and cannot be used in new operations."` | `Product.validate_active` | `ConsumptionCreateTest.test_consumed_product_validate_active_blocks_reuse` |
+| VC16 | One line per product | each `selected_product` appears on at most one row | row error, no operation | `"'%(product)s' is already selected on another line."` | `BaseInvoiceItemSelectFormSet.clean` | `test_views_consumption_create_form.ConsumptionCreateFormPostTests.test_duplicate_product_lines_are_rejected` |
 
 #### 5.1.2 Success effects
 
@@ -199,6 +203,17 @@ A lightweight entry point on the stock detail page that removes the friction of 
 | QC8 | System entity available | a System entity exists (or is created) | — | `quick_consume` | structural |
 
 - Redirects back to the stock detail page on success or error (Django message). The success path and the partial-consumption path are covered by the quick-consume tests (see §10).
+
+#### 5.1.4 Full create form — multi-line selection
+
+`/<project_pk>/consumption/create` is the aggregator form: it starts with one item row and **Add Item** appends more, so a daily feeding batch is recorded as **one** `ConsumptionOperation` (one reversal undoes the whole batch). For consumption the product picker is stock-aware:
+
+- **Consumable only.** `InvoiceItemSelectForm` restricts `selected_product` to the project's products whose template `accepts_operation(CONSUMPTION)` (FEED/MEDICINE + `can_be_consumed=True`); ANIMAL / non-consumable templates never appear.
+- **On-hand only.** Only products with a positive movement-based quantity as of the form date are offered (`stock.portfolio_queryset`), and each option carries its max allowed quantity.
+- **Useful label.** Options read `"<template name> — <available> <unit> available"`, never the default `Product object (N)`.
+- **Max allowed.** The option's `data-available`/`data-step`/`data-price` drive the row JS: the qty input gets `min`/`step`/`max`, the available quantity is shown, and the carried unit price is prefilled (editable).
+- **Enforced, not just shown.** `InvoiceItemSelectForm.clean` rejects a row above the available quantity (VC13) or off the minimum increment (VC14); `BaseInvoiceItemSelectFormSet.clean` rejects the same product on two rows (VC16). The model layer keeps the final say on save (VC10/VC12/VC13/VC14/VC15).
+- The **Add Item** row limit is therefore honest: a product can be consumed once, and never more than is physically present as of the operation date.
 
 ### 5.2 `reverse`
 
@@ -267,9 +282,10 @@ reachable.
 | Source selection | the **Project** from the URL (`_source_role="url"`); no picker |
 | Destination selection | locked to the single **System** entity (`_dest_role="system"`); no secondary-entity field |
 | Category | hidden (no category) |
-| Amount | computed from item totals (Σ quantity × unit_price) via `_compute_amount`; validated > 0 at model |
+| Amount | computed from item totals (Σ quantity × unit_price, each line rounded to cents via `line_total`) via `_compute_amount`; validated > 0 at model |
 | Invoice items | `InvoiceItemSelectFormSet` (`creates_assets=False` → `_build_formset`) — one row per affected product, picking an **existing** product (`selected_product`) owned by the project |
-| Consumable product | selectable products are those whose template is FEED/MEDICINE **and** `can_be_consumed=True` (`accepts_operation(CONSUMPTION)`); ANIMAL templates are never selectable — **TODO**: the full create form's `InvoiceItemSelectFormSet` currently filters `selected_product` by ownership only, so ANIMAL / non-consumable FEED products still appear in the dropdown (rejected only on submit via `InvoiceItem.clean()`); restrict the queryset by consumability (mirror the `quick_consume` guard) |
+| Consumable product | the picker offers only the project's products whose template is FEED/MEDICINE **and** `can_be_consumed=True` (`accepts_operation(CONSUMPTION)`) **and** physically on hand as of the form date (`stock.portfolio_queryset`); ANIMAL / non-consumable / zero-stock products are never selectable. Options show the template name + available quantity; the row's qty input is capped at the max allowed and the carried price is prefilled (editable) |
+| One line per product | the same product cannot be selected on two rows (`BaseInvoiceItemSelectFormSet.clean`, VC16); `Add Item` is the multi-line aggregator (one operation per batch) |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) |
 | Quick-consume | stock detail `live` tab renders an inline form posting to `entity/<entity_pk>/stock/consume/` (name `quick_consume`) — see §5.1.3; redirects back to stock detail with a Django message |
 | List entry | "Consumption" link |
@@ -277,13 +293,15 @@ reachable.
 | Stock history | the consumed product's OUT movement appears on the Stock History page (`stock_history`); the `live` tab excludes CONSUMED products (`stock_detail`) |
 | Reverse | `operation_reverse_view` — `POST` requires `reversal_reason`; guards already-reversed / is-reversal (VR1/VR2) |
 
-> **TODO (open gap):** the "Consumable product" row above is not fully implemented for the **full create form** path. `InvoiceItemSelectFormSet` restricts `selected_product` to the owning project only; the FEED/MEDICINE + `can_be_consumed` restriction is enforced at the model layer (`InvoiceItem.clean()` → `accepts_operation(CONSUMPTION)`), so invalid picks fail on submit rather than being unselectable. See the `TODO(consumption)` marker in `InvoiceItemSelectForm.__init__`. (The `quick_consume` shortcut — QC3 — already gates the selectable product correctly.)
+> **Create-form selection contract.** The full create form is stock-aware: `InvoiceItemSelectForm` filters to consumable, on-hand products and labels each option with its available quantity; the row JS shows the max allowed (`max`/`step` on the qty input) and the set validates the cap and the one-line-per-product rule on submit (VC13/VC14/VC16). See §5.1.4.
 
 ---
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=system · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC8 not closed-period · VC9 covering period exists · VC10 consumable FEED/MEDICINE (`can_be_consumed`) · VC11 product linked · VC12 ownership · VC13 availability ≤ on-hand · VC14 unit multiple · VC15 product not terminal
+**create — validation:** VC1 source=project · VC2 dest=system · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC8 not closed-period · VC9 covering period exists · VC10 consumable FEED/MEDICINE (`can_be_consumed`) · VC11 product linked · VC12 ownership · VC13 availability ≤ on-hand · VC14 unit multiple · VC15 product not terminal · VC16 one line per product
+
+**create form — selection:** only consumable, on-hand project products are listed; options carry the max allowed; over-cap, off-increment and duplicate rows are rejected before creation (§5.1.4)
 
 **create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 no cash flow / fund unchanged · SC4 auto outbound lines · SC5 status ACTIVE/CONSUMED · SC6 inventory value ▼ once · SC7 period assigned · SC8 profit_loss unchanged
 
@@ -333,3 +351,6 @@ reachable.
 | Quick-consume nature | `QuickConsumeFromStockTest.test_quick_consume_rejects_non_consumable_nature` · `test_quick_consume_rejects_non_consumable_flag` | QC3, VC10 |
 | Quick-consume ownership | `QuickConsumeFromStockTest.test_quick_consume_rejects_product_not_in_entity` | QC2, VC12 |
 | Quick-consume unit / qty / date | `QuickConsumeFromStockTest.test_quick_consume_rejects_zero_quantity` · `test_quick_consume_rejects_invalid_quantity` · `test_quick_consume_rejects_quantity_not_multiple_of_minimum` · `test_quick_consume_rejects_invalid_date` · `test_quick_consume_rejects_invalid_unit_price` | QC4, QC6, QC7 |
+| Create form — picker filtering / labels / max | `ConsumptionCreateFormSelectionTests.test_get_lists_only_consumable_on_hand_products` · `test_option_label_shows_name_and_available_quantity` · `test_options_expose_max_allowed_for_the_quantity_input` · `test_non_consumption_form_keeps_the_plain_picker` | VC10, VC12, VC13 (§5.1.4) |
+| Create form — multi-line / cap / duplicates | `ConsumptionCreateFormPostTests.test_multiple_products_create_one_operation_with_one_line_each` · `test_consumption_equal_to_max_allowed_is_accepted` · `test_over_consumption_is_rejected` · `test_duplicate_product_lines_are_rejected` | SC4, VC13, VC16 |
+| Create form — invalid picks / increments / empty | `ConsumptionCreateFormPostTests.test_non_consumable_product_is_rejected` · `test_zero_stock_product_is_rejected` · `test_foreign_product_is_rejected` · `test_quantity_not_multiple_of_minimum_is_rejected` · `test_blank_formset_is_rejected` | VC10, VC12, VC13, VC14, VC5 |

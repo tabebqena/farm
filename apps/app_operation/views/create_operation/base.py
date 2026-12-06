@@ -24,6 +24,7 @@ from apps.app_entity.models.category import (
     FinancialCategory,
 )
 from apps.app_inventory.forms import InvoiceItemCreateFormSet, InvoiceItemSelectFormSet
+from apps.app_operation.amounts import line_total
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import PROXY_MAP, get_canonical_type
 from apps.app_operation.validators import OperationDataValidator
@@ -37,7 +38,15 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
-def _build_formset(proxy_cls, data=None, instance=None, project=None, is_birth=False):
+def _build_formset(
+    proxy_cls,
+    data=None,
+    instance=None,
+    project=None,
+    is_birth=False,
+    operation_type=None,
+    as_of=None,
+):
     """Return the correct formset class for this operation, bound or unbound."""
     if proxy_cls.creates_assets:
         return (
@@ -49,10 +58,18 @@ def _build_formset(proxy_cls, data=None, instance=None, project=None, is_birth=F
                 instance=instance, project=project, is_birth=is_birth
             )
         )
+    formset_kwargs = {
+        "entity": project,
+        "operation_type": operation_type,
+        "as_of": as_of,
+        # Only the consumption picker is stock-aware: it lists the project's
+        # consumable on-hand products and caps each line at the available qty.
+        "enforce_availability": operation_type == OperationType.CONSUMPTION,
+    }
     return (
-        InvoiceItemSelectFormSet(data, instance=instance)
+        InvoiceItemSelectFormSet(data, instance=instance, **formset_kwargs)
         if data is not None
-        else InvoiceItemSelectFormSet(instance=instance)
+        else InvoiceItemSelectFormSet(instance=instance, **formset_kwargs)
     )
 
 
@@ -61,7 +78,7 @@ def _compute_amount(has_invoice, formset, raw_amount):
     if has_invoice and formset:
         return sum(
             (
-                f.cleaned_data["quantity"] * f.cleaned_data["unit_price"]
+                line_total(f.cleaned_data["quantity"], f.cleaned_data["unit_price"])
                 for f in formset
                 if f.cleaned_data and not f.cleaned_data.get("DELETE")
             ),
@@ -195,7 +212,7 @@ class OperationCreateView(View):
         selected_category_id = parsed.selected_category_id
 
         # ── 2. Create & validate formset ──────────────────────────────
-        formset = self._make_formset(data=request.POST)
+        formset = self._make_formset(data=request.POST, as_of=date_val)
         error_response = self._validate_formset(
             request,
             formset,
@@ -362,7 +379,7 @@ class OperationCreateView(View):
 
     # ---- view helpers (no business logic) -----------------------------------
 
-    def _make_formset(self, data=None, instance=None):
+    def _make_formset(self, data=None, instance=None, as_of=None):
         """Build the invoice-item formset (or None for non-invoice operations)."""
         if not self.has_invoice:
             return None
@@ -372,6 +389,8 @@ class OperationCreateView(View):
             instance=instance or self.proxy_cls(),
             project=self.project,
             is_birth=self.canonical_op_type == OperationType.BIRTH,
+            operation_type=self.canonical_op_type,
+            as_of=as_of,
         )
 
     def _compute_amount(self, formset, raw_amount):

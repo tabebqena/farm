@@ -15,6 +15,7 @@ from django.utils.translation import gettext_lazy as _
 from apps.app_base.batch import Origin
 from apps.app_base.form_logging import LoggingFormMixin
 from apps.app_operation.models.operation import Operation
+from apps.app_operation.models.operation_type import OperationType
 
 from .models import (
     InventoryMovementLine,
@@ -385,6 +386,40 @@ InvoiceItemCreateFormSet = forms.inlineformset_factory(
 # ---------------------------------------------------------------------------
 
 
+class ProductSelect(forms.Select):
+    """Select widget that stamps each Product option with its on-hand quantity,
+    unit, quantity step and carried price.
+
+    The consumption create form uses these attributes to show the maximum
+    allowed quantity, cap the qty input (``max``/``step``) and prefill the unit
+    price — mirroring the one-step ``quick_consume`` form.
+    """
+
+    def __init__(self, *args, **kwargs):
+        self.product_limits = {}
+        super().__init__(*args, **kwargs)
+
+    def create_option(
+        self, name, value, label, selected, index, subindex=None, attrs=None
+    ):
+        option = super().create_option(
+            name, value, label, selected, index, subindex=subindex, attrs=attrs
+        )
+        if value:
+            pk = str(value.value if hasattr(value, "value") else value)
+            limits = self.product_limits.get(pk)
+            if limits:
+                option["attrs"].update(
+                    {
+                        "data-available": limits["available"],
+                        "data-unit": limits["unit"],
+                        "data-step": limits["step"],
+                        "data-price": limits["price"],
+                    }
+                )
+        return option
+
+
 class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
     """
     One row = one existing Product being referenced (sold / died / gained / lost).
@@ -393,13 +428,21 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
 
     Pass ``entity`` (the owning project) to restrict the selectable products to
     those belonging to that entity — prevents moving another project's stock.
+
+    For a CONSUMPTION form pass ``operation_type=CONSUMPTION`` and
+    ``enforce_availability=True``: the dropdown is then restricted to the
+    project's consumable (FEED/MEDICINE + ``can_be_consumed``) products that are
+    physically on hand as of ``as_of``, each option shows its usable name and
+    available quantity, and the row rejects over-consumption.
     """
 
     selected_product = forms.ModelChoiceField(
         queryset=Product.objects.select_related("product_template").all(),
         label="Animal / Product",
         empty_label="— select —",
-        widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
+        widget=ProductSelect(
+            attrs={"class": "form-select form-select-sm product-select"}
+        ),
     )
 
     class Meta:
@@ -428,31 +471,92 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
             ),
         }
 
-    def __init__(self, *args, entity=None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        entity=None,
+        operation_type=None,
+        as_of=None,
+        enforce_availability=False,
+        availability=None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.entity = entity
-        if entity is not None:
-            # TODO(consumption): filter by consumability too — for the full
-            # consumption create form (CONSUMPTION) the spec
-            # (docs/specs/operations/op_19_consumption.md §8) says selectable
-            # products must be FEED/MEDICINE **and** can_be_consumed=True, and
-            # that ANIMAL templates are "never selectable". Today the queryset
-            # is only ownership-filtered, so ANIMAL / non-consumable FEED
-            # products appear in the dropdown and are rejected only on submit
-            # via InvoiceItem.clean()/accepts_operation(). Restrict the
-            # queryset with product_template__accepts_operation for CONSUMPTION
-            # (mirror the quick_consume guard in apps/app_inventory/views.py).
-            #
-            # TODO(death): same gap for DEATH — the spec
-            # (docs/specs/operations/op_18_death.md §8) says selectable products
-            # must be ANIMAL **and** can_die=True (accepts_operation(DEATH)) and
-            # the picker should offer only the project's active on-hand stock.
-            # Today the queryset is ownership-filtered only, so FEED / inactive /
-            # obligated-only / zero-on-hand products are offered and rejected
-            # only on submit via InvoiceItem.clean()/InventoryMovementLine.clean().
-            self.fields["selected_product"].queryset = (
-                Product.objects.filter(entity=entity).select_related("product_template")
-            )
+        self.operation_type = operation_type
+        self.as_of = as_of or date.today()
+        # Consumption-only: filter the picker to consumable on-hand products
+        # and validate quantity against what is physically present.
+        self.enforce_availability = bool(
+            enforce_availability and operation_type == OperationType.CONSUMPTION
+        )
+        self.availability = dict(availability or {})
+        self.product_limits = {}
+        self._configure_product_field()
+
+    def _configure_product_field(self):
+        """Restrict the product choices and attach labels/limits to the widget."""
+        field = self.fields["selected_product"]
+        qs = field.queryset
+
+        if self.entity is not None:
+            qs = qs.filter(entity=self.entity)
+
+        if self.enforce_availability:
+            # Consumable natures mirror ProductTemplate.accepts_operation:
+            # FEED/MEDICINE are the only natures CONSUMPTION is allowed for,
+            # and can_be_consumed gates it further. Only physically present
+            # products (movement-based on-hand > 0) are selectable.
+            consumable_natures = [
+                nature
+                for nature, allowed in ProductTemplate._ALLOWED_OP_TYPES.items()
+                if OperationType.CONSUMPTION in allowed
+            ]
+            if not self.availability:
+                from apps.app_inventory.stock import portfolio_queryset
+
+                self.availability = {
+                    product.pk: product.stock_quantity
+                    for product in portfolio_queryset(self.entity, as_of=self.as_of)
+                }
+            qs = qs.filter(
+                product_template__nature__in=consumable_natures,
+                product_template__can_be_consumed=True,
+                pk__in=list(self.availability),
+            ).order_by("product_template__name", "unique_id")
+
+        field.queryset = qs
+
+        if self.enforce_availability:
+            self.product_limits = {}
+            for product in qs:
+                template = product.product_template
+                available = self.availability.get(
+                    product.pk, Decimal("0.00")
+                )
+                step = template.minimum_quantity or Decimal("0.01")
+                self.product_limits[str(product.pk)] = {
+                    "available": f"{available:.2f}",
+                    "unit": template.default_unit,
+                    "step": f"{step:.2f}",
+                    "price": f"{product.unit_price:.2f}",
+                }
+            field.widget.product_limits = self.product_limits
+            field.label_from_instance = self._consumption_label
+
+    def _consumption_label(self, product):
+        """Useful option label: template name, tag (if any) and available qty."""
+        available = self.availability.get(product.pk)
+        if available is None:
+            return product.product_template.name
+        name = product.product_template.name
+        if product.unique_id:
+            name = f"{name} [{product.unique_id}]"
+        return _("%(name)s — %(qty)s %(unit)s available") % {
+            "name": name,
+            "qty": f"{available:.2f}",
+            "unit": product.product_template.default_unit,
+        }
 
     def clean(self):
         cleaned = super().clean()
@@ -475,22 +579,100 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
                 return cleaned
             # Derive the required ProductTemplate FK from the selected Product
             self.instance.product_template = product.product_template
+            if self.enforce_availability:
+                self._validate_consumption_quantity(product, cleaned)
         return cleaned
+
+    def _validate_consumption_quantity(self, product, cleaned):
+        """Reject a line that over-consumes or breaks the quantity increment."""
+        quantity = cleaned.get("quantity")
+        if quantity is None:
+            return
+        available = self.availability.get(product.pk, Decimal("0.00"))
+        if quantity > available:
+            self.add_error(
+                "quantity",
+                _(
+                    "Insufficient stock: %(qty)s requested but only %(avail)s "
+                    "available for '%(p)s'."
+                )
+                % {"qty": quantity, "avail": available, "p": product},
+            )
+            return
+        min_qty = product.product_template.minimum_quantity
+        if min_qty and min_qty > 0 and (quantity % min_qty) != 0:
+            self.add_error(
+                "quantity",
+                _(
+                    "Quantity %(qty)s must be a multiple of the minimum "
+                    "increment %(min)s for '%(p)s'."
+                )
+                % {"qty": quantity, "min": min_qty, "p": product},
+            )
 
 
 class BaseInvoiceItemSelectFormSet(
     BatchOriginInvoiceItemFormsetMixin, forms.BaseInlineFormSet
 ):
-    """Passes the owning ``entity`` down to each InvoiceItemSelectForm."""
+    """Passes the owning entity and the consumption availability down to each
+    InvoiceItemSelectForm; enforces one line per product."""
 
-    def __init__(self, *args, entity=None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        entity=None,
+        operation_type=None,
+        as_of=None,
+        enforce_availability=False,
+        **kwargs,
+    ):
         self.entity = entity
+        self.operation_type = operation_type
+        self.as_of = as_of or date.today()
+        self.enforce_availability = bool(
+            enforce_availability and operation_type == OperationType.CONSUMPTION
+        )
+        self.availability = {}
+        if self.enforce_availability and entity is not None:
+            from apps.app_inventory.stock import portfolio_queryset
+
+            self.availability = {
+                product.pk: product.stock_quantity
+                for product in portfolio_queryset(entity, as_of=self.as_of)
+            }
         super().__init__(*args, **kwargs)
 
     def get_form_kwargs(self, index):
         kwargs = super().get_form_kwargs(index)
-        kwargs["entity"] = self.entity
+        kwargs.update(
+            entity=self.entity,
+            operation_type=self.operation_type,
+            as_of=self.as_of,
+            enforce_availability=self.enforce_availability,
+            availability=self.availability,
+        )
         return kwargs
+
+    def clean(self):
+        super().clean()
+        if not self.enforce_availability:
+            return
+        # One product per operation: consuming the same product on two lines is
+        # ambiguous for the stock movement and makes the cap harder to read.
+        seen = set()
+        for form in self.forms:
+            cleaned = getattr(form, "cleaned_data", None)
+            if not cleaned or cleaned.get("DELETE"):
+                continue
+            product = cleaned.get("selected_product")
+            if not product:
+                continue
+            if product.pk in seen:
+                form.add_error(
+                    "selected_product",
+                    _("'%(p)s' is already selected on another line.") % {"p": product},
+                )
+            seen.add(product.pk)
 
 
 InvoiceItemSelectFormSet = forms.inlineformset_factory(

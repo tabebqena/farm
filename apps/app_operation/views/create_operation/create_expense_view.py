@@ -26,7 +26,7 @@ class ExpenseCreateView(OperationCreateView):
     proxy_cls = ExpenseOperation
     formset_error_message = _("Please check the expense lines for errors.")
 
-    def _make_formset(self, data=None, instance=None):
+    def _make_formset(self, data=None, instance=None, as_of=None):
         if data is not None:
             data = normalize_expense_lines_data(data)
         return ExpenseLineFormSet(

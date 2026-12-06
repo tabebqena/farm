@@ -263,7 +263,8 @@ Movement lines are created automatically by the operation (`save_inventory` → 
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | WC1 | Availability | `qty ≤ movement_state(product, as_of=date)["quantity"]` | `ValidationError` | `"Insufficient stock: …"` | [`_validate_availability`](../../../apps/app_inventory/models.py:1060) | [`test_death_movement_rejects_qty_beyond_on_hand`](../../../apps/app_inventory/tests/test_inventory_movement.py:497) / [`test_consumption_movement_rejects_qty_beyond_on_hand`](../../../apps/app_inventory/tests/test_inventory_movement.py:504) |
 | WC2 | Equal-to-on-hand allowed | `qty == available` | passes | — | [`_validate_availability`](../../../apps/app_inventory/models.py:1060) | [`test_death_movement_accepts_qty_equal_to_on_hand`](../../../apps/app_inventory/tests/test_inventory_movement.py:523) |
-| WC3 | Nature / flag gating | template `accepts_operation(DEATH|CONSUMPTION)` | op create fails | `"…cannot be used in a … operation."` | `InvoiceItem.clean` / `ProductTemplate.accepts_operation` | quick-consume suite (WC3 in §5.4) |
+| WC3 | Nature / flag gating | template `accepts_operation(DEATH|CONSUMPTION)` | op create fails | `"…cannot be used in a … operation."` | `InvoiceItem.clean` / `ProductTemplate.accepts_operation` | quick-consume suite (WC3 in §5.4) / `test_views_consumption_create_form` (picker filters consumption) |
+| WC4 | One line per product (consumption create form) | each product selected on at most one row | row error, no operation | `"'…' is already selected on another line."` | `BaseInvoiceItemSelectFormSet.clean` | [`test_duplicate_product_lines_are_rejected`](../../../apps/app_operation/tests/views/test_views_consumption_create_form.py) |
 
 #### 5.3.2 Success effects
 
@@ -381,6 +382,7 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 | Live stock cards | the single per-product display: only products with a **positive movement quantity as of today** (`portfolio_queryset`); the card shows the movement-based quantity/value (never the nominal `Product.quantity`); search by template name or tag; server-side paginated |
 | Obligated outbound | aggregate warning from `obligated_outbound_qty` (inventory-side pending outbound only — no phantom obligation for the buyer side of an internal sale) |
 | Quick-consume form | inline on each active consumable card → `POST /stock/consume/` |
+| Consumption create form | `GET/POST /<project_pk>/consumption/create` → the generic multi-line create form; the picker lists only the project's consumable on-hand products with their available quantity (max allowed), prefills the carried price, caps the qty input, and rejects over-cap / duplicate-product rows before creation (op_14 §5.1.4) |
 | Stock history route | `GET /entity/<entity_pk>/stock/history/` → [`stock_history`](../../../apps/app_inventory/views.py:173) |
 | History filters | direction (IN/OUT, reversal-aware), op type, search (tag/template), date range; IN/OUT counts; pending inbound/outbound panels; server-side pagination (only the current page is classified) |
 | Product detail route | `GET /products/<pk>/` → [`product_detail`](../../../apps/app_inventory/views.py:454) — physical presence via `movement_state` |
@@ -403,7 +405,7 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 
 **dispatch — effects:** DS1 movement line · DS2 seller stock − · DS3 buyer receipt + · DS4 product SOLD · DS5 pending outbound ↓
 
-**write off — validation:** WC1 availability always enforced · WC2 equal-to-on-hand allowed · WC3 nature/flag gating · **effects:** WS1 auto movement line · WS2 product DEAD/CONSUMED · WS3 stock nets to 0
+**write off — validation:** WC1 availability always enforced · WC2 equal-to-on-hand allowed · WC3 nature/flag gating · WC4 one line per product (consumption create form) · **effects:** WS1 auto movement line · WS2 product DEAD/CONSUMED · WS3 stock nets to 0
 
 **consume (quick) — validation:** QC1 staff · QC2 ownership · QC3 consumable nature/flag · QC4 qty/price parse + finite + positive · QC5 availability · QC6 unit increment · QC7 valid date · QC8 unit price positive · **effects:** QS1 full pipeline · QS2 partial leaves remainder · QS3 over-consume creates nothing · QS4 inline form rendered
 
@@ -459,6 +461,8 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 | Quick consume | [`test_quick_consume_rejects_non_consumable_flag`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:237) | QC3 (flag) |
 | Quick consume | [`test_quick_consume_rejects_product_not_in_entity`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:277) | QC2 |
 | Quick consume (UI) | [`test_stock_detail_renders_quick_consume_form`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:143) | QS4 |
+| Consumption create form (picker) | [`test_views_consumption_create_form.py`](../../../apps/app_operation/tests/views/test_views_consumption_create_form.py) | WC3, WC4, max allowed / useful labels |
+| Consumption create form (POST) | [`test_views_consumption_create_form.py`](../../../apps/app_operation/tests/views/test_views_consumption_create_form.py) | WC1, WC3, WC4 (multi-line batch) |
 | Stock detail view | [`test_views_get_stock_detail_view.py`](../../../apps/app_inventory/tests/test_views_get_stock_detail_view.py) | view contract (§8) |
 | Stock history view | [`test_views_get_stock_history_view.py`](../../../apps/app_inventory/tests/test_views_get_stock_history_view.py) | view contract (§8) |
 | Product valuation | [`test_product.py`](../../../apps/app_inventory/tests/test_product.py:195) | `current_value` basis (+ capital gain/loss) |

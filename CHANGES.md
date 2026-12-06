@@ -15,6 +15,29 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Consumption create form: consumable picker, max allowed, one line per product
+
+### Added
+- The consumption create form (`/<project>/consumption/create`, the multi-line
+  aggregator with **Add Item**) now lists **only** the project's consumable
+  products — FEED/MEDICINE with `can_be_consumed=True` — that are physically on
+  hand as of the form date. Options use a useful label
+  (`"Feed Mix — 120.00 Kg available"`) instead of `Product object (N)`.
+- Each option exposes the **max allowed** quantity: the qty input is capped
+  (`min`/`step`/`max`), the available quantity is shown under the field, the
+  carried unit price is prefilled (editable), and products already chosen on
+  another line are disabled in the remaining dropdowns.
+- Server-side selection guards: a row above the available quantity, a quantity
+  off the template's minimum increment, or the same product on two rows is
+  rejected before the operation is created (no partial write-off).
+
+### Fixed
+- Operation amounts computed from the generic create form now round each line
+  to cents (`line_total`) before summing, so decimal quantities (e.g. `2.50 Kg`)
+  no longer fail validation with "no more than 2 decimal places".
+
+---
+
 ## 2026-12-07 — Stock view hardening: correct obligations, one quantity, fixed query cost
 
 ### Fixed

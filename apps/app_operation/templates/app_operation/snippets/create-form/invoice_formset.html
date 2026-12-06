@@ -99,6 +99,7 @@
                     {% endfor %}
                   </div>
                 {% endif %}
+                <div class="js-available-hint small text-muted mt-1" hidden></div>
                 <div class="js-quantity-error invalid-feedback d-block small text-danger" hidden></div>
               </div>
               <div class="col-5 col-md-4">
@@ -134,6 +135,11 @@
     {% if formset.errors %}
       <div class="alert alert-danger mt-3">{{ formset.errors }}</div>
     {% endif %}
+    {% if formset.non_form_errors %}
+      <div class="alert alert-danger mt-3">
+        {% for error in formset.non_form_errors %}<div>{{ error }}</div>{% endfor %}
+      </div>
+    {% endif %}
   </div>
 {% endif %}
 
@@ -158,6 +164,158 @@
           toggleUniqueId(e.target)
         }
       })
+    })
+  })()
+</script>
+
+{# ------------------------------------------------------------------ #}
+{# Consumption availability: show the max allowed, cap the qty input,  #}
+{# prefill the carried price and block duplicate product selection.    #}
+{# Options carry data-available/data-unit/data-step/data-price only on #}
+{# the CONSUMPTION create form; everywhere else this script is inert.  #}
+{# ------------------------------------------------------------------ #}
+<script>
+  ;(function () {
+    function selectedOption(select) {
+      return select && select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null
+    }
+
+    function isDeleted(row) {
+      if (row.classList.contains('d-none')) return true
+      var cb = row.querySelector('input[type="checkbox"][name$="-DELETE"]')
+      return !!(cb && cb.checked)
+    }
+
+    function visibleRows(body) {
+      return Array.prototype.filter.call(
+        body.querySelectorAll('.item-row'),
+        function (row) { return !isDeleted(row) }
+      )
+    }
+
+    function selectedValue(row) {
+      var sel = row.querySelector('select[name$="-selected_product"]')
+      return sel && sel.value ? sel.value : ''
+    }
+
+    function applyLimits(row) {
+      var sel = row.querySelector('select[name$="-selected_product"]')
+      var qty = row.querySelector('.qty-input')
+      var price = row.querySelector('.price-input')
+      var hint = row.querySelector('.js-available-hint')
+      var opt = selectedOption(sel)
+
+      if (!sel || !opt || opt.dataset.available === undefined) {
+        if (qty) {
+          qty.removeAttribute('max')
+          qty.removeAttribute('min')
+          qty.removeAttribute('step')
+        }
+        if (hint) { hint.hidden = true; hint.textContent = '' }
+        return
+      }
+
+      var step = parseFloat(opt.dataset.step || '0.01')
+      if (qty) {
+        qty.min = step
+        qty.step = step
+        if (!qty.value || parseFloat(qty.value) < step) qty.value = step
+      }
+      // Prefill the carried price only when the user has not typed one.
+      if (price && !price.value) price.value = opt.dataset.price || ''
+      if (hint) {
+        hint.hidden = false
+        hint.textContent = '{% trans "Available" %}: ' + opt.dataset.available + ' ' + (opt.dataset.unit || '')
+      }
+    }
+
+    function refreshRows(body) {
+      var rows = visibleRows(body)
+      var counts = {}
+
+      // Disable products already chosen on another line.
+      rows.forEach(function (row) {
+        var sel = row.querySelector('select[name$="-selected_product"]')
+        if (!sel) return
+        Array.prototype.forEach.call(sel.options, function (opt) {
+          if (!opt.value) return
+          var usedElsewhere = false
+          rows.forEach(function (other) {
+            if (other !== row && selectedValue(other) === opt.value) usedElsewhere = true
+          })
+          // Keep the row's own current selection enabled; it is blocked below.
+          opt.disabled = usedElsewhere && opt.value !== sel.value
+        })
+      })
+
+      rows.forEach(function (row) {
+        var value = selectedValue(row)
+        if (value) counts[value] = (counts[value] || 0) + 1
+      })
+
+      rows.forEach(function (row) {
+        var sel = row.querySelector('select[name$="-selected_product"]')
+        var qty = row.querySelector('.qty-input')
+        var opt = selectedOption(sel)
+        if (!sel || !opt || opt.dataset.available === undefined) {
+          sel && sel.setCustomValidity('')
+          return
+        }
+
+        // Duplicate selection is invalid until one of the lines changes.
+        var duplicate = selectedValue(row) && counts[selectedValue(row)] > 1
+        sel.setCustomValidity(duplicate
+          ? '{% trans "This product is already selected on another line." %}'
+          : '')
+
+        // qty max = available minus quantities on other lines of the same product.
+        var available = parseFloat(opt.dataset.available)
+        var others = 0
+        rows.forEach(function (other) {
+          if (other !== row && selectedValue(other) === selectedValue(row)) {
+            var otherQty = other.querySelector('.qty-input')
+            others += otherQty ? (parseFloat(otherQty.value) || 0) : 0
+          }
+        })
+        if (qty) qty.max = Math.max(0, available - others)
+      })
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      var body = document.getElementById('item-formset-body')
+      if (!body) return
+
+      body.querySelectorAll('.item-row').forEach(applyLimits)
+      refreshRows(body)
+
+      body.addEventListener('change', function (e) {
+        if (!e.target.matches('select[name$="-selected_product"]')) return
+        var row = e.target.closest('.item-row')
+        if (row) applyLimits(row)
+        refreshRows(body)
+        if (window.AmountInput) {
+          var event = new Event('input', { bubbles: true })
+          var qty = row && row.querySelector('.qty-input')
+          if (qty) qty.dispatchEvent(event)
+        }
+      })
+
+      body.addEventListener('input', function (e) {
+        if (e.target.classList.contains('qty-input')) refreshRows(body)
+      })
+
+      body.addEventListener('click', function (e) {
+        if (e.target.closest('.remove-row')) refreshRows(body)
+      })
+
+      var addBtn = document.getElementById('add-item-row')
+      if (addBtn) {
+        addBtn.addEventListener('click', function () {
+          // operation-formset.js appends the clone synchronously; re-sync the
+          // options/max after it has done so.
+          window.setTimeout(function () { refreshRows(body) }, 0)
+        })
+      }
     })
   })()
 </script>
