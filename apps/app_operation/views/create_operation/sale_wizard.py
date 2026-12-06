@@ -153,8 +153,14 @@ def sale_select_product_view(request, pk):
     for p in products:
         if p.status != Product.Status.ACTIVE:
             continue
+        available = portfolio[p.pk]
         by_template.setdefault(p.product_template, []).append(
-            {"product": p, "available": portfolio[p.pk]}
+            {
+                "product": p,
+                "available": available,
+                "unit_price": p.unit_price,
+                "total_price": p.unit_price * available,
+            }
         )
     templates = sorted(by_template.items(), key=lambda kv: (kv[0].nature, kv[0].name))
 

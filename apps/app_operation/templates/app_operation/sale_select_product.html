@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load i18n %}
+{% load money %}
 
 {% block content %}
 <div class="container-fluid mt-4">
@@ -41,6 +42,8 @@
                             <th>{% trans "Tag / ID" %}</th>
                             <th>{% trans "Available" %}</th>
                             <th>{% trans "Unit" %}</th>
+                            <th>{% trans "Unit Price" %}</th>
+                            <th>{% trans "Total" %}</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -56,6 +59,8 @@
                             </td>
                             <td>{{ row.available }}</td>
                             <td>{{ template.default_unit }}</td>
+                            <td>{{ row.unit_price|money }}</td>
+                            <td>{{ row.total_price|money }}</td>
                             <td class="text-end">
                                 <a href="{% url 'sale_add_item' pk=project.pk %}?product_id={{ row.product.pk }}"
                                    class="btn btn-sm btn-outline-primary">{% trans "Add to Sale" %}</a>
@@ -63,7 +68,7 @@
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="4" class="text-muted">{% trans "No stock for this product." %}</td>
+                            <td colspan="6" class="text-muted">{% trans "No stock for this product." %}</td>
                         </tr>
                         {% endfor %}
                     </tbody>

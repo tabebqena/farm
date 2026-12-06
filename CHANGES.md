@@ -15,6 +15,18 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-06 — Unit and total price on the sale stock picker
+
+### Changed
+- The sale wizard's **Select Product from Stock** page
+  (`/<project_pk>/sale/invoice/select-product/`) now shows each row's
+  **Unit Price** and **Total** (unit price × available quantity). Individually
+  tracked animals hold one head per row, so their total equals their unit price.
+
+### Tests
+- Added `SaleSelectProductViewTest`, covering a commodity row (10 × E£ 100 =
+  E£ 1,000) and an animal row (1 × E£ 250 = E£ 250).
+
 ## 2026-12-06 — Searchable, alphabetically sorted category picker on expense lines
 
 ### Changed
