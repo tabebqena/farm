@@ -327,7 +327,7 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | Create route | `POST/GET /<project_pk>/expense/create` → `ExpenseCreateView` (dedicated; listed above the generic create route) |
 | Source selection | the **Project** from the URL (`_source_role="url"`); no picker |
 | Destination selection | the single **World** entity (`_dest_role="world"`, auto) — no secondary-entity field |
-| Lines | **required** formset (`ExpenseLineFormSet`, prefix `lines`): one row per expense with a description, a **category** dropdown of the project's linked (active) categories and an amount; at least one row (VC13) |
+| Lines | **required** formset (`ExpenseLineFormSet`, prefix `lines`): one row per expense with a description, a **category** dropdown of the project's linked (active) categories and an amount; at least one row (VC13). The dropdown is ordered alphabetically by name and filters as you type in the browser (`static/js/searchable-select.js`) |
 | Amount | computed as the sum of the submitted line amounts (no raw amount input; the field is read-only) and validated > 0 at model; `Σ lines == amount` re-verified at model (VC13d) |
 | POST parsing | `OperationDataValidator` — date format, description, `amount_paid` (no operation-level category) |
 | Pay | `POST payment/<pk>/create` → `record_transaction_payment` — partial or full payment; per-payment balance guard |

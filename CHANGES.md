@@ -15,6 +15,25 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-06 — Searchable, alphabetically sorted category picker on expense lines
+
+### Changed
+- The financial-category dropdown on each **Expense** line is now ordered
+  alphabetically by name and filters its options as you type (case-insensitive
+  substring match). The picker supports mouse selection and keyboard navigation
+  (↑/↓, Enter, Esc) and keeps the native `<select>` as the submitted control,
+  so POST payloads and server-side validation are unchanged.
+- Added the dependency-free `static/js/searchable-select.js`; the enhancement is
+  re-applied to rows added through **Add Line** and works in the RTL layout.
+
+### Tests
+- `ExpenseCreateViewTests.test_get_sorts_line_categories_alphabetically` covers
+  the alphabetical ordering.
+- `ExpenseCreateViewTests.test_get_marks_line_category_as_searchable` covers the
+  searchable widget markup and script include.
+
+---
+
 ## 2026-12-06 — Filterable product-template picker in the purchase wizard
 
 ### Added

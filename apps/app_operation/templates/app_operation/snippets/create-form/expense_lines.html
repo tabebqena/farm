@@ -1,4 +1,5 @@
 {% load i18n %}
+{% load static %}
 {% if formset %}
   <div class="col-12">
     {{ formset.management_form }}
@@ -68,6 +69,7 @@
     {% endif %}
   </div>
 
+  <script src="{% static 'js/searchable-select.js' %}"></script>
   <script>
     ;(function () {
       document.addEventListener('DOMContentLoaded', function () {
@@ -139,6 +141,7 @@
             newRow.classList.remove('d-none')
             body.appendChild(newRow)
             totalForms.value = newIndex + 1
+            if (window.SearchableSelect) window.SearchableSelect.enhance(newRow)
           })
         }
 

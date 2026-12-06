@@ -72,6 +72,24 @@ class ExpenseCreateViewTests(TestCase):
         self.assertIn("lines-0-description", content)
         self.assertIn(self.category.name, content)
 
+    def test_get_marks_line_category_as_searchable(self):
+        """Each line category select is upgraded to the type-to-filter picker."""
+        content = self.client.get(self.url).content.decode()
+
+        self.assertIn('data-searchable="true"', content)
+        self.assertIn("js/searchable-select.js", content)
+
+    def test_get_sorts_line_categories_alphabetically(self):
+        """The category dropdown lists the project's active categories A→Z."""
+        _make_category(self.project, name="Zebra supplies")
+        _make_category(self.project, name="Alpha supplies")
+
+        response = self.client.get(self.url)
+
+        queryset = response.context["formset"].forms[0].fields["category"].queryset
+        names = list(queryset.values_list("name", flat=True))
+        self.assertEqual(names, ["Alpha supplies", "Fuel", "Zebra supplies"])
+
     def test_get_is_marked_no_store(self):
         """The create page is never cached, so returning to it (e.g. the browser
         back button) renders a blank form instead of the previous submission."""

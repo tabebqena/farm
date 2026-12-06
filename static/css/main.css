@@ -398,6 +398,44 @@ body {
 
 
 /* ================================================================
+   Searchable select (static/js/searchable-select.js)
+   ================================================================ */
+.searchable-select {
+    position: relative;
+}
+
+.searchable-select .searchable-select-menu {
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    margin-top: 0.125rem;
+    z-index: 1050;
+    max-height: 16rem;
+    overflow-y: auto;
+}
+
+.searchable-select .searchable-select-option {
+    white-space: normal;
+}
+
+.searchable-select .searchable-select-option.is-selected {
+    font-weight: 600;
+}
+
+.searchable-select .searchable-select-option.active,
+.searchable-select .searchable-select-option:active {
+    background-color: var(--primary-color);
+    color: #fff;
+}
+
+.searchable-select .searchable-select-empty {
+    padding: 0.375rem 1rem;
+    color: #6c757d;
+    font-size: 0.875rem;
+}
+
+
+/* ================================================================
    RTL Support - Icon Flipping
    ================================================================ */
 [dir="rtl"] .bi-chevron-left,

@@ -480,7 +480,15 @@ class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
         queryset=FinancialCategory.objects.none(),
         empty_label="— select —",
         widget=forms.Select(
-            attrs={"class": "form-select form-select-sm", "autocomplete": "off"}
+            attrs={
+                "class": "form-select form-select-sm",
+                "autocomplete": "off",
+                # Enhanced by static/js/searchable-select.js into a type-to-filter
+                # dropdown; the native select stays the submitted value.
+                "data-searchable": "true",
+                "data-no-results": _("No matches"),
+                "data-required-message": _("Please select a category from the list."),
+            }
         ),
     )
 
@@ -514,7 +522,7 @@ class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
             self.fields["category"].queryset = FinancialCategory.objects.filter(
                 entities_relations__entity=project,
                 entities_relations__is_active=True,
-            )
+            ).order_by("name")
 
 
 class BaseExpenseLineFormSet(BaseModelFormSet):
