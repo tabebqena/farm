@@ -170,3 +170,27 @@ class SaleSelectProductViewTest(TestCase):
             response.context["tracking_choices"],
             ProductTemplate.TrackingMode.choices,
         )
+
+    def test_row_links_to_originating_invoice_item(self):
+        """Each stocked row links to the invoice item that received it."""
+        commodity = ProductTemplate.objects.create(
+            name="Hay",
+            nature=ProductTemplate.Nature.FEED,
+            sub_category="Feed",
+            default_unit="Kg",
+        )
+        product = self._stocked_product(
+            commodity, quantity="10", unit_price="100.00"
+        )
+        item = product.invoice_items.select_related("operation").get()
+
+        response = self._get_page()
+
+        self.assertEqual(response.status_code, 200)
+        rows = response.context["templates"][0][1]
+        self.assertEqual(rows[0]["invoice_item"], item)
+        self.assertContains(
+            response,
+            f'{reverse("invoice_items_list_view", args=[item.operation_id])}'
+            f"#item-{item.pk}",
+        )

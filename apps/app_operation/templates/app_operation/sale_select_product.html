@@ -108,9 +108,18 @@
                             <td>{{ template.default_unit }}</td>
                             <td>{{ row.unit_price|money }}</td>
                             <td>{{ row.total_price|money }}</td>
-                            <td class="text-end">
-                                <a href="{% url 'sale_add_item' pk=project.pk %}?product_id={{ row.product.pk }}"
-                                   class="btn btn-sm btn-outline-primary">{% trans "Add to Sale" %}</a>
+                            <td class="text-end text-nowrap">
+                                <div class="d-inline-flex gap-1">
+                                    {% if row.invoice_item %}
+                                    <a href="{% url 'invoice_items_list_view' row.invoice_item.operation_id %}#item-{{ row.invoice_item.pk }}"
+                                       class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-file-earmark-text"></i>
+                                        {% trans "Invoice Item" %}
+                                    </a>
+                                    {% endif %}
+                                    <a href="{% url 'sale_add_item' pk=project.pk %}?product_id={{ row.product.pk }}"
+                                       class="btn btn-sm btn-outline-primary">{% trans "Add to Sale" %}</a>
+                                </div>
                             </td>
                         </tr>
                         {% empty %}

@@ -15,6 +15,18 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-06 — Invoice-item link on the sale stock picker rows
+
+### Changed
+- Each row on the sale wizard's **Select Product from Stock** page now has an
+  **Invoice Item** link to the purchase/birth invoice line that received the
+  stock (the operation's invoice-items page, anchored at that item). Reversed
+  inbound operations are ignored; rows without one show only **Add to Sale**.
+
+### Tests
+- `SaleSelectProductViewTest.test_row_links_to_originating_invoice_item` covers
+  the row's invoice-item link and its anchor.
+
 ## 2026-12-06 — Client-side filter on the sale stock picker
 
 ### Changed

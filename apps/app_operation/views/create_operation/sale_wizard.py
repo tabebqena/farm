@@ -21,13 +21,16 @@ from apps.app_operation.forms import (
     SaleWizardStep2Form,
     SaleWizardStep3Form,
 )
-from apps.app_operation.models import SaleOperation
+from apps.app_operation.models import OperationType, SaleOperation
 
 from .wizard_base import Wizard
 
 # ---------------------------------------------------------------------------
 # Wizard config
 # ---------------------------------------------------------------------------
+
+#: Operation types that bring stock INTO an entity (the receiving side).
+_INBOUND_OPERATION_TYPES = (OperationType.PURCHASE, OperationType.BIRTH)
 
 STEPS = {
     1: {"name": _("Basic Info"), "title": _("Sale — Basic Information")},
@@ -61,6 +64,29 @@ def _get_project_product(project, product_id):
         return Product.objects.get(pk=product_id, entity=project)
     except Product.DoesNotExist:
         return None
+
+
+def _inbound_invoice_item(product):
+    """Active inbound invoice item that brought *product* into stock.
+
+    A product can be linked to several invoice items over its lifecycle (the
+    sale or death/consumption that disposed of it, for example). The picker
+    links the purchase/birth line that received it, skipping reversed
+    operations; returns ``None`` when no such line exists.
+    """
+    items = [
+        item
+        for item in product.invoice_items.all()
+        if item.operation.operation_type in _INBOUND_OPERATION_TYPES
+        and item.operation.reversal_of_id is None
+        and getattr(item.operation, "reversed_by", None) is None
+    ]
+    if not items:
+        return None
+    return max(
+        items,
+        key=lambda item: (item.operation.date, item.operation.created_at, item.pk),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +171,7 @@ def sale_select_product_view(request, pk):
     products = (
         Product.objects.filter(entity=project, pk__in=product_ids)
         .select_related("product_template")
+        .prefetch_related("invoice_items__operation")
         .order_by("product_template__nature", "product_template__name", "pk")
     )
 
@@ -160,6 +187,7 @@ def sale_select_product_view(request, pk):
                 "available": available,
                 "unit_price": p.unit_price,
                 "total_price": p.unit_price * available,
+                "invoice_item": _inbound_invoice_item(p),
             }
         )
     templates = sorted(by_template.items(), key=lambda kv: (kv[0].nature, kv[0].name))
