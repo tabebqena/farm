@@ -436,6 +436,40 @@ body {
 
 
 /* ================================================================
+   Expense line rows — one control height
+   ================================================================ */
+.line-row {
+    --line-control-height: 2rem;
+}
+
+/* Description, category (searchable select), amount and the row buttons all
+   share a single height so the line reads as one aligned strip. */
+.line-row .form-control-sm,
+.line-row .form-select-sm,
+.line-row .searchable-select-input,
+.line-row .btn-sm {
+    height: var(--line-control-height);
+}
+
+/* The amount field normally uses a larger display font; inside a line row it
+   follows the compact control sizing like the rest of the row. */
+.line-row .amount-input {
+    padding: 0 0.5rem;
+    font-size: 0.875rem;
+    border-width: 1px;
+}
+
+.line-row .btn-sm {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 0.875rem;
+}
+
+
+/* ================================================================
    RTL Support - Icon Flipping
    ================================================================ */
 [dir="rtl"] .bi-chevron-left,

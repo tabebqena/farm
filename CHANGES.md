@@ -25,6 +25,8 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
   so POST payloads and server-side validation are unchanged.
 - Added the dependency-free `static/js/searchable-select.js`; the enhancement is
   re-applied to rows added through **Add Line** and works in the RTL layout.
+- The description, category, amount and row buttons on an expense line now share
+  one control height, so the line renders as a single aligned strip.
 
 ### Tests
 - `ExpenseCreateViewTests.test_get_sorts_line_categories_alphabetically` covers
