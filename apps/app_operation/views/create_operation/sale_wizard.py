@@ -6,6 +6,7 @@ creating the dispatch movements and client settlement.
 """
 
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.shortcuts import redirect, render
@@ -284,6 +285,16 @@ def sale_add_item_view(request, pk, idx=None):
         form = SaleItemForm(initial=initial, product=product, entity=project)
 
     available = movement_state(product, as_of=date.today())["quantity"]
+
+    def _form_decimal(field_name):
+        """Current form value as a Decimal (0 when missing or invalid)."""
+        try:
+            return Decimal(str(form[field_name].value()))
+        except (InvalidOperation, TypeError, ValueError):
+            return Decimal("0.00")
+
+    quantity_value = _form_decimal("quantity")
+    unit_price_value = _form_decimal("unit_price")
     return render(
         request,
         "app_operation/sale_add_item.html",
@@ -294,6 +305,8 @@ def sale_add_item_view(request, pk, idx=None):
             "available": available,
             "is_edit": is_edit,
             "idx": idx,
+            "unit_price_value": unit_price_value,
+            "total_price": quantity_value * unit_price_value,
         },
     )
 

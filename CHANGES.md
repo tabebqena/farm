@@ -15,6 +15,18 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-06 — Live unit price and total in the sale add-item header
+
+### Changed
+- The selected-product card header on the sale wizard's add/edit item page now
+  shows the current **Unit Price** and **Total** (quantity × unit price). A
+  small script refreshes both as the quantity or unit-price fields change,
+  including through the formatted amount inputs and their +/- steppers.
+
+### Tests
+- Added `SaleAddItemViewTest`, covering the default add-mode header, the edit
+  total from session values, and the live-refresh hooks.
+
 ## 2026-12-06 — Invoice-item link on the sale stock picker rows
 
 ### Changed
