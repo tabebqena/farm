@@ -318,6 +318,36 @@ class QuickConsumeFromStockTest(TestCase):
         )
         self.assertEqual(self._consumption_count(), 0)
 
+    def test_quick_consume_rejects_non_positive_unit_price(self):
+        """QC8 — a zero/negative unit price would create a non-positive amount."""
+        self.client.login(username="officer_quick", password="testpass")
+        product = self._make_moved_product()
+
+        for price in (Decimal("0.00"), Decimal("-5.00")):
+            response = self._post_consume(product, price=price)
+            self.assertRedirects(
+                response,
+                reverse(
+                    "stock_detail", kwargs={"entity_pk": self.project_entity.pk}
+                ),
+            )
+            self.assertEqual(self._consumption_count(), 0)
+
+    def test_quick_consume_rejects_non_finite_values(self):
+        """QC4 — ``Decimal`` accepts NaN/Infinity; they must be rejected."""
+        self.client.login(username="officer_quick", password="testpass")
+        product = self._make_moved_product()
+
+        for data in ({"qty": "NaN"}, {"qty": "Infinity"}, {"price": "Infinity"}):
+            response = self._post_consume(product, **data)
+            self.assertRedirects(
+                response,
+                reverse(
+                    "stock_detail", kwargs={"entity_pk": self.project_entity.pk}
+                ),
+            )
+            self.assertEqual(self._consumption_count(), 0)
+
     def test_quick_consume_rejects_zero_quantity(self):
         """QC4 — a quantity of zero (or negative) is rejected."""
         self.client.login(username="officer_quick", password="testpass")

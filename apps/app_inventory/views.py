@@ -28,16 +28,21 @@ from apps.app_inventory.models import (
 from farm.shortcuts import get_object_or_404, paginate
 
 
-def _stock_portfolio_rows(products_qs, portfolio_by_product):
-    """Build the per-product card dicts for the physically present products."""
+def _stock_portfolio_rows(products):
+    """Build the per-product card dicts for the physically present products.
+
+    *products* must come from ``stock.portfolio_queryset()`` (annotated with
+    ``stock_quantity`` / ``stock_capital``), so this does no per-row queries.
+    """
+    from apps.app_inventory.stock import stock_value
+
     rows = []
-    for p in products_qs:
-        row = portfolio_by_product[p.pk]
+    for p in products:
         rows.append(
             {
                 "product": p,
-                "quantity": row["quantity"],
-                "value": row["value"],
+                "quantity": p.stock_quantity,
+                "value": stock_value(p),
                 "is_animal": p.product_template.nature == ProductTemplate.Nature.ANIMAL,
             }
         )
@@ -63,92 +68,31 @@ def _build_consume_raw_post(quantity, unit_price, description, product):
 class StockDetailView(View):
     """Display the physical stock portfolio for an entity."""
 
-    def _base_products_qs(self, entity, search_query):
-        """All products belonging to *entity* with movement lines, optionally
-        filtered by *search_query*, annotated with the direction-aware net
-        movement quantity (incoming − outgoing)."""
-        from decimal import Decimal
+    def _present_products_qs(self, entity, search_query):
+        """Physically present products (movement quantity > 0 as of today),
+        optionally filtered by *search_query*, ordered for display.
 
-        from django.db.models import Case, DecimalField, F, Q, Sum, Value, When
+        The quantity comes from ``stock.portfolio_queryset()`` — one shared
+        source of truth, so the page never shows two different quantities for
+        the same product and future-dated movements cannot hide present stock.
+        """
+        from django.db.models import Q
 
-        from apps.app_inventory.stock import portfolio_direction_q
+        from apps.app_inventory.stock import portfolio_queryset
 
-        base_qs = (
-            Product.objects.filter(entity=entity)
-            .select_related("product_template")
-            .prefetch_related("invoice_items__operation", "movement_lines")
-            .order_by("product_template__nature", "product_template__name", "pk")
-        )
-
-        # Search: template name or unique tag
+        qs = portfolio_queryset(entity, as_of=today_date.today())
         if search_query:
-            base_qs = base_qs.filter(
+            qs = qs.filter(
                 Q(product_template__name__icontains=search_query)
                 | Q(unique_id__icontains=search_query)
             )
-
-        # Direction-aware net movement quantity (incoming − outgoing). The direction
-        # classification lives in stock.portfolio_direction_q() (mirrors
-        # stock.movement_delta): SALE is incoming for a buyer receipt, outgoing for
-        # a seller dispatch; only active lines count.
-        return base_qs.annotate(
-            incoming=Sum(
-                Case(
-                    When(
-                        portfolio_direction_q("in"),
-                        then=F("movement_lines__quantity"),
-                    ),
-                    default=Value(Decimal("0.00")),
-                    output_field=DecimalField(max_digits=10, decimal_places=2),
-                )
-            ),
-            outgoing=Sum(
-                Case(
-                    When(
-                        portfolio_direction_q("out"),
-                        then=F("movement_lines__quantity"),
-                    ),
-                    default=Value(Decimal("0.00")),
-                    output_field=DecimalField(max_digits=10, decimal_places=2),
-                )
-            ),
-            net_qty=F("incoming") - F("outgoing"),
-        )
-
-    def _physically_present_products(self, products_with_qty, entity):
-        """Physically present products = ledger portfolio AND a positive net
-        movement (reversal-aware). Returns ``(products_qs, card_rows)``."""
-        from apps.app_inventory.stock import portfolio as stock_portfolio
-
-        # stock.portfolio() returns one row per physically present product with a
-        # positive net quantity (computed from the movement lines, no ledger).
-        portfolio = stock_portfolio(entity, today_date.today())
-        portfolio_by_product = {row["product_id"]: row for row in portfolio}
-        present_product_ids = list(portfolio_by_product.keys())
-
-        if present_product_ids:
-            # Physically present = ledger portfolio AND a positive net movement.
-            # The net_qty guard is movement-line based (reversal-aware), so a
-            # product whose only movement was a now-reversed birth no longer
-            # counts as physically present.
-            products_qs = products_with_qty.filter(
-                pk__in=present_product_ids,
-                net_qty__gt=0,
-            )
-        else:
-            products_qs = products_with_qty.none()
-
-        # Build one dict per physically present product for the per-product cards.
-        return products_qs, _stock_portfolio_rows(products_qs, portfolio_by_product)
+        return qs.order_by("product_template__nature", "product_template__name", "pk")
 
     def _obligated_outbound_qty(self, entity):
-        """Obligated outbound — aggregate warning only (not per-card metric)."""
-        from apps.app_inventory.stock import pending_items
+        """Obligated outbound — aggregate warning only (not per-product metric)."""
+        from apps.app_inventory.stock import obligated_outbound_qty
 
-        pending = pending_items(entity=entity, as_of=today_date.today())
-        return sum(
-            abs(p["pending_qty"]) for p in pending if p["pending_qty"] < 0
-        )
+        return obligated_outbound_qty(entity, as_of=today_date.today())
 
     def get(self, request, *args, **kwargs):
         """Render the physical stock portfolio for an entity."""
@@ -157,20 +101,13 @@ class StockDetailView(View):
             Entity, pk=entity_pk, error_message="Entity not found or has been deleted."
         )
 
-        # 1. All products with movement lines (+ search filter + net-qty annotate)
         search_query = request.GET.get("q", "").strip()
-        products_with_qty = self._base_products_qs(entity, search_query)
+        products_qs = self._present_products_qs(entity, search_query)
 
-        # 2. Physically present products (ledger-based, per-product cards)
-        products_qs, physically_present_products = self._physically_present_products(
-            products_with_qty, entity
-        )
-
-        # 3. Obligated outbound — aggregate warning only (not per-card metric)
-        obligated_outbound_qty = self._obligated_outbound_qty(entity)
-
-        # 4. Pagination (live physically present products table)
+        # Server-side pagination; the cards are built from this page only, so
+        # the page cost does not grow with the entity's stock history.
         page_obj, paginator = paginate(request, products_qs)
+        physically_present_products = _stock_portfolio_rows(page_obj.object_list)
 
         return render(
             request,
@@ -178,7 +115,7 @@ class StockDetailView(View):
             {
                 "entity": entity,
                 "physically_present_products": physically_present_products,
-                "obligated_outbound_qty": obligated_outbound_qty,
+                "obligated_outbound_qty": self._obligated_outbound_qty(entity),
                 "products": page_obj.object_list,
                 "page_obj": page_obj,
                 "paginator": paginator,
@@ -285,8 +222,6 @@ class StockHistoryView(View):
 
     def get(self, request, *args, **kwargs):
         """Render the filtered movement history for an entity's stock."""
-        from django.core.paginator import Paginator
-
         from apps.app_inventory.stock import history_direction_q
 
         entity_pk = kwargs["entity_pk"]
@@ -307,9 +242,10 @@ class StockHistoryView(View):
         inbound_count = movements.filter(history_direction_q("in")).count()
         outbound_count = movements.filter(history_direction_q("out")).count()
 
-        movement_rows = self._history_rows(movements)
-        paginator = Paginator(movement_rows, 25)
-        page_obj = paginator.get_page(request.GET.get("page"))
+        # Paginate in the database, then classify only the current page (the
+        # old code materialised the entity's whole movement history in memory).
+        page_obj, paginator = paginate(request, movements)
+        movement_rows = self._history_rows(page_obj.object_list)
 
         # Pending inbound / outbound obligations (moved from stock detail)
         pending_inbound, pending_outbound = self._history_pending(entity)
@@ -321,7 +257,7 @@ class StockHistoryView(View):
             "app_inventory/stock_history.html",
             {
                 "entity": entity,
-                "movements": page_obj.object_list,
+                "movements": movement_rows,
                 "page_obj": page_obj,
                 "paginator": paginator,
                 "active_direction": active_direction,
@@ -364,14 +300,21 @@ class QuickConsumeView(View):
         ``(quantity, unit_price, date, description)`` tuple), or
         ``(None, error_response)`` after setting the error message.
         """
-        from decimal import Decimal
+        from decimal import Decimal, InvalidOperation
 
         from apps.app_inventory.stock import movement_state
 
         try:
-            quantity = Decimal(self.request.POST.get("quantity", ""))
-            unit_price = Decimal(self.request.POST.get("unit_price", ""))
-        except Exception:
+            quantity = Decimal(self.request.POST.get("quantity", "") or "")
+            unit_price = Decimal(self.request.POST.get("unit_price", "") or "")
+        except (InvalidOperation, TypeError, ValueError):
+            return None, self._consume_error_redirect(
+                entity_pk, _("Invalid quantity or unit price.")
+            )
+
+        # ``Decimal`` accepts NaN / Infinity; reject them (they would blow up in
+        # the comparisons/quantize below) and non-positive prices.
+        if not quantity.is_finite() or not unit_price.is_finite():
             return None, self._consume_error_redirect(
                 entity_pk, _("Invalid quantity or unit price.")
             )
@@ -390,6 +333,11 @@ class QuickConsumeView(View):
         if quantity <= 0:
             return None, self._consume_error_redirect(
                 entity_pk, _("Quantity must be greater than zero.")
+            )
+
+        if unit_price <= 0:
+            return None, self._consume_error_redirect(
+                entity_pk, _("Unit price must be greater than zero.")
             )
 
         # Availability guard: cannot consume more than physically on hand.

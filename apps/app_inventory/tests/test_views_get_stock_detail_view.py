@@ -3,10 +3,12 @@
 Tests that ensure authorized users can make GET requests to pages without errors.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
+from django.db import connection
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
@@ -22,7 +24,11 @@ from apps.app_inventory.tests.general import (
     make_user,
 )
 from apps.app_operation.models.operation_type import OperationType
-from apps.app_operation.models.proxies import PurchaseOperation, SaleOperation
+from apps.app_operation.models.proxies import (
+    ConsumptionOperation,
+    PurchaseOperation,
+    SaleOperation,
+)
 
 
 class StockDetailViewTest(TestCase):
@@ -390,6 +396,122 @@ class StockDetailViewTest(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "committed for outbound delivery")
+
+    def _make_consumption(self, product, qty, when=None):
+        """Record an outbound consumption movement for *product*."""
+        system = Entity.objects.filter(entity_type=EntityType.SYSTEM).first()
+        if system is None:
+            system = Entity.create(EntityType.SYSTEM)
+        op = make_operation(
+            self.entity,
+            system,
+            self.officer,
+            ConsumptionOperation,
+            OperationType.CONSUMPTION,
+            amount=(qty * product.unit_price).quantize(Decimal("0.01")),
+        )
+        item = make_invoice_item(op, product.product_template, qty, product.unit_price)
+        InventoryMovementLine.objects.create(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=qty,
+            date=when or date.today(),
+            officer=self.officer,
+        )
+        return op
+
+    def _feed_template(self, name="Starter Feed"):
+        template = ProductTemplate.objects.create(
+            name=name,
+            nature=ProductTemplate.Nature.FEED,
+            sub_category="Feed",
+            default_unit="Kg",
+            minimum_quantity=Decimal("1.00"),
+        )
+        template.entities.add(self.entity)
+        return template
+
+    def test_quantity_is_movement_based_not_nominal(self):
+        """The page shows the physically present quantity, not the nominal
+        ``Product.quantity`` minted at receipt (no contradictory numbers)."""
+        template = self._feed_template()
+        product = self._make_present_product(
+            template, qty=Decimal("100.00"), price=Decimal("2.00")
+        )
+        self._make_consumption(product, Decimal("30.00"))
+
+        self.client.login(username="officer_stock", password="testpass")
+        response = self.client.get(
+            reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+        )
+
+        entries = response.context["physically_present_products"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["quantity"], Decimal("70.00"))
+        self.assertEqual(entries[0]["value"], Decimal("140.00"))
+
+    def test_future_movement_does_not_hide_present_stock(self):
+        """A future-dated dispatch must not remove stock that is on hand today."""
+        template = self._feed_template()
+        product = self._make_present_product(
+            template, qty=Decimal("5.00"), price=Decimal("2.00")
+        )
+        self._make_consumption(
+            product, Decimal("5.00"), when=date.today() + timedelta(days=5)
+        )
+
+        self.client.login(username="officer_stock", password="testpass")
+        response = self.client.get(
+            reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+        )
+
+        self.assertIn(product.pk, [p.pk for p in response.context["products"]])
+        entries = response.context["physically_present_products"]
+        self.assertEqual(entries[0]["quantity"], Decimal("5.00"))
+
+    def test_search_without_matches_uses_search_empty_state(self):
+        """A search with no results must not claim the entity has no stock."""
+        template = self._feed_template()
+        self._make_present_product(template)
+
+        self.client.login(username="officer_stock", password="testpass")
+        response = self.client.get(
+            reverse("stock_detail", kwargs={"entity_pk": self.entity.pk}),
+            {"q": "does-not-exist"},
+        )
+
+        self.assertContains(response, "No products match your search.")
+        self.assertNotContains(response, "No physically present stock for this entity.")
+
+    def test_cards_are_paginated_with_the_page(self):
+        """Only one page of products is rendered (cards are paginated too)."""
+        template = self._feed_template()
+        for _ in range(26):
+            self._make_present_product(template)
+
+        self.client.login(username="officer_stock", password="testpass")
+        url = reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+
+        first = self.client.get(url)
+        self.assertEqual(len(first.context["physically_present_products"]), 25)
+        second = self.client.get(url, {"page": 2})
+        self.assertEqual(len(second.context["physically_present_products"]), 1)
+
+    def test_page_query_count_is_bounded(self):
+        """The page cost is fixed, not proportional to the entity's products."""
+        template = self._feed_template()
+        for _ in range(5):
+            self._make_present_product(template)
+
+        self.client.login(username="officer_stock", password="testpass")
+        url = reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(queries), 20)
 
     def test_nonexistent_entity_stock_returns_404(self):
         """Test that requesting stock for non-existent entity returns 404."""

@@ -15,6 +15,60 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Stock view hardening: correct obligations, one quantity, fixed query cost
+
+### Fixed
+- **Phantom pending outbound after an internal-client sale.** `pending_items`
+  summed every movement line of an invoice item, so the seller dispatch (−) and
+  the buyer receipt (+) cancelled to zero and a fully delivered internal sale
+  still reported `-qty` pending on both the seller's and the buyer's stock page
+  (warning banner + a "Create Movement" button that could never succeed).
+  Obligations are now computed per **inventory side** (PURCHASE buyer, BIRTH
+  receiver, SALE seller, DEATH/CONSUMPTION writer) with only that side's
+  movements counted — the same owner-aware rule already used by
+  `build_movement_json` and the over-delivery guard. Counterparties (e.g. a
+  vendor on a purchase, the buyer of an internal sale) no longer report the
+  other side's contract as their own pending stock.
+- **Contradictory quantity on the stock page.** The live-stock table printed the
+  nominal `Product.quantity` (never updated by movements) while the card showed
+  the movement-based quantity — e.g. "Qty 100 / Value 140" next to "70 Kg /
+  140". The page now has a single, movement-derived quantity for both.
+- **Future-dated movements hid present stock.** The old `net_qty > 0` filter
+  ignored the as-of date, so a stock-out dated in the future removed a product
+  that is physically present today. Presence now comes solely from the
+  as-of-today portfolio.
+- **Capital valuations leaked across periods.** `capital_delta` (and therefore
+  `movement_state` / `inventory_value`) ignored `as_of`, so a valuation recorded
+  mid-period retroactively changed a closed period's opening/closing inventory
+  value. Capital valuations now honour their own date against `as_of`.
+- **Quick consume accepted NaN / Infinity and non-positive prices.** Values are
+  now required to be finite, and the unit price must be greater than zero,
+  before the consumption pipeline starts.
+
+### Changed
+- Stock detail is now a **single paginated per-product card grid** (the
+  duplicate cards-plus-table and the duplicated mobile list are gone). Cards
+  show the movement quantity, unit price, current value, and per-product actions
+  (view / evaluate / death / inline consume). A search with no matches shows
+  "No products match your search." instead of "no stock".
+- Stock reads use one batched queryset (`stock.portfolio_queryset`) with
+  correlated subqueries instead of one `movement_state` call per product, and
+  `pending_items` is a single annotated query instead of one traversal per
+  invoice item/line. The stock page cost is now fixed (count + page + pending)
+  rather than growing with the entity's products and history.
+- Stock history paginates the movement queryset in the database; only the
+  current page is classified for its IN/OUT label (previously the whole history
+  was materialised in memory).
+- Removed the now-unused `stock.portfolio_direction_q` and `_item_moved_qty`
+  (replaced by `_movement_sign_case` / `_moved_qty_subquery`).
+
+### Tests
+- New coverage for the internal-sale/vendor-side obligation rules, capital
+  valuations after `as_of`, movement-based quantity on the stock page,
+  future-dated movements, the search empty state, card and history pagination,
+  non-finite/non-positive quick-consume input, and query-count ceilings for both
+  stock pages.
+
 ## 2026-12-07 — Round invoice line totals before matching the declared total
 
 ### Fixed

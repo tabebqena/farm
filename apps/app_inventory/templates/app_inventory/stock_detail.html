@@ -18,7 +18,7 @@
     </div>
 
     {# ------------------------------------------------------------------ #}
-    {# Obligated Outbound — warning/notice only (not a per-card metric)   #}
+    {# Obligated Outbound — warning/notice only (not a per-product metric) #}
     {# ------------------------------------------------------------------ #}
     {% if obligated_outbound_qty > 0 %}
       <div class="alert alert-warning d-flex align-items-center mb-4">
@@ -30,64 +30,7 @@
     {% endif %}
 
     {# ------------------------------------------------------------------ #}
-    {# Per-Product Physically Present Cards                               #}
-    {# ------------------------------------------------------------------ #}
-    {% for entry in physically_present_products %}
-      {% with p=entry.product tmpl=entry.product.product_template %}
-        <div class="card shadow-sm mb-3">
-          <div class="card-header d-flex justify-content-between align-items-center bg-white">
-            <span class="fw-bold">{{ tmpl.name }}</span>
-            <span class="badge bg-secondary">{{ tmpl.get_nature_display }}</span>
-          </div>
-          <div class="card-body">
-            {% if entry.is_animal %}
-              {# Animal — one card per animal #}
-              <div class="row g-3">
-                <div class="col-md-3">
-                  <small class="text-muted d-block">{% trans 'Tag / ID' %}</small>
-                  <span>{{ p.unique_id|default:'—' }}</span>
-                </div>
-                <div class="col-md-3">
-                  <small class="text-muted d-block">{% trans 'Gender' %}</small>
-                  <span>{{ p.get_gender_display }}</span>
-                </div>
-                <div class="col-md-3">
-                  <small class="text-muted d-block">{% trans 'Birth Date' %}</small>
-                  <span>{{ p.birth_date|default:'—' }}</span>
-                </div>
-                <div class="col-md-3">
-                  <small class="text-muted d-block">{% trans 'Current Value' %}</small>
-                  <span class="fw-bold">{{ entry.value }}</span>
-                </div>
-              </div>
-            {% else %}
-              {# Other — show quantity & unit #}
-              <div class="row g-3">
-                <div class="col-md-4">
-                  <small class="text-muted d-block">{% trans 'Quantity' %}</small>
-                  <span class="h4 fw-bold">{{ entry.quantity|floatformat }} {{ tmpl.default_unit }}</span>
-                </div>
-                <div class="col-md-4">
-                  <small class="text-muted d-block">{% trans 'Unit Price' %}</small>
-                  <span>{{ p.unit_price }}</span>
-                </div>
-                <div class="col-md-4">
-                  <small class="text-muted d-block">{% trans 'Current Value' %}</small>
-                  <span class="fw-bold">{{ entry.value }}</span>
-                </div>
-              </div>
-            {% endif %}
-          </div>
-        </div>
-      {% endwith %}
-    {% empty %}
-      <div class="alert alert-info mb-4">
-        {% trans 'No physically present stock for this entity.' %}
-      </div>
-    {% endfor %}
-
-    {# ------------------------------------------------------------------ #}
-    {# Live Products — Search + Table + Card view                         #}
+    {# Live Stock — the single, paginated per-product display             #}
     {# ------------------------------------------------------------------ #}
     <div class="card shadow-sm mb-4">
       <div class="card-header fw-bold d-flex justify-content-between align-items-center">
@@ -109,229 +52,98 @@
           {% endif %}
         </form>
       </div>
-      <div class="card-body p-0">
-        <!-- Table view for medium screens and up -->
-        <div class="d-none d-md-block">
-          <div class="table-responsive">
-            <table class="table mb-0">
-              <thead class="table-light">
-                <tr>
-                  <th>
-                    {% trans 'Template' %}
-                  </th>
-                  <th>
-                    {% trans 'Nature' %}
-                  </th>
-                  <th>
-                    {% trans 'Tag / ID' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Qty' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Unit Price' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Current Value' %}
-                  </th>
-                  <th>
-                    {% trans 'Status' %}
-                  </th>
-                  <th>
-                    {% trans 'Movement' %}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for product in products %}
-                  <tr>
-                    <td>{{ product.product_template.name }}</td>
-                    <td>{{ product.product_template.get_nature_display }}</td>
-                    <td class="text-muted">
-                      {{ product.unique_id|default:'—' }}
-                      {% if product.product_template.nature == 'ANIMAL' %}
-                        <div>
-                          <span class="badge bg-light text-dark border">{{ product.get_gender_display }}</span>
-                          {% if product.birth_date %}
-                            <small class="d-block">{{ product.birth_date }}</small>
-                          {% endif %}
-                        </div>
-                      {% endif %}
-                    </td>
-                    <td class="text-end">{{ product.quantity }}</td>
-                    <td class="text-end">{{ product.unit_price }}</td>
-                    <td class="text-end fw-bold">{{ product.current_value }}</td>
-                    <td>
-                      {% with status=product.status %}
-                        {% if status == 'ACTIVE' %}
-                          <span class="badge bg-success">{{ product.get_status_display|default:status }}</span>
-                        {% elif status == 'SOLD' %}
-                          <span class="badge bg-secondary">{{ product.get_status_display|default:status }}</span>
-                        {% elif status == 'CONSUMED' %}
-                          <span class="badge bg-warning text-dark">{{ product.get_status_display|default:status }}</span>
-                        {% elif status == 'REMOVED' %}
-                          <span class="badge bg-dark">{{ product.get_status_display|default:status }}</span>
-                        {% else %}
-                          <span class="badge bg-danger">{{ product.get_status_display|default:status }}</span>
-                        {% endif %}
-                      {% endwith %}
-                    </td>
-                    <td>
-                      {% if product.is_physically_moved %}
-                        <span class="badge bg-success">{% trans 'Moved' %}</span>
-                      {% else %}
-                        <span class="badge bg-warning text-dark">{% trans 'Not Moved' %}</span>
-                      {% endif %}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td colspan="8">
-                      <div class="d-flex flex-column gap-2">
-                        <span class="d-flex justify-content-center">
-                          <a href="{% url 'product_detail' product.pk %}" class="btn btn-sm btn-outline-primary me-5">{% trans 'View' %}</a>
 
-                          {% if product.status == 'ACTIVE' %}
-                            <a href="{% url 'evaluation_create_view' entity.pk product.pk %}" class="btn btn-info me-4" title="{% trans 'Record Evaluation' %}"><i class="bi bi-x-lg bi-statistics"></i> {% trans 'Record Evaluation' %}</a>
-
-                            {% if product.product_template.nature == 'ANIMAL' %}
-                              <a href="{% url 'death_create_view' entity.pk %}" class="btn btn-danger" title="{% trans 'Record Death' %}"><i class="bi bi-x-lg"></i> {% trans 'Record Death' %}</a>
-                            {% endif %}
-                            {% if product.product_template.nature == 'FEED' or product.product_template.nature == 'MEDICINE' %}
-                              <details class="d-inline-block ms-2">
-                                <summary class="btn btn-sm btn-warning" title="{% trans 'Consume from stock' %}"><i class="bi bi-fire"></i> {% trans 'Consume' %}</summary>
-                                <form method="post" action="{% url 'quick_consume' entity.pk %}" class="d-flex flex-wrap align-items-center gap-2 mt-2 p-2 bg-light rounded border">
-                                  {% csrf_token %}
-                                  <input type="hidden" name="product_id" value="{{ product.pk }}">
-                                  <div class="d-flex align-items-center gap-1">
-                                    <label class="small mb-0 fw-bold">{% trans 'Qty' %}</label>
-                                    <input type="number" name="quantity" value="1" step="{{ product.product_template.minimum_quantity }}" min="{{ product.product_template.minimum_quantity }}" class="form-control form-control-sm" style="width:90px" required>
-                                  </div>
-                                  <div class="d-flex align-items-center gap-1">
-                                    <label class="small mb-0 fw-bold">{% trans 'Unit Price' %}</label>
-                                    <input type="number" name="unit_price" value="{{ product.unit_price }}" step="0.01" min="0.01" class="form-control form-control-sm" style="width:110px" required>
-                                  </div>
-                                  <div class="d-flex align-items-center gap-1">
-                                    <label class="small mb-0 fw-bold">{% trans 'Date' %}</label>
-                                    <input type="date" name="date" value="{% now 'Y-m-d' %}" class="form-control form-control-sm" style="width:150px">
-                                  </div>
-                                  <input type="text" name="description" placeholder="{% trans 'Description (optional)' %}" class="form-control form-control-sm" style="width:170px">
-                                  <button type="submit" class="btn btn-sm btn-warning">{% trans 'Consume' %}</button>
-                                  <a href="{% url 'operation_create_view' pk=entity.pk op_type='consumption' %}" class="btn btn-sm btn-outline-warning" title="{% trans 'Full consumption form' %}">{% trans 'Advanced' %}</a>
-                                </form>
-                              </details>
-                            {% endif %}
-                          {% endif %}
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                {% empty %}
-                  <tr>
-                    <td colspan="8" class="text-center text-muted py-3">
-                      {% trans 'No products match your search.' %}
-                    </td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Card view for small screens -->
-        <div class="d-md-none">
-          {% if products %}
-            <div class="list-group list-group-flush">
-              {% for product in products %}
-                <div class="list-group-item">
-                  <div class="d-flex justify-content-between align-items-start mb-2">
-                    <div>
-                      <div class="fw-bold">{{ product.product_template.name }}</div>
-                      <small class="text-muted">{{ product.product_template.get_nature_display }}</small>
-                    </div>
-                    <div class="d-flex gap-1">
-                      {% if product.is_physically_moved %}
-                        <span class="badge bg-success">{% trans 'Moved' %}</span>
-                      {% else %}
-                        <span class="badge bg-warning text-dark">{% trans 'Not Moved' %}</span>
-                      {% endif %}
-                      {% with status=product.status %}
-                        {% if status == 'ACTIVE' %}
-                          <span class="badge bg-success">{{ product.get_status_display|default:status }}</span>
-                        {% elif status == 'SOLD' %}
-                          <span class="badge bg-secondary">{{ product.get_status_display|default:status }}</span>
-                        {% elif status == 'CONSUMED' %}
-                          <span class="badge bg-warning text-dark">{{ product.get_status_display|default:status }}</span>
-                        {% else %}
-                          <span class="badge bg-danger">{{ product.get_status_display|default:status }}</span>
-                        {% endif %}
-                      {% endwith %}
-                    </div>
-                  </div>
-
-                  <div class="row g-2 mb-2 small">
-                    <div class="col-6">
+      <div class="card-body">
+        {% for entry in physically_present_products %}
+          {% with p=entry.product tmpl=entry.product.product_template %}
+            <div class="card shadow-sm mb-3">
+              <div class="card-header d-flex justify-content-between align-items-center bg-white">
+                <span class="fw-bold">{{ tmpl.name }}</span>
+                <span class="badge bg-secondary">{{ tmpl.get_nature_display }}</span>
+              </div>
+              <div class="card-body">
+                {% if entry.is_animal %}
+                  {# Animal — one card per animal #}
+                  <div class="row g-3">
+                    <div class="col-md-3">
                       <small class="text-muted d-block">{% trans 'Tag / ID' %}</small>
-                      <span class="text-muted">{{ product.unique_id|default:'—' }}</span>
+                      <span>{{ p.unique_id|default:'—' }}</span>
                     </div>
-                    <div class="col-6">
-                      <small class="text-muted d-block">{% trans 'Qty' %}</small>
-                      <span>{{ product.quantity }}</span>
+                    <div class="col-md-3">
+                      <small class="text-muted d-block">{% trans 'Gender' %}</small>
+                      <span>{{ p.get_gender_display }}</span>
                     </div>
-                    <div class="col-6">
-                      <small class="text-muted d-block">{% trans 'Unit Price' %}</small>
-                      <span>{{ product.unit_price }}</span>
+                    <div class="col-md-3">
+                      <small class="text-muted d-block">{% trans 'Birth Date' %}</small>
+                      <span>{{ p.birth_date|default:'—' }}</span>
                     </div>
-                    <div class="col-6">
+                    <div class="col-md-3">
                       <small class="text-muted d-block">{% trans 'Current Value' %}</small>
-                      <span class="fw-bold">{{ product.current_value }}</span>
+                      <span class="fw-bold">{{ entry.value }}</span>
                     </div>
                   </div>
-
-                  <div class="d-flex flex-column gap-2">
-                    <a href="{% url 'product_detail' product.pk %}" class="btn btn-sm btn-outline-primary">{% trans 'View' %}</a>
-                    {% if product.status == 'ACTIVE' %}
-                      <div class="d-flex gap-2 flex-column">
-                        <a href="{% url 'evaluation_create_view' entity.pk product.pk %}" class="btn btn-info" title="{% trans 'Record Evaluation' %}"><i class="bi bi-x-lg bi-statistics"></i> {% trans 'Record Evaluation' %}</a>
-
-                        {% if product.product_template.nature == 'ANIMAL' %}
-                          <a href="{% url 'death_create_view' entity.pk %}" class="btn btn-lg btn-danger" title="{% trans 'Record Death' %}"><i class="bi bi-x-lg"></i> {% trans 'Death' %}</a>
-                        {% endif %}
-                        {% if product.product_template.nature == 'FEED' or product.product_template.nature == 'MEDICINE' %}
-                          <details>
-                            <summary class="btn btn-warning" title="{% trans 'Consume from stock' %}"><i class="bi bi-fire"></i> {% trans 'Consume' %}</summary>
-                            <form method="post" action="{% url 'quick_consume' entity.pk %}" class="d-flex flex-wrap align-items-center gap-2 mt-2 p-2 bg-light rounded border">
-                              {% csrf_token %}
-                              <input type="hidden" name="product_id" value="{{ product.pk }}">
-                              <div class="d-flex align-items-center gap-1">
-                                <label class="small mb-0 fw-bold">{% trans 'Qty' %}</label>
-                                <input type="number" name="quantity" value="1" step="{{ product.product_template.minimum_quantity }}" min="{{ product.product_template.minimum_quantity }}" class="form-control form-control-sm" style="width:90px" required>
-                              </div>
-                              <div class="d-flex align-items-center gap-1">
-                                <label class="small mb-0 fw-bold">{% trans 'Unit Price' %}</label>
-                                <input type="number" name="unit_price" value="{{ product.unit_price }}" step="0.01" min="0.01" class="form-control form-control-sm" style="width:110px" required>
-                              </div>
-                              <div class="d-flex align-items-center gap-1">
-                                <label class="small mb-0 fw-bold">{% trans 'Date' %}</label>
-                                <input type="date" name="date" value="{% now 'Y-m-d' %}" class="form-control form-control-sm" style="width:150px">
-                              </div>
-                              <input type="text" name="description" placeholder="{% trans 'Description (optional)' %}" class="form-control form-control-sm" style="width:170px">
-                              <button type="submit" class="btn btn-sm btn-warning">{% trans 'Consume' %}</button>
-                              <a href="{% url 'operation_create_view' pk=entity.pk op_type='consumption' %}" class="btn btn-sm btn-outline-warning" title="{% trans 'Full consumption form' %}">{% trans 'Advanced' %}</a>
-                            </form>
-                          </details>
-                        {% endif %}
-                      </div>
-                    {% endif %}
+                {% else %}
+                  {# Other — show quantity & unit #}
+                  <div class="row g-3">
+                    <div class="col-md-4">
+                      <small class="text-muted d-block">{% trans 'Quantity' %}</small>
+                      <span class="h4 fw-bold">{{ entry.quantity|floatformat }} {{ tmpl.default_unit }}</span>
+                    </div>
+                    <div class="col-md-4">
+                      <small class="text-muted d-block">{% trans 'Unit Price' %}</small>
+                      <span>{{ p.unit_price }}</span>
+                    </div>
+                    <div class="col-md-4">
+                      <small class="text-muted d-block">{% trans 'Current Value' %}</small>
+                      <span class="fw-bold">{{ entry.value }}</span>
+                    </div>
                   </div>
-                </div>
-              {% endfor %}
+                {% endif %}
+              </div>
+              <div class="card-footer bg-white d-flex flex-wrap align-items-center gap-2">
+                <a href="{% url 'product_detail' p.pk %}" class="btn btn-sm btn-outline-primary">{% trans 'View' %}</a>
+                <a href="{% url 'evaluation_create_view' entity.pk p.pk %}" class="btn btn-sm btn-info" title="{% trans 'Record Evaluation' %}"><i class="bi bi-graph-up"></i> {% trans 'Record Evaluation' %}</a>
+
+                {% if entry.is_animal %}
+                  <a href="{% url 'death_create_view' entity.pk %}" class="btn btn-sm btn-danger" title="{% trans 'Record Death' %}"><i class="bi bi-x-lg"></i> {% trans 'Record Death' %}</a>
+                {% endif %}
+
+                {% if tmpl.nature == 'FEED' or tmpl.nature == 'MEDICINE' %}
+                  <details class="d-inline-block">
+                    <summary class="btn btn-sm btn-warning" title="{% trans 'Consume from stock' %}"><i class="bi bi-fire"></i> {% trans 'Consume' %}</summary>
+                    <form method="post" action="{% url 'quick_consume' entity.pk %}" class="d-flex flex-wrap align-items-center gap-2 mt-2 p-2 bg-light rounded border">
+                      {% csrf_token %}
+                      <input type="hidden" name="product_id" value="{{ p.pk }}">
+                      <div class="d-flex align-items-center gap-1">
+                        <label class="small mb-0 fw-bold">{% trans 'Qty' %}</label>
+                        <input type="number" name="quantity" value="1" step="{{ tmpl.minimum_quantity }}" min="{{ tmpl.minimum_quantity }}" class="form-control form-control-sm" style="width:90px" required>
+                      </div>
+                      <div class="d-flex align-items-center gap-1">
+                        <label class="small mb-0 fw-bold">{% trans 'Unit Price' %}</label>
+                        <input type="number" name="unit_price" value="{{ p.unit_price }}" step="0.01" min="0.01" class="form-control form-control-sm" style="width:110px" required>
+                      </div>
+                      <div class="d-flex align-items-center gap-1">
+                        <label class="small mb-0 fw-bold">{% trans 'Date' %}</label>
+                        <input type="date" name="date" value="{% now 'Y-m-d' %}" class="form-control form-control-sm" style="width:150px">
+                      </div>
+                      <input type="text" name="description" placeholder="{% trans 'Description (optional)' %}" class="form-control form-control-sm" style="width:170px">
+                      <button type="submit" class="btn btn-sm btn-warning">{% trans 'Consume' %}</button>
+                      <a href="{% url 'operation_create_view' pk=entity.pk op_type='consumption' %}" class="btn btn-sm btn-outline-warning" title="{% trans 'Full consumption form' %}">{% trans 'Advanced' %}</a>
+                    </form>
+                  </details>
+                {% endif %}
+              </div>
             </div>
-          {% else %}
-            <div class="text-center text-muted py-3">
+          {% endwith %}
+        {% empty %}
+          <div class="alert alert-info mb-0">
+            {% if search_query %}
               {% trans 'No products match your search.' %}
-            </div>
-          {% endif %}
-        </div>
+            {% else %}
+              {% trans 'No physically present stock for this entity.' %}
+            {% endif %}
+          </div>
+        {% endfor %}
       </div>
 
       <!-- Pagination Controls -->

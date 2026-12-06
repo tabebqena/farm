@@ -4,6 +4,14 @@
 These are computed directly from ``InventoryMovementLine`` (the physical events)
 plus ``InvoiceItem`` (contract obligations and capital value), with **no
 separate ledger table**. This replaces the old ``ProductLedgerEntry`` queries.
+
+Two access styles are provided:
+
+- **Row functions** (``movement_state``, ``pending_items``, ...) — simple and
+  exact, intended for single-object guards and small reads.
+- **Queryset helpers** (``portfolio_queryset``, ``inventory_value``) — a fixed
+  number of queries regardless of how many products/items an entity owns, for
+  the stock pages and reports.
 """
 from datetime import date as _today
 from decimal import Decimal
@@ -28,34 +36,34 @@ def valuation_unit_cost(product) -> Decimal:
     return product.unit_price or Decimal("0.00")
 
 
+def _active_lines_filter():
+    """``Q`` matching movement lines that still count physically: not a
+    reversal line itself, and not the original of a reversal line
+    (``reversal_of`` is a ``OneToOneField``, so one original ↔ one reversal)."""
+    from django.db.models import Q
+
+    return Q(reversal_of__isnull=True, reversed_by__isnull=True)
+
+
 def active_lines_queryset(product=None, invoice_item=None, as_of=None):
     """Movement lines still physically active: not a reversal line, and not the
     original of a reversal line (i.e. not reversed), optionally filtered by
     *product* / *invoice_item* and up to *as_of*.
 
     Single source of truth for the reversal-exclusion semantics shared by
-    ``active_movements()``, ``active_lines_for_item()``, ``_item_moved_qty()``
-    and the movement-line over-delivery guard.
+    ``active_movements()``, ``active_lines_for_item()``, ``pending_items()``
+    and the movement-line over-delivery guard. Reversal exclusion is expressed
+    as one join instead of a second "reversed originals" query.
     """
     from apps.app_inventory.models import InventoryMovementLine
 
-    filters = {"reversal_of__isnull": True}
-    reversal_filters = {"reversal_of__isnull": False}
-    if product is not None:
-        filters["product"] = product
-        reversal_filters["product"] = product
-    if invoice_item is not None:
-        filters["invoice_item"] = invoice_item
-        reversal_filters["invoice_item"] = invoice_item
-
-    reversed_originals = InventoryMovementLine.objects.filter(
-        **reversal_filters
-    ).values_list("reversal_of_id", flat=True)
-    qs = (
-        InventoryMovementLine.objects.filter(**filters)
-        .exclude(id__in=list(reversed_originals))
-        .select_related("operation")
+    qs = InventoryMovementLine.objects.filter(_active_lines_filter()).select_related(
+        "operation", "product"
     )
+    if product is not None:
+        qs = qs.filter(product=product)
+    if invoice_item is not None:
+        qs = qs.filter(invoice_item=invoice_item)
     if as_of is not None:
         qs = qs.filter(date__lte=as_of)
     return qs
@@ -99,9 +107,37 @@ def movement_delta(line, product_entity_id) -> Decimal:
     return Decimal("0")
 
 
-def capital_delta(product) -> Decimal:
+def _movement_sign_case():
+    """SQL ``CASE`` giving the signed quantity of a movement line for the
+    product's owner (*not* the line's own entity) — the SQL twin of
+    :func:`movement_delta`.
+
+    ``operation.source`` is compared with the movement line's product entity,
+    so a SALE counts + for an internal-client buyer receipt and − for the
+    seller dispatch.
+    """
+    from django.db.models import Case, DecimalField, F, Q, Value, When
+
+    received_on_sale = Q(
+        operation__operation_type=OperationType.SALE,
+        operation__source_id=F("product__entity_id"),
+    )
+    return Case(
+        When(operation__operation_type__in=_INBOUND_TYPES, then=F("quantity")),
+        When(received_on_sale, then=F("quantity")),
+        When(
+            operation__operation_type__in=_OUTBOUND_TYPES + (OperationType.SALE,),
+            then=-F("quantity"),
+        ),
+        default=Value(Decimal("0.00")),
+        output_field=DecimalField(max_digits=12, decimal_places=2),
+    )
+
+
+def capital_delta(product, as_of=None) -> Decimal:
     """Value-only capital gain/loss from the linked capital valuations that are
-    still active (not reversed — a reversed capital op cancels its effect).
+    still active (not reversed — a reversed capital op cancels its effect) and
+    dated on or before *as_of*.
 
     Each ``ProductCapitalValuation`` carries a signed amount (positive = gain,
     negative = loss); rows whose operation has been reversed are excluded.
@@ -109,107 +145,262 @@ def capital_delta(product) -> Decimal:
     entries = product.capital_valuations.filter(
         operation__reversed_by__isnull=True
     ).select_related("operation")
+    if as_of is not None:
+        entries = entries.filter(date__lte=as_of)
     return sum((entry.amount for entry in entries), Decimal("0"))
 
 
 def movement_state(product, as_of=None) -> dict:
     """``{"quantity", "value"}`` physically present for *product* as of
     *as_of*. Quantity is the net direction-aware movement; value is that
-    quantity at the carried cost plus any capital gain/loss."""
+    quantity at the carried cost plus any capital gain/loss dated up to
+    *as_of*."""
     lines = active_movements(product, as_of=as_of)
     qty = sum(
         (movement_delta(line, product.entity_id) for line in lines), Decimal("0")
     )
-    value = qty * valuation_unit_cost(product) + capital_delta(product)
+    value = qty * valuation_unit_cost(product) + capital_delta(product, as_of=as_of)
     return {"quantity": qty, "value": value}
+
+
+# ---------------------------------------------------------------------------
+# Batched (queryset) stock reads — a fixed number of queries
+# ---------------------------------------------------------------------------
+
+
+def _movement_qty_subquery(as_of=None):
+    """Scalar subquery: net direction-aware quantity per ``Product.pk``."""
+    from django.db.models import OuterRef, Sum
+
+    from apps.app_inventory.models import InventoryMovementLine
+
+    qs = InventoryMovementLine.objects.filter(_active_lines_filter())
+    if as_of is not None:
+        qs = qs.filter(date__lte=as_of)
+    return (
+        qs.filter(product=OuterRef("pk"))
+        .values("product")
+        .annotate(total=Sum(_movement_sign_case()))
+        .values("total")[:1]
+    )
+
+
+def _capital_subquery(as_of=None):
+    """Scalar subquery: active capital gain/loss per ``Product.pk``."""
+    from django.db.models import OuterRef, Sum
+
+    from apps.app_inventory.models import ProductCapitalValuation
+
+    qs = ProductCapitalValuation.objects.filter(
+        product=OuterRef("pk"),
+        operation__reversed_by__isnull=True,
+    )
+    if as_of is not None:
+        qs = qs.filter(date__lte=as_of)
+    return qs.values("product").annotate(total=Sum("amount")).values("total")[:1]
+
+
+def _annotated_products(entity, as_of=None):
+    """The entity's products annotated with movement quantity + capital as of
+    *as_of* (one query; two correlated subqueries per row are resolved by the
+    database, not the ORM)."""
+    from django.db.models import DecimalField, Subquery, Value
+    from django.db.models.functions import Coalesce
+
+    from apps.app_inventory.models import Product
+
+    qty_field = DecimalField(max_digits=12, decimal_places=2)
+    money_field = DecimalField(max_digits=15, decimal_places=2)
+    return (
+        Product.objects.filter(entity=entity)
+        .select_related("product_template")
+        .annotate(
+            stock_quantity=Coalesce(
+                Subquery(
+                    _movement_qty_subquery(as_of), output_field=qty_field
+                ),
+                Value(Decimal("0.00")),
+                output_field=qty_field,
+            ),
+            stock_capital=Coalesce(
+                Subquery(_capital_subquery(as_of), output_field=money_field),
+                Value(Decimal("0.00")),
+                output_field=money_field,
+            ),
+        )
+    )
+
+
+def portfolio_queryset(entity, as_of=None):
+    """One row per physically present product (movement quantity > 0), as a
+    queryset annotated with ``stock_quantity`` / ``stock_capital``.
+
+    Use :func:`stock_value` to value a row. Mirrors :func:`portfolio` but costs
+    a fixed number of queries instead of one per product, so views and reports
+    can paginate it.
+    """
+    as_of = as_of or _today.today()
+    return _annotated_products(entity, as_of=as_of).filter(stock_quantity__gt=0)
+
+
+def stock_value(product) -> Decimal:
+    """Movement-based book value of a row annotated by
+    :func:`_annotated_products` (``stock_quantity`` / ``stock_capital``)."""
+    return (
+        product.stock_quantity * valuation_unit_cost(product)
+        + product.stock_capital
+    )
 
 
 def portfolio(entity, as_of=None):
     """Per-product physical presence for *entity* — a list of dicts with
     ``product_id``, ``quantity`` (> 0) and ``value``."""
-    from apps.app_inventory.models import Product
-
-    as_of = as_of or _today.today()
-    rows = []
-    for product in Product.objects.filter(entity=entity).iterator():
-        state = movement_state(product, as_of)
-        if state["quantity"] > 0:
-            rows.append(
-                {
-                    "product_id": product.pk,
-                    "quantity": state["quantity"],
-                    "value": state["value"],
-                }
-            )
-    return rows
+    return [
+        {
+            "product_id": product.pk,
+            "quantity": product.stock_quantity,
+            "value": stock_value(product),
+        }
+        for product in portfolio_queryset(entity, as_of=as_of)
+    ]
 
 
 def inventory_value(entity, as_of=None) -> Decimal:
     """Net book value of inventory for *entity* as of *as_of* (movement value +
-    capital, summed across the entity's owned products)."""
-    from apps.app_inventory.models import Product
-
+    capital, summed across all the entity's products)."""
     as_of = as_of or _today.today()
-    total = Decimal("0")
-    for product in Product.objects.filter(entity=entity).iterator():
-        total += movement_state(product, as_of)["value"]
-    return total
+    products = _annotated_products(entity, as_of=as_of)
+    return sum((stock_value(product) for product in products), Decimal("0.00"))
 
 
-def _item_moved_qty(item, as_of=None) -> Decimal:
-    """Direction-aware moved quantity for an invoice item (net of reversals)."""
-    qs = active_lines_queryset(invoice_item=item, as_of=as_of)
-    total = Decimal("0")
-    for line in qs.iterator():
-        entity_id = line.product.entity_id if line.product_id else None
-        total += movement_delta(line, entity_id)
-    return total
+# ---------------------------------------------------------------------------
+# Contract obligations (pending inbound / outbound)
+# ---------------------------------------------------------------------------
+
+
+def _inventory_side_q(entity):
+    """``Q`` matching the invoice items whose *inventory side* belongs to
+    *entity*, i.e. the only rows that are a physical obligation for it:
+
+    - PURCHASE: the buyer (source) is owed a receipt
+    - BIRTH: the project (destination) is owed a receipt
+    - SALE: the seller (destination) owes a dispatch
+    - DEATH / CONSUMPTION: the project (source) owes a write-off
+
+    The counterparty is deliberately excluded: an internal-client buyer sees
+    neither a dispatch obligation nor a phantom outbound for the seller's sale.
+    """
+    from django.db.models import Q
+
+    return (
+        Q(operation__operation_type=OperationType.PURCHASE, operation__source=entity)
+        | Q(
+            operation__operation_type=OperationType.BIRTH,
+            operation__destination=entity,
+        )
+        | Q(
+            operation__operation_type=OperationType.SALE,
+            operation__destination=entity,
+        )
+        | Q(operation__operation_type__in=_OUTBOUND_TYPES, operation__source=entity)
+    )
+
+
+def _moved_qty_subquery(entity=None, as_of=None):
+    """Scalar subquery: net direction-aware moved quantity per invoice item,
+    counted only for products owned by *entity* (the inventory side)."""
+    from django.db.models import OuterRef, Sum
+
+    from apps.app_inventory.models import InventoryMovementLine
+
+    qs = InventoryMovementLine.objects.filter(_active_lines_filter())
+    if as_of is not None:
+        qs = qs.filter(date__lte=as_of)
+    if entity is not None:
+        qs = qs.filter(product__entity=entity)
+    return (
+        qs.filter(invoice_item=OuterRef("pk"))
+        .values("invoice_item")
+        .annotate(total=Sum(_movement_sign_case()))
+        .values("total")[:1]
+    )
 
 
 def pending_items(entity=None, as_of=None):
     """InvoiceItems where the moved quantity differs from the issued
-    (contracted) quantity. Positive = inbound pending (purchase/birth),
-    negative = outbound pending (sale/death/consumption).
+    (contracted) quantity on *entity*'s inventory side. Positive = inbound
+    pending (purchase/birth), negative = outbound pending (sale/death/
+    consumption).
 
     Returns a list of dicts with ``id``, ``quantity``, ``issued_qty``,
     ``moved_qty``, ``pending_qty``, ``product_template__name``,
-    ``operation__id``, ``operation__date``.
+    ``operation__id``, ``operation__date``, ``operation__operation_type``.
+
+    One query: issued and moved quantities are annotated in SQL, so the cost
+    does not grow with the number of items or movement lines.
     """
-    from django.db.models import Q
+    from django.db.models import Case, DecimalField, F, Subquery, Value, When
+    from django.db.models.functions import Coalesce
 
     from apps.app_inventory.models import InvoiceItem
 
-    qs = InvoiceItem.objects.filter(
-        operation__operation_type__in=_ISSUE_SIGN.keys()
-    ).select_related("operation", "product_template")
-    if entity:
-        qs = qs.filter(
-            Q(operation__source=entity) | Q(operation__destination=entity)
-        )
+    qty_field = DecimalField(max_digits=12, decimal_places=2)
+    issued_qty = Case(
+        When(operation__operation_type__in=_INBOUND_TYPES, then=F("quantity")),
+        default=-F("quantity"),
+        output_field=qty_field,
+    )
+
+    qs = (
+        InvoiceItem.objects.filter(operation__operation_type__in=tuple(_ISSUE_SIGN))
+        .select_related("operation", "product_template")
+        .order_by("operation__date", "pk")
+    )
+    if entity is not None:
+        qs = qs.filter(_inventory_side_q(entity))
     if as_of:
         qs = qs.filter(operation__date__lte=as_of)
 
-    rows = []
-    for item in qs.iterator():
-        issued = item.quantity * _ISSUE_SIGN[item.operation.operation_type]
-        moved = _item_moved_qty(item, as_of)
-        pending = issued - moved
-        if pending != 0:
-            rows.append(
-                {
-                    "id": item.pk,
-                    "quantity": item.quantity,
-                    "issued_qty": issued,
-                    "moved_qty": moved,
-                    "pending_qty": pending,
-                    "product_template__name": item.product_template.name,
-                    "operation__id": item.operation_id,
-                    "operation__date": item.operation.date,
-                    "operation__operation_type": item.operation.operation_type,
-                }
-            )
-    rows.sort(key=lambda r: r["operation__date"])
-    return rows
+    qs = (
+        qs.annotate(
+            issued_qty=issued_qty,
+            moved_qty=Coalesce(
+                Subquery(
+                    _moved_qty_subquery(entity=entity, as_of=as_of),
+                    output_field=qty_field,
+                ),
+                Value(Decimal("0.00")),
+                output_field=qty_field,
+            ),
+        )
+        .annotate(pending_qty=F("issued_qty") - F("moved_qty"))
+        .exclude(pending_qty=Value(Decimal("0.00")))
+    )
+
+    return [
+        {
+            "id": item.pk,
+            "quantity": item.quantity,
+            "issued_qty": item.issued_qty,
+            "moved_qty": item.moved_qty,
+            "pending_qty": item.pending_qty,
+            "product_template__name": item.product_template.name,
+            "operation__id": item.operation_id,
+            "operation__date": item.operation.date,
+            "operation__operation_type": item.operation.operation_type,
+        }
+        for item in qs
+    ]
+
+
+def obligated_outbound_qty(entity, as_of=None) -> Decimal:
+    """Total quantity committed for outbound delivery but not yet physically
+    delivered (the stock-detail warning)."""
+    pending = pending_items(entity=entity, as_of=as_of)
+    return sum(
+        (abs(row["pending_qty"]) for row in pending if row["pending_qty"] < 0),
+        Decimal("0.00"),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -263,39 +454,3 @@ def history_direction_q(direction):
         operation__operation_type__in=_HISTORY_OUTBOUND_TYPES,
         reversal_of__isnull=True,
     ) | Q(reversal_of__operation__operation_type__in=_HISTORY_INBOUND_TYPES)
-
-
-def portfolio_direction_q(direction):
-    """
-    Return the ``Q`` for the stock-detail ``Product`` queryset that matches a
-    movement line counted as inbound ("in") or outbound ("out"), ready for the
-    ``Case/When`` incoming/outgoing sums (the ``movement_lines__`` traversal
-    prefix is included).
-
-    Mirrors :func:`movement_delta`: PURCHASE/BIRTH are inbound,
-    DEATH/CONSUMPTION are outbound, and a SALE is inbound for a buyer receipt
-    (the product is owned by the SALE source) and outbound for a seller
-    dispatch. Only active lines count (not reversal lines, not reversed
-    originals).
-    """
-    from django.db.models import F, Q
-
-    received_on_sale = Q(
-        movement_lines__operation__operation_type=OperationType.SALE,
-        movement_lines__operation__source_id=F("entity"),
-    )
-    active_lines = Q(movement_lines__reversal_of__isnull=True) & Q(
-        movement_lines__reversed_by__isnull=True
-    )
-    if direction == "in":
-        return active_lines & (
-            Q(movement_lines__operation__operation_type__in=_INBOUND_TYPES)
-            | received_on_sale
-        )
-    return active_lines & (
-        Q(movement_lines__operation__operation_type__in=_OUTBOUND_TYPES)
-        | (
-            Q(movement_lines__operation__operation_type=OperationType.SALE)
-            & ~received_on_sale
-        )
-    )

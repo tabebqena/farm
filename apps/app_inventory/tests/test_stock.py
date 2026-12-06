@@ -366,3 +366,60 @@ class StockPendingItemsTest(TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["issued_qty"], Decimal("-5.00"))
         self.assertEqual(rows[0]["pending_qty"], Decimal("-5.00"))
+
+    def test_vendor_side_of_purchase_is_not_pending(self):
+        """Only the inventory side (the buyer) is owed a receipt; the vendor's
+        stock page must not report the buyer's purchase as its own pending."""
+        op = make_operation(
+            self.project,
+            self.vendor,
+            self.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=Decimal("500.00"),
+        )
+        make_invoice_item(op, self.template, Decimal("5.00"), Decimal("100.00"))
+
+        self.assertEqual(pending_items(entity=self.vendor, as_of=date.today()), [])
+
+    def test_delivered_internal_sale_is_not_pending_on_either_side(self):
+        """An internal-client sale writes the seller dispatch (−) and the buyer
+        receipt (+) on the same invoice item; once delivered neither entity has
+        a pending obligation (the buyer is not a dispatch side)."""
+        buyer = Entity.create(
+            EntityType.PERSON,
+            name="Internal Buyer",
+            is_client=True,
+            is_internal=True,
+            active=True,
+        )
+        Stakeholder.objects.create(
+            parent=self.project,
+            target=buyer,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+
+        op = make_operation(
+            buyer,
+            self.project,
+            self.officer,
+            SaleOperation,
+            OperationType.SALE,
+            amount=Decimal("500.00"),
+        )
+        item = make_invoice_item(op, self.template, Decimal("5.00"), Decimal("100.00"))
+        seller_product = make_product(self.template, entity=self.project, quantity=5)
+        buyer_product = make_product(self.template, entity=buyer, quantity=5)
+        for product in (seller_product, buyer_product):
+            InventoryMovementLine.objects.create(
+                operation=op,
+                invoice_item=item,
+                product=product,
+                quantity=Decimal("5.00"),
+                date=date.today(),
+                officer=self.officer,
+            )
+
+        self.assertEqual(pending_items(entity=self.project, as_of=date.today()), [])
+        self.assertEqual(pending_items(entity=buyer, as_of=date.today()), [])

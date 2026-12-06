@@ -72,14 +72,15 @@ The tables below **register every file that implements the stock subsystem**. Th
 | Concern | Implementing code |
 |---------|-------------------|
 | Carried unit cost for valuation | `valuation_unit_cost` |
-| Active (non-reversed) movement lines, per product / per item | `active_movements` / `active_lines_for_item` |
-| Direction-aware signed quantity of one line | `movement_delta` |
-| Value-only capital gain/loss (active, non-reversed) | `capital_delta` |
+| Active (non-reversed) movement lines, per product / per item | `active_lines_queryset` / `active_movements` / `active_lines_for_item` |
+| Direction-aware signed quantity of one line | `movement_delta` (Python) / `_movement_sign_case` (SQL twin) |
+| Value-only capital gain/loss (active, non-reversed, as of a date) | `capital_delta` |
 | On-hand `{"quantity", "value"}` as of a date | `movement_state` |
-| Per-entity physical presence (positive qty only) | `portfolio` |
+| Per-entity physical presence (positive qty only) | `portfolio` (rows) / `portfolio_queryset` (annotated queryset) |
+| Value of an annotated portfolio row | `stock_value` |
 | Net book value of an entity's inventory | `inventory_value` |
-| Direction-aware moved qty for an invoice item | `_item_moved_qty` |
-| Inbound / outbound contract obligations | `pending_items` / `pending_deliveries` |
+| Direction-aware moved qty per invoice item (annotated in SQL) | `_moved_qty_subquery` |
+| Inventory-side contract obligations | `pending_items` / `obligated_outbound_qty` |
 
 ### 2.2 Model layer (`apps/app_inventory/models.py`)
 
@@ -173,8 +174,15 @@ Derived from `movement_state(product, as_of)` — a dict `{"quantity", "value"}`
 
 ```
 quantity = Σ movement_delta(active lines as of as_of)          # net direction-aware
-value    = quantity * valuation_unit_cost(product) + capital_delta(product)
+value    = quantity * valuation_unit_cost(product) + capital_delta(product, as_of)
 ```
+
+Both halves honour `as_of`: movement lines are filtered by `date__lte`, and
+capital valuations by their own `date__lte`, so a valuation recorded later
+never retroactively changes an earlier period's opening/closing inventory
+value. The batched equivalents — `portfolio_queryset()` / `inventory_value()` —
+annotate the same two sums as correlated subqueries, so their cost does not
+grow with the number of products.
 
 > **Value-only writers.** `CAPITAL_GAIN` / `CAPITAL_LOSS` do **not** create movement lines — each records a `ProductCapitalValuation` row whose signed amount feeds `capital_delta` (quantity untouched, product stays `ACTIVE`). See [`op_15_capital_valuation.md`](../operations/op_15_capital_valuation.md).
 
@@ -276,10 +284,11 @@ Entry point: [`quick_consume`](../../../apps/app_inventory/views.py:318) — POS
 | QC1 | Officer staff | `request.user.is_staff` | redirect + message | `"You must be an officer to consume from stock."` | [`quick_consume`](../../../apps/app_inventory/views.py:339) | [`test_quick_consume_requires_officer`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:185) |
 | QC2 | Product belongs to this stock | `product.entity == entity` | redirect + message | `"Product does not belong to this stock."` | [`quick_consume`](../../../apps/app_inventory/views.py:357) | [`test_quick_consume_rejects_product_not_in_entity`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:277) |
 | QC3 | Template accepts consumption | `accepts_operation(CONSUMPTION)` | redirect + message | `"'…' cannot be consumed."` | [`quick_consume`](../../../apps/app_inventory/views.py:362) | [`test_quick_consume_rejects_non_consumable_nature`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:198) / [`test_quick_consume_rejects_non_consumable_flag`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:237) |
-| QC4 | Quantity / price parse + positive | valid decimals, `qty > 0` | redirect + message | `"Invalid quantity or unit price."` / `"Quantity must be greater than zero."` | [`quick_consume`](../../../apps/app_inventory/views.py:369) | [`test_quick_consume_rejects_invalid_quantity`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:295) / [`test_quick_consume_rejects_invalid_unit_price`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:308) / [`test_quick_consume_rejects_zero_quantity`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:321) |
+| QC4 | Quantity / price parse + finite + positive | valid, finite decimals; `qty > 0` | redirect + message | `"Invalid quantity or unit price."` / `"Quantity must be greater than zero."` | [`quick_consume`](../../../apps/app_inventory/views.py:369) | [`test_quick_consume_rejects_invalid_quantity`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:295) / [`test_quick_consume_rejects_invalid_unit_price`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:308) / [`test_quick_consume_rejects_zero_quantity`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:321) / [`test_quick_consume_rejects_non_finite_values`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:321) |
 | QC5 | Availability | `qty ≤ movement_state(product, as_of=date)["quantity"]` | redirect + message | `"Insufficient stock: …"` | [`quick_consume`](../../../apps/app_inventory/views.py:391) | [`test_quick_consume_over_consumption_is_rejected`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:173) |
 | QC6 | Unit consistency | `qty % minimum_quantity == 0` | redirect + message | `"Quantity … must be a multiple of the minimum increment …"` | [`quick_consume`](../../../apps/app_inventory/views.py:401) | [`test_quick_consume_rejects_quantity_not_multiple_of_minimum`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:334) |
 | QC7 | Valid date | `parse_date` non-`None` | redirect + message | `"Invalid date format."` | [`quick_consume`](../../../apps/app_inventory/views.py:377) | [`test_quick_consume_rejects_invalid_date`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:350) |
+| QC8 | Unit price positive | `unit_price > 0` | redirect + message | `"Unit price must be greater than zero."` | [`quick_consume`](../../../apps/app_inventory/views.py:401) | [`test_quick_consume_rejects_non_positive_unit_price`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:321) |
 
 #### 5.4.2 Success effects
 
@@ -307,7 +316,7 @@ Entry points: model [`InventoryMovementLine.reverse`](../../../apps/app_inventor
 |---|--------|--------------------|----------------|-------------|
 | MS1 | Reversal line created | clone with `reversal_of = original`, same op/item/product/qty | [`InventoryMovementLine.reverse`](../../../apps/app_inventory/models.py:1247) | [`test_reversed_movement_is_excluded`](../../../apps/app_inventory/tests/test_stock.py:135) |
 | MS2 | Stock excludes both lines | reversal line **and** the reversed original are excluded from `active_movements` → net back to pre-move state | [`active_movements`](../../../apps/app_inventory/stock.py:31) | [`test_reversed_movement_is_excluded`](../../../apps/app_inventory/tests/test_stock.py:135) |
-| MS3 | Item moved/remaining updated | `moved_qty` drops, `remaining_qty` rises; re-receiving the reversed amount passes the over-delivery guard | [`_item_moved_qty`](../../../apps/app_inventory/stock.py:147) / `build_movement_json` | [`test_get_items_data_excludes_reversed_movement_lines`](../../../apps/app_inventory/tests/test_inventory_movement.py:756) |
+| MS3 | Item moved/remaining updated | `moved_qty` drops, `remaining_qty` rises; re-receiving the reversed amount passes the over-delivery guard | [`_moved_qty_subquery`](../../../apps/app_inventory/stock.py:308) / `build_movement_json` | [`test_get_items_data_excludes_reversed_movement_lines`](../../../apps/app_inventory/tests/test_inventory_movement.py:756) |
 | MS4 | Batch reverse by `group_key` | all non-reversed lines sharing a key reversed atomically | [`batch_reverse`](../../../apps/app_inventory/models.py:1260) | [`test_batch_reverse_by_group_key`](../../../apps/app_inventory/tests/test_inventory_movement.py:943) / [`test_batch_reverse_success`](../../../apps/app_inventory/tests/test_views_movement_actions.py:165) |
 
 ### 5.6 `query` (state / portfolio / value / pending)
@@ -327,6 +336,9 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 | QV9 | Pending inbound for an unreceived purchase | [`test_pending_inbound_for_unreceived_purchase`](../../../apps/app_inventory/tests/test_stock.py:318) |
 | QV10 | No pending once received | [`test_no_pending_for_received_purchase`](../../../apps/app_inventory/tests/test_stock.py:334) |
 | QV11 | Pending outbound for an undelivered sale | [`test_pending_outbound_for_undelivered_sale`](../../../apps/app_inventory/tests/test_stock.py:355) |
+| QV12 | Vendor side of a purchase has no pending obligation | [`test_vendor_side_of_purchase_is_not_pending`](../../../apps/app_inventory/tests/test_stock.py) |
+| QV13 | Delivered internal sale is pending on neither side (dispatch + receipt cancel, buyer is not a dispatch side) | [`test_delivered_internal_sale_is_not_pending_on_either_side`](../../../apps/app_inventory/tests/test_stock.py) |
+| QV14 | `capital_delta` / `inventory_value` exclude valuations dated after `as_of` | [`test_valuation_after_as_of_is_excluded_from_value`](../../../apps/app_inventory/tests/test_capital_valuation.py) |
 
 ### 5.7 Immutability
 
@@ -345,8 +357,9 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 
 - The movement's governing entity is the parent operation's `period_entity` (`Operation.period_entity`).
 - **Movements** dated inside a closed financial period of that entity are rejected (RC3/DC3) — enforced in `_create_inventory_movement` via `is_date_in_closed_period`.
-- **Quick-consume** dates flow through `ConsumptionOperation.create(...)`, so the standard operation period guards apply (covering-period requirement, closed-period rejection).
+- **Quick-consume** dates flow through `ConsumptionOperation.create(...)`, so the standard operation period guards apply (covering-period requirement, closed-period rejection, and the new positive-unit-price guard before the pipeline starts).
 - Reversals are exempt from the closed-period check and may land in a different open period (same exemption as operations).
+- **Inventory value as of a boundary** (`inventory_value(entity, as_of)`) applies `as_of` to capital valuations as well as movement lines, so a valuation recorded later cannot change an earlier period's opening/closing inventory value.
 
 ---
 
@@ -365,11 +378,11 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 | Concern | Behavior |
 |---------|----------|
 | Stock detail route | `GET /entity/<entity_pk>/stock/` → [`stock_detail`](../../../apps/app_inventory/views.py:25) |
-| Live stock cards | only products with a **positive** net movement (`net_qty > 0` + `portfolio`); per-card qty/value; search by template name or tag; paginated |
-| Obligated outbound | aggregate warning from `pending_items` with negative `pending_qty` |
-| Quick-consume form | inline on stock detail for active consumable products → `POST /stock/consume/` |
+| Live stock cards | the single per-product display: only products with a **positive movement quantity as of today** (`portfolio_queryset`); the card shows the movement-based quantity/value (never the nominal `Product.quantity`); search by template name or tag; server-side paginated |
+| Obligated outbound | aggregate warning from `obligated_outbound_qty` (inventory-side pending outbound only — no phantom obligation for the buyer side of an internal sale) |
+| Quick-consume form | inline on each active consumable card → `POST /stock/consume/` |
 | Stock history route | `GET /entity/<entity_pk>/stock/history/` → [`stock_history`](../../../apps/app_inventory/views.py:173) |
-| History filters | direction (IN/OUT, reversal-aware), op type, search (tag/template), date range; IN/OUT counts; pending inbound/outbound panels |
+| History filters | direction (IN/OUT, reversal-aware), op type, search (tag/template), date range; IN/OUT counts; pending inbound/outbound panels; server-side pagination (only the current page is classified) |
 | Product detail route | `GET /products/<pk>/` → [`product_detail`](../../../apps/app_inventory/views.py:454) — physical presence via `movement_state` |
 | Receive form | `GET/POST /operations/<pk>/movement/create/purchase/` → [`create_purchase_movement`](../../../apps/app_inventory/views.py:615); budget JSON from `build_movement_json` |
 | Dispatch form | `GET/POST /operations/<pk>/movement/create/sale/` → [`create_sale_movement`](../../../apps/app_inventory/views.py:630) |
@@ -392,11 +405,11 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 
 **write off — validation:** WC1 availability always enforced · WC2 equal-to-on-hand allowed · WC3 nature/flag gating · **effects:** WS1 auto movement line · WS2 product DEAD/CONSUMED · WS3 stock nets to 0
 
-**consume (quick) — validation:** QC1 staff · QC2 ownership · QC3 consumable nature/flag · QC4 qty/price parse + positive · QC5 availability · QC6 unit increment · QC7 valid date · **effects:** QS1 full pipeline · QS2 partial leaves remainder · QS3 over-consume creates nothing · QS4 inline form rendered
+**consume (quick) — validation:** QC1 staff · QC2 ownership · QC3 consumable nature/flag · QC4 qty/price parse + finite + positive · QC5 availability · QC6 unit increment · QC7 valid date · QC8 unit price positive · **effects:** QS1 full pipeline · QS2 partial leaves remainder · QS3 over-consume creates nothing · QS4 inline form rendered
 
 **reverse movement — validation:** MR1 not already reversed · MR2 staff · **effects:** MS1 reversal line · MS2 stock excludes both lines · MS3 moved/remaining updated, re-receive allowed · MS4 batch reverse by group_key
 
-**query:** QV1 zero state · QV2 valued at purchase price · QV3 as_of excludes later moves · QV4 reversed excluded · QV5 sale dispatch − · QV6 buyer receipt + · QV7 portfolio excludes zero · QV8 written-off nets to zero · QV9 pending inbound · QV10 no pending once moved · QV11 pending outbound
+**query:** QV1 zero state · QV2 valued at purchase price · QV3 as_of excludes later moves · QV4 reversed excluded · QV5 sale dispatch − · QV6 buyer receipt + · QV7 portfolio excludes zero · QV8 written-off nets to zero · QV9 pending inbound · QV10 no pending once moved · QV11 pending outbound · QV12 vendor side has no pending · QV13 delivered internal sale pending on neither side · QV14 capital valuation after as_of excluded
 
 **immutability:** IM1 operation · IM2 invoice_item · IM3 quantity · IM4 product (all immutable after save)
 
@@ -466,6 +479,17 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 | Quick consume (validation) | [`test_quick_consume_rejects_zero_quantity`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:321) | QC4 |
 | Quick consume (validation) | [`test_quick_consume_rejects_quantity_not_multiple_of_minimum`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:334) | QC6 |
 | Quick consume (validation) | [`test_quick_consume_rejects_invalid_date`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py:350) | QC7 |
+| Quick consume (validation) | [`test_quick_consume_rejects_non_positive_unit_price`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py) | QC8 |
+| Quick consume (validation) | [`test_quick_consume_rejects_non_finite_values`](../../../apps/app_inventory/tests/test_quick_consume_from_stock.py) | QC4 |
+| Pending items (ownership) | [`test_vendor_side_of_purchase_is_not_pending`](../../../apps/app_inventory/tests/test_stock.py) | QV12 |
+| Pending items (ownership) | [`test_delivered_internal_sale_is_not_pending_on_either_side`](../../../apps/app_inventory/tests/test_stock.py) | QV13 |
+| Capital as-of | [`test_valuation_after_as_of_is_excluded_from_value`](../../../apps/app_inventory/tests/test_capital_valuation.py) | QV14 |
+| Stock detail (quantity) | [`test_quantity_is_movement_based_not_nominal`](../../../apps/app_inventory/tests/test_views_get_stock_detail_view.py) | §8 live stock |
+| Stock detail (as-of) | [`test_future_movement_does_not_hide_present_stock`](../../../apps/app_inventory/tests/test_views_get_stock_detail_view.py) | §8 live stock |
+| Stock detail (search) | [`test_search_without_matches_uses_search_empty_state`](../../../apps/app_inventory/tests/test_views_get_stock_detail_view.py) | §8 live stock |
+| Stock detail (pagination) | [`test_cards_are_paginated_with_the_page`](../../../apps/app_inventory/tests/test_views_get_stock_detail_view.py) | §8 live stock |
+| Query cost | [`test_page_query_count_is_bounded`](../../../apps/app_inventory/tests/test_views_get_stock_detail_view.py) / [`test_history_page_query_count_is_bounded`](../../../apps/app_inventory/tests/test_views_get_stock_history_view.py) | §8 query cost |
+| History (pagination) | [`test_history_is_paginated_in_the_database`](../../../apps/app_inventory/tests/test_views_get_stock_history_view.py) | §8 history |
 | Deferred movements (view) | [`test_register_deferred_movements_commodity_single_line`](../../../apps/app_inventory/tests/test_views_movement_actions.py:205) | §8 deferred (COMMODITY) |
 | Deferred movements (view) | [`test_register_deferred_movements_individual_one_line_per_product`](../../../apps/app_inventory/tests/test_views_movement_actions.py:251) | §8 deferred (INDIVIDUAL) |
 | Deferred movements (view) | [`test_register_deferred_movements_requires_officer`](../../../apps/app_inventory/tests/test_views_movement_actions.py:285) | §8 deferred officer gate |

@@ -8,7 +8,9 @@ with direction / operation-type / search / date-range filters.
 from datetime import date
 from decimal import Decimal
 
+from django.db import connection
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
@@ -24,6 +26,8 @@ from apps.app_operation.models.proxies import PurchaseOperation, SaleOperation
 
 class StockHistoryViewTest(TestCase):
     """Test GET request to the stock history view."""
+
+    _vendor_seq = 0
 
     def setUp(self):
         self.client = Client()
@@ -42,7 +46,12 @@ class StockHistoryViewTest(TestCase):
         self, unique_id=None, qty=Decimal("5.00"), price=Decimal("20.00")
     ):
         """Create a PURCHASE movement line whose product belongs to self.entity."""
-        vendor = Entity.create(EntityType.PERSON, name="Vendor", is_vendor=True)
+        StockHistoryViewTest._vendor_seq += 1
+        vendor = Entity.create(
+            EntityType.PERSON,
+            name=f"Vendor-{StockHistoryViewTest._vendor_seq}",
+            is_vendor=True,
+        )
         Stakeholder.objects.create(
             parent=self.entity,
             target=vendor,
@@ -181,6 +190,33 @@ class StockHistoryViewTest(TestCase):
         lines = self._movement_lines(response)
         self.assertIn(purchase_line, lines)
         self.assertNotIn(sale_line, lines)
+
+    def test_history_is_paginated_in_the_database(self):
+        """The current page only is built; the whole history is not loaded."""
+        for _ in range(26):
+            self._make_purchase_movement()
+
+        self.client.login(username="officer_history", password="testpass")
+        url = reverse("stock_history", kwargs={"entity_pk": self.entity.pk})
+
+        first = self.client.get(url)
+        self.assertEqual(len(first.context["movements"]), 25)
+        second = self.client.get(url, {"page": 2})
+        self.assertEqual(len(second.context["movements"]), 1)
+
+    def test_history_page_query_count_is_bounded(self):
+        """Fixed query cost: counts + one page + pending, not one per line."""
+        for _ in range(5):
+            self._make_purchase_movement()
+
+        self.client.login(username="officer_history", password="testpass")
+        url = reverse("stock_history", kwargs={"entity_pk": self.entity.pk})
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(queries), 20)
 
     def test_history_nonexistent_entity_returns_404(self):
         """Non-existent entity → 404."""

@@ -5,7 +5,7 @@ Capital Gain / Capital Loss are value-only: they record the signed valuation on 
 tests pin the new model's guards and the value/reversal behaviour (spec branches
 SC4, SC5, SR5).
 """
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -229,6 +229,26 @@ class ProductCapitalValuationModelTest(TestCase):
         op.add_valuation(product=product, amount=Decimal("500.00"), officer=self.officer)
 
         self.assertEqual(inventory_value(self.project), before + Decimal("500.00"))
+
+    def test_valuation_after_as_of_is_excluded_from_value(self):
+        """``capital_delta`` / ``inventory_value`` honour ``as_of`` — a later
+        valuation must not retroactively change an earlier period's value."""
+        product = self._make_moved_product(qty=1, price=Decimal("100.00"))
+        op = self._make_gain_op(amount=Decimal("500.00"))
+        ProductCapitalValuation.objects.create(
+            operation=op,
+            product=product,
+            amount=Decimal("500.00"),
+            date=date.today() + timedelta(days=30),
+            officer=self.officer,
+        )
+
+        self.assertEqual(capital_delta(product, as_of=date.today()), Decimal("0.00"))
+        self.assertEqual(
+            inventory_value(self.project, as_of=date.today()), Decimal("100.00")
+        )
+        # Without an as_of the all-time valuation is still included.
+        self.assertEqual(capital_delta(product), Decimal("500.00"))
 
     def test_movement_state_value_falls_by_loss(self):
         product = self._make_moved_product(qty=1, price=Decimal("100.00"))
