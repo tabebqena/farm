@@ -15,6 +15,35 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Current profit/loss including unsold stock
+
+### Added
+- **Current result (incl. unsold stock).** The income statement is realized-only,
+  so a stock-heavy project looks loss-making while its animals are still on hand.
+  The Income Statement now shows the **Change in stock value** and the
+  **Current profit / (loss) incl. unsold stock**, plus a since-project-start
+  figure. The Equity page shows the same stock-inclusive total, and open project
+  periods show a **Current Result** card (realized P&L, stock change, total)
+  instead of the old "close the period to see the summary" dead end. The period
+  list shows the current stock-inclusive result while a period is open.
+- Formula: `realized P&L + (inventory value at as_of − inventory value at
+  start_date − 1 day)`, in `app_report.reporting.current_result()` /
+  `lifetime_result()` and `FinancialPeriod.current_amount`.
+
+### Fixed
+- **Capital revaluation was not released when stock left.** A `ProductCapitalValuation`
+  is now stored with the `valued_quantity` it was computed on, and
+  `capital_delta` counts only the share still on hand. Selling/death/consuming a
+  revalued animal no longer leaves a phantom inventory value (and overstated
+  equity); a partially sold commodity batch keeps only its remaining share of
+  the mark. Reversing the disposal restores the mark. Existing valuation rows
+  are backfilled from their product's quantity.
+- `Product.compute_valuation_delta()` (and the evaluation form preview) now uses
+  the **physical** quantity on hand, so revaluing a partially sold batch does not
+  compute the delta on the original registered quantity.
+
+---
+
 ## 2026-12-07 — Consumption hidden by default in the operation lists
 
 ### Changed

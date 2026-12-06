@@ -168,6 +168,9 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 - **Deliberately excluded:** Capital Gain, Capital Loss, Consumption are **not** accounting transactions — their value effect flows through inventory value (`stock.inventory_value` / `FinancialPeriod.end_assets`), not P&L.
 - **Reversal handling:** originals **and** reversals are included with the correct sign (reversals negated), so cross-period reversals land in the right period.
 - **Status:** implemented — `Entity.profit_loss`; surfaced on `FinancialPeriod.amount` (closed project periods only) and period list/detail P/L columns.
+- **Stock-inclusive current result (R5b):** the income statement is realized-only, so a stock-heavy project looks loss-making while its animals are still on hand. `app_report.reporting.current_result(period)` composes
+  **realized P&L + (inventory value at `as_of` − inventory value at `start_date − 1 day`)**;
+  `lifetime_result(entity)` is the since-first-period variant. The same figure is exposed as `FinancialPeriod.current_amount` (defined for open and closed project periods). It is shown on the Income Statement, Equity and period pages. Inventory is valued at purchase cost plus capital revaluations (§3.4), so the result is at cost unless the herd is marked to market. Invoiced-but-not-yet-received/dispatched items can temporarily skew the stock change (P&L recognizes the invoice, inventory follows the physical movement); the stock page flags them as pending.
 
 ---
 
@@ -222,7 +225,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
     - retained earnings = cumulative `profit_loss` over closed periods
     - distributions via `DistributionPlan` / `ShareholderAllocation` (models not yet present — future)
     - closing equity = Assets − Liabilities (R6).
-- **Status:** implemented — `app_report.reporting.equity` renders the statement on the Equity page (R8). Distributions via `DistributionPlan` / `ShareholderAllocation` remain a future Epic 7 deliverable.
+- **Status:** implemented — `app_report.reporting.equity` renders the statement on the Equity page (R8). The page also shows the stock-inclusive **Profit / (loss) including unsold stock** (`reporting.current_result`) so the retained line (realized only) is not read as the herd's result; the project "Other changes" line is labelled as mainly the change in stock value. Distributions via `DistributionPlan` / `ShareholderAllocation` remain a future Epic 7 deliverable.
 
 ---
 
@@ -263,7 +266,8 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 - **Opening balance:** `previous_balance` = `balance_at(start_date − 1 day)` — the beginning-of-period cash position.
 - **Closed vs open:**
   - A period is `is_closed` when `end_date` is set and before today; it is `can_close` while `end_date is None`.
-  - Closed project periods produce a final `amount` (= `profit_loss(period)`); open periods expose **current** (as-of-today) values.
+  - Closed project periods produce a final `amount` (= `profit_loss(period)`, realized only); open periods expose **current** (as-of-today) values.
+- Both open and closed project periods expose `current_amount` (= realized P&L + stock change), so the period list shows a number while a period is open instead of the previous `—`.
   - `end_balance`, `inventory_value_end`, `payables_end`, `receivables_end`, `end_assets` return `None` while the period is open.
 - **Period chaining:** closing an active entity's period auto-creates the next open period starting on `end_date`; closing an inactive entity returns `None`.
 - **Guards:** no-overlap validation per entity; `end_date` immutable once set; closed periods reject new operations/payments/movements dated inside them (reversals exempt).
@@ -290,14 +294,14 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 | Concern | Behavior |
 |---------|----------|
 | Entity detail | `Current Fund Balance` card (balance + "View Payment Transactions") + `Financial Summary` card (balance → R9, payables → R10, receivables → R11, stock value → R12, projects only) |
-| Period list | one row per period: balance, receivables, payables, inventory, P/L (colored +/−), plus Detail / Ledger / Close actions |
-| Period detail | four cards — Cash & Balance (previous / cash in / cash out / end or current), Payables (previous / new / paid / end), Receivables (previous / new / collected / end), Inventory (previous / added / sold / end); when closed, a `Period Summary` with start/end dates, end balance, end assets, end liabilities, end inventory, profit/loss |
+| Period list | one row per period: balance, receivables, payables, inventory, P/L (colored +/−; `amount` when closed, `current_amount` "current incl. stock" while open), plus Detail / Ledger / Close actions |
+| Period detail | four cards — Cash & Balance (previous / cash in / cash out / end or current), Payables (previous / new / paid / end), Receivables (previous / new / collected / end), Inventory (previous / added / sold / end); open project periods show a **Current Result** card (realized P&L, change in stock value, total incl. unsold stock); closed periods show a `Period Summary` with start/end dates, end balance, end assets, end liabilities, end inventory, realized profit/loss and profit/loss incl. unsold stock |
 | Payment transactions page | summary cards (current balance, total incoming, total outgoing, count) + paginated table with direction and running balance |
 | Payables / receivables pages | summary (total increase, total decrease, current obligation) + paginated running-balance table |
 | Currency | `settings.CURRENCY_SYMBOL` on every page |
 | Navigation | entries for payment transactions, payables, receivables, periods, stock (project), and Reports (hub + four statements) |
 | Report hub | `reports/<int:entity_pk>/` — cards for the available statements (project: all four; person: Cash Flow + Equity) plus the operational pages |
-| Income Statement page | `reports/<int:entity_pk>/income-statement/` — Revenue / Costs & Expenses / Net Profit with a `?period=` selector |
+| Income Statement page | `reports/<int:entity_pk>/income-statement/` — Revenue / Costs & Expenses / Net Profit, then Change in stock value / **Current profit incl. unsold stock**, plus a since-start figure, with a `?period=` selector |
 | Balance Sheet page | `reports/<int:entity_pk>/balance-sheet/` — Assets / Liabilities / Equity with the reconciliation footer |
 | Cash Flow page | `reports/<int:entity_pk>/cash-flow/` — opening, operating / financing / investing, ending cash |
 | Equity page | `reports/<int:entity_pk>/equity/` — opening, contributions / withdrawals (person) or contributed capital + retained earnings (project), closing |
@@ -317,6 +321,8 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 **R2/R3 Payables/receivables:** four increase/decrease buckets (source/target) · reversal rows excluded · reversed-before-`as_of` excluded, reversed-after counted
 
 **R5 P&L:** income bucket (target=fund) vs cost bucket (source=fund) · reversal-negated signed sum · `[start, end)` date filter · non-project raises `ValueError` · capital gain/loss/consumption excluded (flow via inventory)
+
+**R5b current result:** realized P&L + (inventory at `as_of` − inventory at `start_date − 1 day`) · reflects unsold stock · `as_of` = today while open / `end_date` when closed · since-start variant sums all-time P&L + current inventory · project only
 
 **R6 Balance sheet:** assets = cash + inventory + receivables (incl. loans/advances given) · liabilities = payables (incl. loans/advances received) · equity = assets − liabilities · full sheet implemented in `app_report.reporting.balance_sheet`; `end_assets`/`end_liabilities` remain the period-detail subset
 

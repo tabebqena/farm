@@ -204,13 +204,63 @@
                 {% endif %}
               </dd>
             {% endif %}
+
+            {% if period.current_amount %}
+              <dt class="col-sm-6">{% trans 'Profit/Loss incl. unsold stock' %}</dt>
+              <dd class="col-sm-6">
+                {% if period.current_amount >= 0 %}
+                  <span class="text-success">+{{ period.current_amount|money }}</span>
+                {% else %}
+                  <span class="text-danger">{{ period.current_amount|money }}</span>
+                {% endif %}
+              </dd>
+            {% endif %}
           </dl>
         </div>
       </div>
     {% else %}
+      {% if not entity.is_project %}
       <div class="alert alert-info">
         {% trans 'This period is still open. Close it to finalize the period summary.' %}
       </div>
+      {% else %}
+      <div class="card mb-4">
+        <div class="card-body">
+          <h5 class="card-title">
+            {% trans 'Current Result' %}
+            <small class="text-muted">({% trans 'as of' %} {{ period.as_of|date:"Y-m-d" }})</small>
+          </h5>
+          <dl class="row mb-0">
+            <dt class="col-sm-6">{% trans 'Realized profit/loss (income statement)' %}</dt>
+            <dd class="col-sm-6">
+              {% if period.realized_amount >= 0 %}
+                <span class="text-success">{{ period.realized_amount|money_signed }}</span>
+              {% else %}
+                <span class="text-danger">{{ period.realized_amount|money_signed }}</span>
+              {% endif %}
+            </dd>
+
+            <dt class="col-sm-6">{% trans 'Change in stock value (unsold animals)' %}</dt>
+            <dd class="col-sm-6">
+              {% if period.inventory_value_in >= 0 %}
+                <span class="text-success">{{ period.inventory_value_in|money_signed }}</span>
+              {% else %}
+                <span class="text-danger">{{ period.inventory_value_in|money_signed }}</span>
+              {% endif %}
+            </dd>
+
+            <dt class="col-sm-6 fw-bold">{% trans 'Current profit / (loss) incl. unsold stock' %}</dt>
+            <dd class="col-sm-6 fw-bold">
+              {% if period.current_amount >= 0 %}
+                <span class="text-success">{{ period.current_amount|money_signed }}</span>
+              {% else %}
+                <span class="text-danger">{{ period.current_amount|money_signed }}</span>
+              {% endif %}
+            </dd>
+          </dl>
+        </div>
+      </div>
+      {% endif %}
     {% endif %}
 
     <div class="d-flex gap-2 flex-wrap">

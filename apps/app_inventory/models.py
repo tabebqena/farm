@@ -960,6 +960,20 @@ class Product(AmountCleanMixin, BaseModel):
         return TYPE_TO_STATUS[op_type]
 
     @property
+    def physical_quantity(self) -> Decimal:
+        """Quantity physically on hand right now.
+
+        Movement-based, so a partially sold commodity batch reports its
+        remaining quantity. A product with no movements yet (obligated only)
+        falls back to the nominal registered ``quantity``.
+        """
+        from apps.app_inventory.stock import movement_quantity
+
+        if self.is_physically_moved:
+            return movement_quantity(self)
+        return Decimal(self.quantity)
+
+    @property
     def current_value(self) -> Decimal:
         """
         Current book value — the movement-based valuation (the same basis
@@ -1089,10 +1103,13 @@ class Product(AmountCleanMixin, BaseModel):
         Calculate the valuation delta when re-evaluating this product.
 
         Returns a dict with:
+        - ``quantity`` — the physical quantity the delta is computed on
+          (movement-based, so a partially sold batch revalues only what is
+          still on hand)
         - ``current_unit_price`` — the current per-unit value
         - ``delta`` — the total value change (new - current) * quantity
         """
-        quantity = self.quantity
+        quantity = self.physical_quantity
         current_value = self.current_value
         current_unit_price = (current_value / quantity) if quantity else Decimal("0.00")
         delta = (new_unit_price - current_unit_price) * (quantity or 1)
@@ -1700,6 +1717,7 @@ class ProductCapitalValuation(ImmutableMixin, BaseModel):
         "operation": {},
         "product": {},
         "amount": {},
+        "valued_quantity": {},
         "date": {},
     }
 
@@ -1721,6 +1739,17 @@ class ProductCapitalValuation(ImmutableMixin, BaseModel):
         decimal_places=2,
         help_text=_(
             "Signed capital value: positive for a gain, negative for a loss."
+        ),
+    )
+    valued_quantity = models.DecimalField(
+        _("valued quantity"),
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text=_(
+            "Quantity the signed amount was computed on. The mark is released "
+            "proportionally as that quantity leaves stock."
         ),
     )
     date = models.DateField(_("date"), default=today_date.today)
@@ -1773,9 +1802,11 @@ class ProductCapitalValuation(ImmutableMixin, BaseModel):
     def full_clean(
         self, exclude=None, validate_unique=True, validate_constraints=True
     ):
-        """Default the origin/batch before validating."""
+        """Default the valued quantity/origin/batch before validating."""
         if not self.origin:
             self.origin = Origin.MANUAL
+        if self.valued_quantity is None and self.product_id is not None:
+            self.valued_quantity = Decimal(self.product.quantity)
         if self.batch_number is None and self.operation_id is not None:
             self.batch_number = type(self).next_batch_number(self.operation)
         super().full_clean(

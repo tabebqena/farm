@@ -180,10 +180,10 @@ class EvaluationCreateView(View):
 
         for p in form.fields["product"].queryset:
             cv = p.current_value
-            q = p.quantity
+            q = p.physical_quantity
             product_data[p.pk] = {
                 "name": str(p.product_template),
-                "quantity": q,
+                "quantity": float(q),
                 "unit": p.product_template.default_unit,
                 "current_value": float(cv),
                 "current_unit_price": float(cv / q) if q else 0.0,

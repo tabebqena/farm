@@ -6,7 +6,7 @@ metrics) with targeted ``Transaction`` queries for line-item breakdowns. They
 are read-only and must be test-pinned. Formulas follow
 ``docs/specs/features/financial_reports.md`` §3.
 """
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import Case, F, Sum, When
@@ -163,6 +163,63 @@ def income_statement(period):
         "income_total": income_total,
         "costs_total": costs_total,
         "net": income_total - costs_total,
+    }
+
+
+def current_result(period):
+    """Profit/loss for *period* including the change in unsold stock value.
+
+    The income statement is realized-only (a purchased animal is a cost today,
+    while its value sits in inventory). This composes the two so a stock-heavy
+    project does not look loss-making just because its animals are still on
+    hand::
+
+        current result = realized P&L + (inventory_end - inventory_start)
+
+    ``inventory_start`` is the day before ``start_date`` so the opening position
+    is exclusive, matching ``FinancialPeriod.previous_balance``.
+    """
+    entity = period.entity
+    realized = income_statement(period)["net"]
+    inventory_start = inventory_value(entity, period.start_date - timedelta(days=1))
+    inventory_end = inventory_value(entity, period.as_of)
+    inventory_change = inventory_end - inventory_start
+    return {
+        "realized": realized,
+        "inventory_start": inventory_start,
+        "inventory_end": inventory_end,
+        "inventory_change": inventory_change,
+        "total": realized + inventory_change,
+    }
+
+
+def lifetime_result(entity):
+    """Profit/loss since the entity's first period, including current stock.
+
+    ``realized P&L (all time) + (today's inventory - opening inventory)``. This
+    is the "how is the project doing overall" figure for a herd that is rarely
+    fully sold.
+    """
+    if not entity.is_project:
+        return None
+    first_start = (
+        entity.financial_periods.order_by("start_date")
+        .values_list("start_date", flat=True)
+        .first()
+    )
+    opening = (
+        inventory_value(entity, first_start - timedelta(days=1))
+        if first_start
+        else Decimal("0.00")
+    )
+    inventory_end = inventory_value(entity, date.today())
+    realized = entity.profit_loss()
+    return {
+        "realized": realized,
+        "inventory_start": opening,
+        "inventory_end": inventory_end,
+        "inventory_change": inventory_end - opening,
+        "total": realized + inventory_end - opening,
     }
 
 

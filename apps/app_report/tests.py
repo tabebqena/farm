@@ -16,6 +16,12 @@ from apps.app_inventory.tests.general import (
     make_project_entity,
     make_user,
 )
+from apps.app_operation.models.operation_type import OperationType
+from apps.app_operation.models.proxies import (
+    CapitalValuationOperation,
+    PurchaseOperation,
+    SaleOperation,
+)
 from apps.app_transaction.models import Transaction
 from apps.app_transaction.transaction_type import TransactionType
 
@@ -207,6 +213,8 @@ class IncomeStatementViewTest(ReportBaseTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.context["statement"]["net"], Decimal("100.00"))
         self.assertContains(resp, "Net Profit / (Loss)")
+        self.assertContains(resp, "Current Profit / (Loss) incl. unsold stock")
+        self.assertEqual(resp.context["current"]["realized"], Decimal("100.00"))
 
     def test_person_income_statement_forbidden(self):
         resp = self.client.get(reverse("income_statement", args=[self.person.pk]))
@@ -295,3 +303,117 @@ class PaymentTransactionsTypeFilterTest(ReportBaseTestCase):
         txs = resp.context["transactions"]
         self.assertEqual(len(txs), 1)
         self.assertEqual(txs[0].type, TransactionType.PURCHASE_PAYMENT)
+
+
+class CurrentResultReportingTest(ReportBaseTestCase):
+    """``current_result`` / ``lifetime_result`` — realized P&L plus stock."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.system = Entity.create(EntityType.SYSTEM)
+        Stakeholder.objects.create(
+            parent=cls.project,
+            target=cls.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        Stakeholder.objects.create(
+            parent=cls.project,
+            target=cls.client_entity,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+
+    def _stock(self, qty=Decimal("1"), price=Decimal("100.00")):
+        template = make_product_template()
+        purchase = make_operation(
+            self.project,
+            self.vendor,
+            self.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=qty * price,
+        )
+        item = make_invoice_item(purchase, template, qty, price)
+        product = make_product(
+            template, unit_price=price, quantity=int(qty), entity=self.project
+        )
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=purchase,
+            invoice_item=item,
+            product=product,
+            quantity=qty,
+            date=date.today(),
+            officer=self.officer,
+        )
+        return product
+
+    def _gain(self, product, amount):
+        op = make_operation(
+            self.system,
+            self.project,
+            self.officer,
+            CapitalValuationOperation,
+            OperationType.CAPITAL_GAIN,
+            amount=amount,
+        )
+        op.add_valuation(product=product, amount=amount, officer=self.officer)
+        return op
+
+    def _sale(self, product, qty, price):
+        op = make_operation(
+            self.client_entity,
+            self.project,
+            self.officer,
+            SaleOperation,
+            OperationType.SALE,
+            amount=qty * price,
+        )
+        item = make_invoice_item(op, product.product_template, qty, price)
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=qty,
+            date=date.today(),
+            officer=self.officer,
+        )
+        return op
+
+    def test_purchase_is_neutral_before_sale(self):
+        self._stock()
+        current = reporting.current_result(self.project_period)
+        self.assertEqual(current["realized"], Decimal("-100.00"))
+        self.assertEqual(current["inventory_change"], Decimal("100.00"))
+        self.assertEqual(current["total"], Decimal("0.00"))
+        self.assertEqual(current["total"], self.project_period.current_amount)
+
+    def test_revaluation_is_unrealized_until_sold(self):
+        product = self._stock()
+        self._gain(product, Decimal("50.00"))
+        current = reporting.current_result(self.project_period)
+        self.assertEqual(current["realized"], Decimal("-100.00"))
+        self.assertEqual(current["inventory_change"], Decimal("150.00"))
+        self.assertEqual(current["total"], Decimal("50.00"))
+
+    def test_sale_realizes_margin_and_clears_stock(self):
+        product = self._stock()
+        self._gain(product, Decimal("50.00"))
+        self._sale(product, Decimal("1"), Decimal("300.00"))
+
+        current = reporting.current_result(self.project_period)
+        self.assertEqual(current["realized"], Decimal("200.00"))
+        self.assertEqual(current["inventory_change"], Decimal("0.00"))
+        self.assertEqual(current["total"], Decimal("200.00"))
+        self.assertEqual(current["total"], self.project_period.current_amount)
+
+        lifetime = reporting.lifetime_result(self.project)
+        self.assertEqual(lifetime["total"], Decimal("200.00"))
+
+    def test_person_has_no_current_result(self):
+        self.assertIsNone(reporting.lifetime_result(self.person))
+        self.assertIsNone(self.person_period.realized_amount)
+        self.assertIsNone(self.person_period.current_amount)

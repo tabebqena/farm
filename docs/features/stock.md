@@ -184,13 +184,29 @@ value. The batched equivalents — `portfolio_queryset()` / `inventory_value()` 
 annotate the same two sums as correlated subqueries, so their cost does not
 grow with the number of products.
 
+**The capital term is quantity-scaled.** Each `ProductCapitalValuation` stores
+`valued_quantity` (the quantity its signed amount was computed on) and only the
+share still on hand counts:
+
+```
+capital_delta = Σ amount × min(remaining_quantity(as_of) / valued_quantity, 1)
+```
+
+A sold individual therefore contributes nothing, a half-sold commodity batch
+keeps half its mark, and reversing the sale restores the mark automatically
+(the movement line returns). A product with no movement yet (obligated only)
+falls back to its nominal `quantity`, so a pre-receipt valuation still counts.
+
 > **Value-only writers.** `CAPITAL_GAIN` / `CAPITAL_LOSS` do **not** create movement lines — each records a `ProductCapitalValuation` row whose signed amount feeds `capital_delta` (quantity untouched, product stays `ACTIVE`). See [`op_15_capital_valuation.md`](../operations/op_15_capital_valuation.md).
 
 | Function | Returns | Excludes |
 |----------|---------|----------|
 | `movement_state(product, as_of)` | `{"quantity", "value"}` on hand | reversal lines **and** the originals they reverse |
+| `movement_quantity(product, as_of)` | net direction-aware quantity | reversal lines **and** the originals they reverse |
+| `remaining_quantity(product, as_of)` | quantity on hand (nominal `quantity` for an obligated-only product) | reversal lines **and** the originals they reverse |
+| `capital_delta(product, as_of)` | quantity-scaled signed capital mark | reversed operations and disposed quantity |
 | `portfolio(entity, as_of)` | one row per product with `quantity > 0` | zero/negative-presence products |
-| `inventory_value(entity, as_of)` | `Σ movement_state(...)["value"]` across owned products | — |
+| `inventory_value(entity, as_of)` | `Σ stock_value(...)` across owned products | — |
 | `pending_items(entity, as_of)` | items where moved ≠ issued (`pending_qty` > 0 inbound, < 0 outbound) | items fully moved |
 
 **Example invariant:** 100 kg @ $2 received, then 30 kg consumed → `movement_state == {"quantity": 70.00, "value": 140.00}` ([`test_stock.py`](../../../apps/app_inventory/tests/test_stock.py:109)).
@@ -340,6 +356,9 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 | QV12 | Vendor side of a purchase has no pending obligation | [`test_vendor_side_of_purchase_is_not_pending`](../../../apps/app_inventory/tests/test_stock.py) |
 | QV13 | Delivered internal sale is pending on neither side (dispatch + receipt cancel, buyer is not a dispatch side) | [`test_delivered_internal_sale_is_not_pending_on_either_side`](../../../apps/app_inventory/tests/test_stock.py) |
 | QV14 | `capital_delta` / `inventory_value` exclude valuations dated after `as_of` | [`test_valuation_after_as_of_is_excluded_from_value`](../../../apps/app_inventory/tests/test_capital_valuation.py) |
+| QV15 | A sold/written-off product releases its capital mark (inventory returns to 0) | [`test_full_sale_releases_mark`](../../../apps/app_inventory/tests/test_stock.py) · [`test_death_releases_mark`](../../../apps/app_inventory/tests/test_stock.py) · [`test_consumption_releases_mark`](../../../apps/app_inventory/tests/test_stock.py) |
+| QV16 | A partially sold commodity batch keeps only its remaining share of the mark | [`test_partial_sale_scales_mark`](../../../apps/app_inventory/tests/test_stock.py) |
+| QV17 | As-of before disposal still counts the mark; obligated product keeps it until received | [`test_as_of_before_disposal_keeps_mark`](../../../apps/app_inventory/tests/test_stock.py) · [`test_obligated_product_keeps_mark_until_received`](../../../apps/app_inventory/tests/test_stock.py) |
 
 ### 5.7 Immutability
 
@@ -411,7 +430,7 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 
 **reverse movement — validation:** MR1 not already reversed · MR2 staff · **effects:** MS1 reversal line · MS2 stock excludes both lines · MS3 moved/remaining updated, re-receive allowed · MS4 batch reverse by group_key
 
-**query:** QV1 zero state · QV2 valued at purchase price · QV3 as_of excludes later moves · QV4 reversed excluded · QV5 sale dispatch − · QV6 buyer receipt + · QV7 portfolio excludes zero · QV8 written-off nets to zero · QV9 pending inbound · QV10 no pending once moved · QV11 pending outbound · QV12 vendor side has no pending · QV13 delivered internal sale pending on neither side · QV14 capital valuation after as_of excluded
+**query:** QV1 zero state · QV2 valued at purchase price · QV3 as_of excludes later moves · QV4 reversed excluded · QV5 sale dispatch − · QV6 buyer receipt + · QV7 portfolio excludes zero · QV8 written-off nets to zero · QV9 pending inbound · QV10 no pending once moved · QV11 pending outbound · QV12 vendor side has no pending · QV13 delivered internal sale pending on neither side · QV14 capital valuation after as_of excluded · QV15 mark released on full disposal · QV16 mark scaled on partial disposal · QV17 as-of/obligated mark retained
 
 **immutability:** IM1 operation · IM2 invoice_item · IM3 quantity · IM4 product (all immutable after save)
 

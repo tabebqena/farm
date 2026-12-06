@@ -140,6 +140,7 @@ class CapitalValuationOperation(StockEventMixin, Operation):
             operation=self,
             product=product,
             amount=Decimal(amount),
+            valued_quantity=product.physical_quantity,
             date=self.date,
             notes=notes,
             officer=officer,

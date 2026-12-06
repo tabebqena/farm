@@ -134,20 +134,68 @@ def _movement_sign_case():
     )
 
 
+def movement_quantity(product, as_of=None) -> Decimal:
+    """Net direction-aware movement quantity for *product* up to *as_of*."""
+    return sum(
+        (
+            movement_delta(line, product.entity_id)
+            for line in active_movements(product, as_of=as_of)
+        ),
+        Decimal("0"),
+    )
+
+
+def remaining_quantity(product, as_of=None) -> Decimal:
+    """Quantity of *product* on hand as of *as_of*.
+
+    Movement-based. A product with no active movement yet (obligated only)
+    falls back to its nominal registered ``quantity`` so a pre-receipt
+    valuation still counts.
+    """
+    lines = active_movements(product, as_of=as_of)
+    if not lines:
+        return Decimal(product.quantity)
+    return sum(
+        (movement_delta(line, product.entity_id) for line in lines), Decimal("0")
+    )
+
+
 def capital_delta(product, as_of=None) -> Decimal:
     """Value-only capital gain/loss from the linked capital valuations that are
     still active (not reversed — a reversed capital op cancels its effect) and
     dated on or before *as_of*.
 
     Each ``ProductCapitalValuation`` carries a signed amount (positive = gain,
-    negative = loss); rows whose operation has been reversed are excluded.
+    negative = loss) computed on ``valued_quantity``. Only the share still on
+    hand counts: a sold individual contributes nothing, and a half-sold
+    commodity batch contributes half of its mark. Rows whose operation has been
+    reversed are excluded.
     """
-    entries = product.capital_valuations.filter(
-        operation__reversed_by__isnull=True
-    ).select_related("operation")
+    entries = list(
+        product.capital_valuations.filter(
+            operation__reversed_by__isnull=True
+        ).select_related("operation")
+    )
     if as_of is not None:
-        entries = entries.filter(date__lte=as_of)
-    return sum((entry.amount for entry in entries), Decimal("0"))
+        entries = [entry for entry in entries if entry.date <= as_of]
+    if not entries:
+        return Decimal("0.00")
+    on_hand = remaining_quantity(product, as_of=as_of)
+    if on_hand <= 0:
+        return Decimal("0.00")
+    total = Decimal("0.00")
+    for entry in entries:
+        valued = (
+            entry.valued_quantity
+            if entry.valued_quantity is not None
+            else Decimal(product.quantity)
+        )
+        total += (
+            entry.amount * min(on_hand / valued, Decimal("1"))
+            if valued > 0
+            else Decimal("0.00")
+        )
+    return total.quantize(Decimal("0.01"))
 
 
 def movement_state(product, as_of=None) -> dict:
@@ -155,10 +203,7 @@ def movement_state(product, as_of=None) -> dict:
     *as_of*. Quantity is the net direction-aware movement; value is that
     quantity at the carried cost plus any capital gain/loss dated up to
     *as_of*."""
-    lines = active_movements(product, as_of=as_of)
-    qty = sum(
-        (movement_delta(line, product.entity_id) for line in lines), Decimal("0")
-    )
+    qty = movement_quantity(product, as_of=as_of)
     value = qty * valuation_unit_cost(product) + capital_delta(product, as_of=as_of)
     return {"quantity": qty, "value": value}
 
@@ -186,10 +231,70 @@ def _movement_qty_subquery(as_of=None):
 
 
 def _capital_subquery(as_of=None):
-    """Scalar subquery: active capital gain/loss per ``Product.pk``."""
-    from django.db.models import OuterRef, Sum
+    """Scalar subquery: active capital gain/loss per ``Product.pk``, released
+    proportionally as the valued quantity leaves stock.
 
-    from apps.app_inventory.models import ProductCapitalValuation
+    Mirrors :func:`capital_delta` in SQL: the remaining movement quantity (or
+    the nominal ``quantity`` when the product has no movement yet) is divided by
+    the valuation's ``valued_quantity``, capped at 1, and multiplies the signed
+    amount.
+    """
+    from django.db.models import (
+        DecimalField,
+        ExpressionWrapper,
+        F,
+        FloatField,
+        OuterRef,
+        Subquery,
+        Sum,
+        Value,
+    )
+    from django.db.models.functions import Cast, Coalesce, Greatest, Least
+
+    from apps.app_inventory.models import (
+        InventoryMovementLine,
+        ProductCapitalValuation,
+    )
+
+    qty_field = DecimalField(max_digits=12, decimal_places=2)
+    money_field = DecimalField(max_digits=15, decimal_places=2)
+
+    moved_qty = InventoryMovementLine.objects.filter(
+        _active_lines_filter(),
+        product=OuterRef("product"),
+    )
+    if as_of is not None:
+        moved_qty = moved_qty.filter(date__lte=as_of)
+    moved_qty = (
+        moved_qty.values("product")
+        .annotate(total=Sum(_movement_sign_case()))
+        .values("total")[:1]
+    )
+
+    on_hand = Greatest(
+        Coalesce(
+            Subquery(moved_qty, output_field=qty_field),
+            F("product__quantity"),
+            output_field=qty_field,
+        ),
+        Value(Decimal("0.00"), output_field=qty_field),
+        output_field=qty_field,
+    )
+    valued = Coalesce(
+        F("valued_quantity"), F("product__quantity"), output_field=qty_field
+    )
+    # Cast to float before dividing: SQLite keeps DecimalField values as
+    # integers when they are whole, so a plain ``5 / 10`` would truncate to 0.
+    raw_share = ExpressionWrapper(
+        Cast(on_hand, output_field=FloatField())
+        / Cast(valued, output_field=FloatField()),
+        output_field=FloatField(),
+    )
+    share = Least(
+        Cast(raw_share, output_field=money_field),
+        Value(Decimal("1.00"), output_field=money_field),
+    )
+    scaled = ExpressionWrapper(F("amount") * share, output_field=money_field)
 
     qs = ProductCapitalValuation.objects.filter(
         product=OuterRef("pk"),
@@ -197,7 +302,7 @@ def _capital_subquery(as_of=None):
     )
     if as_of is not None:
         qs = qs.filter(date__lte=as_of)
-    return qs.values("product").annotate(total=Sum("amount")).values("total")[:1]
+    return qs.values("product").annotate(total=Sum(scaled)).values("total")[:1]
 
 
 def _annotated_products(entity, as_of=None):

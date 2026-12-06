@@ -89,6 +89,8 @@ class IncomeStatementView(_ReportBaseView):
             )
         context = self._base_context(entity, periods, period)
         context["statement"] = reporting.income_statement(period) if period else None
+        context["current"] = reporting.current_result(period) if period else None
+        context["lifetime"] = reporting.lifetime_result(entity)
         return render(request, self.template_name, context)
 
 
@@ -132,4 +134,9 @@ class EquityStatementView(_ReportBaseView):
         entity, periods, period = self._resolve(kwargs["entity_pk"])
         context = self._base_context(entity, periods, period)
         context["statement"] = reporting.equity(period) if period else None
+        context["current"] = (
+            reporting.current_result(period)
+            if period and entity.is_project
+            else None
+        )
         return render(request, self.template_name, context)

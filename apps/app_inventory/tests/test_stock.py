@@ -11,12 +11,18 @@ from decimal import Decimal
 from django.test import TestCase
 
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
-from apps.app_inventory.models import InventoryMovementLine, ProductTemplate
+from apps.app_inventory.models import (
+    InventoryMovementLine,
+    ProductCapitalValuation,
+    ProductTemplate,
+)
 from apps.app_inventory.stock import (
+    capital_delta,
     inventory_value,
     movement_state,
     pending_items,
     portfolio,
+    remaining_quantity,
 )
 from apps.app_inventory.tests.general import (
     make_entity,
@@ -29,7 +35,9 @@ from apps.app_inventory.tests.general import (
 )
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import (
+    CapitalValuationOperation,
     ConsumptionOperation,
+    DeathOperation,
     PurchaseOperation,
     SaleOperation,
 )
@@ -423,3 +431,205 @@ class StockPendingItemsTest(TestCase):
 
         self.assertEqual(pending_items(entity=self.project, as_of=date.today()), [])
         self.assertEqual(pending_items(entity=buyer, as_of=date.today()), [])
+
+
+class CapitalReleaseOnDisposalTest(TestCase):
+    """A capital revaluation is released proportionally as stock leaves.
+
+    The mark is computed on ``valued_quantity``; only the share still on hand
+    counts, so a sold animal carries no phantom inventory value and a half-sold
+    batch keeps half of its mark. The SQL valuation path (``inventory_value``)
+    must agree with the row path (``capital_delta``/``movement_state``).
+    """
+
+    def setUp(self):
+        self.officer = make_user(username="cap_release_officer")
+        self.system = Entity.create(EntityType.SYSTEM)
+        self.vendor = make_entity(EntityType.PERSON, "Vendor", is_vendor=True)
+        self.project = make_project_entity("Farm")
+        Stakeholder.objects.create(
+            parent=self.project,
+            target=self.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        self.client = make_entity(EntityType.PERSON, "Client", is_client=True)
+        Stakeholder.objects.create(
+            parent=self.project,
+            target=self.client,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+        self.template = make_product_template()
+        self.template.entities.add(self.project)
+
+    def _op(self, proxy, op_type, source, destination, amount, when=None):
+        return proxy.objects.create(
+            source=source,
+            destination=destination,
+            officer=self.officer,
+            operation_type=op_type,
+            amount=amount,
+            date=when or date.today(),
+        )
+
+    def _line(self, operation, product, qty, when=None):
+        item = make_invoice_item(
+            operation, product.product_template, qty, product.unit_price
+        )
+        product.invoice_items.add(item)
+        return InventoryMovementLine.objects.create(
+            operation=operation,
+            invoice_item=item,
+            product=product,
+            quantity=qty,
+            date=when or date.today(),
+            officer=self.officer,
+        )
+
+    def _purchase(self, product, qty, when=None):
+        op = self._op(
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            self.project,
+            self.vendor,
+            qty * product.unit_price,
+        )
+        self._line(op, product, qty, when)
+        return op
+
+    def _gain(self, product, amount, when=None):
+        op = self._op(
+            CapitalValuationOperation,
+            OperationType.CAPITAL_GAIN,
+            self.system,
+            self.project,
+            amount,
+        )
+        # The valuation row carries the effective stock date; the operation
+        # itself stays inside the project's open period.
+        ProductCapitalValuation.objects.create(
+            operation=op,
+            product=product,
+            amount=amount,
+            valued_quantity=product.physical_quantity,
+            date=when or date.today(),
+            officer=self.officer,
+        )
+        return op
+
+    def _dispose(self, product, qty, price, op_type, when=None):
+        if op_type == OperationType.SALE:
+            source, destination = self.client, self.project
+            proxy = SaleOperation
+        elif op_type == OperationType.DEATH:
+            source, destination = self.project, self.system
+            proxy = DeathOperation
+        else:
+            source, destination = self.project, self.system
+            proxy = ConsumptionOperation
+        op = self._op(proxy, op_type, source, destination, qty * price)
+        self._line(op, product, qty, when)
+        return op
+
+    def _animal(self, price=Decimal("100.00"), qty=1):
+        return make_product(
+            self.template, unit_price=price, quantity=qty, entity=self.project
+        )
+
+    def test_full_sale_releases_mark(self):
+        product = self._animal()
+        self._purchase(product, Decimal("1"))
+        self._gain(product, Decimal("50.00"))
+        self.assertEqual(capital_delta(product), Decimal("50.00"))
+        self.assertEqual(inventory_value(self.project), Decimal("150.00"))
+
+        self._dispose(product, Decimal("1"), Decimal("300.00"), OperationType.SALE)
+
+        self.assertEqual(capital_delta(product), Decimal("0.00"))
+        self.assertEqual(movement_state(product)["quantity"], Decimal("0.00"))
+        self.assertEqual(inventory_value(self.project), Decimal("0.00"))
+
+    def test_partial_sale_scales_mark(self):
+        product = self._animal(qty=10)
+        self._purchase(product, Decimal("10"))
+        self._gain(product, Decimal("500.00"))
+        self.assertEqual(inventory_value(self.project), Decimal("1500.00"))
+
+        self._dispose(product, Decimal("5"), Decimal("150.00"), OperationType.SALE)
+
+        self.assertEqual(remaining_quantity(product), Decimal("5.00"))
+        self.assertEqual(capital_delta(product), Decimal("250.00"))
+        self.assertEqual(inventory_value(self.project), Decimal("750.00"))
+
+    def test_death_releases_mark(self):
+        product = self._animal()
+        self._purchase(product, Decimal("1"))
+        self._gain(product, Decimal("50.00"))
+
+        self._dispose(product, Decimal("1"), Decimal("100.00"), OperationType.DEATH)
+
+        self.assertEqual(capital_delta(product), Decimal("0.00"))
+        self.assertEqual(inventory_value(self.project), Decimal("0.00"))
+
+    def test_consumption_releases_mark(self):
+        feed = _feed_template()
+        feed.entities.add(self.project)
+        product = make_product(
+            feed, unit_price=Decimal("2.00"), quantity=10, entity=self.project
+        )
+        self._purchase(product, Decimal("10"))
+        self._gain(product, Decimal("4.00"))
+
+        self._dispose(
+            product, Decimal("5"), Decimal("2.00"), OperationType.CONSUMPTION
+        )
+
+        self.assertEqual(remaining_quantity(product), Decimal("5.00"))
+        self.assertEqual(capital_delta(product), Decimal("2.00"))
+        self.assertEqual(inventory_value(self.project), Decimal("12.00"))
+
+    def test_as_of_before_disposal_keeps_mark(self):
+        product = self._animal()
+        self._purchase(product, Decimal("1"), when=date(2026, 1, 1))
+        self._gain(product, Decimal("50.00"), when=date(2026, 1, 1))
+        self._dispose(
+            product, Decimal("1"), Decimal("300.00"), OperationType.SALE,
+            when=date(2026, 2, 1),
+        )
+
+        as_of = date(2026, 1, 15)
+        self.assertEqual(remaining_quantity(product, as_of=as_of), Decimal("1.00"))
+        self.assertEqual(capital_delta(product, as_of=as_of), Decimal("50.00"))
+        self.assertEqual(inventory_value(self.project, as_of=as_of), Decimal("150.00"))
+        self.assertEqual(
+            capital_delta(product, as_of=date(2026, 2, 1)), Decimal("0.00")
+        )
+
+    def test_obligated_product_keeps_mark_until_received(self):
+        """No movement yet: the nominal quantity backs the mark (pre-receipt)."""
+        product = self._animal()
+        self._gain(product, Decimal("50.00"))
+
+        self.assertEqual(capital_delta(product), Decimal("50.00"))
+        self.assertEqual(inventory_value(self.project), Decimal("50.00"))
+
+    def test_zero_valued_quantity_is_ignored(self):
+        """A malformed/legacy row with no valued quantity carries no mark."""
+        product = self._animal()
+        op = self._op(
+            CapitalValuationOperation,
+            OperationType.CAPITAL_GAIN,
+            self.system,
+            self.project,
+            Decimal("50.00"),
+        )
+        ProductCapitalValuation.objects.create(
+            operation=op,
+            product=product,
+            amount=Decimal("50.00"),
+            valued_quantity=Decimal("0"),
+            officer=self.officer,
+        )
+
+        self.assertEqual(capital_delta(product), Decimal("0.00"))

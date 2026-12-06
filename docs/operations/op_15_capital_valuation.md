@@ -151,6 +151,24 @@ The tables below **register every file that implements this operation**. The spe
 - **Destination (role):** the single **System** entity (`is_system=True`). Virtual.
 - **No transactions are created.** The loss is **value-only**: it decreases the linked product's movement-based inventory value (`capital_delta` → `inventory_value()`), without changing quantity, fund balance, payables, receivables or `profit_loss()`.
 
+### Valuation on disposal (both variants)
+
+A valuation is computed on `valued_quantity` — the physical quantity on hand at
+the valuation date (`Product.physical_quantity`), stored on the
+`ProductCapitalValuation` row. `stock.capital_delta()` counts only the share
+still on hand (`amount × min(remaining / valued_quantity, 1)`), so:
+
+- selling/death/consuming a valued individual releases its mark entirely
+  (`inventory_value()` returns to 0);
+- a partially sold commodity batch keeps only its remaining share of the mark;
+- reversing the disposal restores the mark automatically (the movement line
+  returns); reversing the valuation operation still removes the row via
+  `operation__reversed_by`.
+
+The mark is never a P&L item: `profit_loss()` stays purchase-based, while the
+stock-inclusive current result (`reporting.current_result`) reflects the
+release through the inventory change.
+
 ---
 
 ## 4. Settlement model
@@ -299,7 +317,7 @@ reachable.
 |---------|----------|
 | Create route | `GET/POST /<project_pk>/evaluate/<product_pk>/` → `EvaluationCreateView` |
 | Product | the evaluated product (owned by the project), with its current value shown |
-| Delta | `(new_unit_price − current_unit_price) × quantity`; no material change (< 0.01) records nothing (CG9/CL9) |
+| Delta | `(new_unit_price − current_unit_price) × physical_quantity`; no material change (< 0.01) records nothing (CG9/CL9) |
 | Category | hidden (no category) |
 | Amount | the absolute valuation delta, validated > 0 at model |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) |
@@ -318,6 +336,8 @@ reachable.
 **create — validation (CL):** CL1 source=project (non-system) · CL2 dest=system · CL3 source active · CL4 dest active · CL5 amount>0 · CL6 officer staff+active · CL7 not closed-period · CL8 covering period exists · CL9 material delta · CL10 product ownership
 
 **create — effects (CG):** CG11 no transactions · CG12 no settlement machinery · CG13 no cash flow (fund unchanged) · CG14 inventory value ▲ · CG15 value-only (no movement line) · CG16 product ACTIVE · CG17 period assigned · CG18 profit_loss unchanged
+
+**valuation lifecycle:** amount computed on `physical_quantity` · `valued_quantity` stored on the row · mark released proportionally on sale/death/consumption · restored on disposal reversal · excluded when the valuation operation is reversed
 
 **create — effects (CL):** CL11 no transactions · CL12 no settlement machinery · CL13 no cash flow (fund unchanged, even in deficit) · CL14 inventory value ▼ · CL15 value-only (no movement line) · CL16 product ACTIVE · CL17 period assigned · CL18 profit_loss unchanged
 
