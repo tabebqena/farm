@@ -15,6 +15,18 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Full-description label on the invoice-items cards
+
+### Added
+- Each invoice item card on `/entities/operations/<id>/invoice-items/` now has a
+  **Full description** label beside the truncated description in the card header
+  when the text is longer than the 15-word preview. Clicking the label expands
+  the complete description in place (Bootstrap collapse), mirroring the existing
+  full-description toggle on payment and repayment rows. The label is translated
+  (`الوصف الكامل` in Arabic).
+
+---
+
 ## 2026-12-07 — Consumption create form: consumable picker, max allowed, one line per product
 
 ### Added

@@ -107,7 +107,24 @@
               <div>
                 <a href="{% url 'product_detail' item.pk %}" class="text-white text-decoration-none">{{ item.product_template.name }}</a>
                 {% if item.description %}
-                  <small class="d-block text-white-50 fw-normal">{{ item.description|truncatewords:15 }}</small>
+                  <small class="d-block text-white-50 fw-normal">
+                    {{ item.description|truncatewords:15 }}
+                    {% if item.description|wordcount > 15 %}
+                      <button type="button"
+                              class="badge border-0 bg-light text-dark align-baseline ms-1"
+                              data-bs-toggle="collapse"
+                              data-bs-target="#item-description-{{ item.pk }}"
+                              aria-expanded="false"
+                              aria-controls="item-description-{{ item.pk }}">
+                        {% trans 'Full description' %}
+                      </button>
+                    {% endif %}
+                  </small>
+                  {% if item.description|wordcount > 15 %}
+                    <div class="collapse" id="item-description-{{ item.pk }}">
+                      <small class="text-white-50 fw-normal">{{ item.description }}</small>
+                    </div>
+                  {% endif %}
                 {% endif %}
               </div>
               <div class="d-flex gap-3 small fw-normal">

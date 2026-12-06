@@ -4963,6 +4963,10 @@ msgstr "المتبقي"
 msgid "No items."
 msgstr "لا توجد عناصر."
 
+#: apps/app_operation/templates/app_operation/invoice_items_list.html:110
+msgid "Full description"
+msgstr "الوصف الكامل"
+
 #: apps/app_operation/templates/app_operation/snippets/detail/invoice_payment_transaction.html:41
 #: apps/app_operation/templates/app_operation/snippets/detail/invoice_repayment_summary.html:47
 msgid "Toggle full description"
