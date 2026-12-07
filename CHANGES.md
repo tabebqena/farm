@@ -15,6 +15,17 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Full invoice-item description moved into the card body
+
+### Changed
+- The invoice-items page (`/entities/operations/<id>/invoice-items/`) keeps the
+  truncated 15-word description in the darker card header and now renders the
+  complete description in its own **Description** section at the top of the card
+  body for items whose text was cut. The show/hide label was removed from the
+  header.
+
+---
+
 ## 2026-12-07 — Cost price and live P/L on the sale add-item page
 
 ### Changed
