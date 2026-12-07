@@ -56,6 +56,24 @@ class ExportMarkdownCommandTest(TestCase):
         self.assertIn("| fund balance (E£) |", document)
         self.assertIn(f"| {self.worker.pk} | Test Worker | person |", document)
 
+    def test_data_model_section_explains_relationships_and_creation(self):
+        """The doc must state the schema instead of leaving it to inference."""
+        document = self.export()
+
+        self.assertIn("## How the data fits together", document)
+        self.assertIn(
+            "[How the data fits together](#how-the-data-fits-together)", document
+        )
+        self.assertIn("### Issuance vs payment transactions", document)
+        self.assertIn("### How a row is created", document)
+        self.assertIn("### Relationship map", document)
+        self.assertIn("### What each operation type writes", document)
+        self.assertIn("### Derived values (computed, not stored)", document)
+        self.assertIn("### Rules for interpreting this data", document)
+        # The stock-event exception is the highest-risk hallucination.
+        self.assertIn("| `CONSUMPTION` | project → System | none |", document)
+        self.assertIn("intentionally write **no ledger", document)
+
     def test_rows_render_foreign_keys_and_currency(self):
         document = self.export()
 

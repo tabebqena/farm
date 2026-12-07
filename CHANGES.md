@@ -33,13 +33,20 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 - Switches: `--include-audit`, `--include-system`, `--include-deleted`,
   `--max-rows`, `--max-text`, `--stdout` and `-o/--output`
   (default `exports/farm-database.md`, git-ignored as a generated artifact).
+- The document opens with **How the data fits together**, so an LLM reader
+  does not have to infer the schema: layer map, source→target money flow,
+  issuance-vs-payment semantics, the row-creation pipeline, a full
+  relationship map (FK → parent, cardinality, when created), what each
+  operation type writes, the definition of every derived figure, and explicit
+  interpretation rules (ids are per-table, empty ≠ zero, stock events have no
+  ledger rows, reversals must not be double-counted).
 
 ### Tests
-- `apps/app_base/tests/test_export_markdown_command.py` (12 tests) and
+- `apps/app_base/tests/test_export_markdown_command.py` (13 tests) and
   `apps/app_base/tests/test_admin_export.py` (5 tests): document shape,
-  credential hiding, audit/system/soft-delete filters, row/text limits,
-  missing-table handling, stdout/output targets, admin link and staff-only
-  download.
+  data-model section, credential hiding, audit/system/soft-delete filters,
+  row/text limits, missing-table handling, stdout/output targets, admin link
+  and staff-only download.
 
 ---
 
