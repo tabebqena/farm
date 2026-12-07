@@ -75,7 +75,7 @@
                   <small class="text-muted d-block">{{ adj.date }}</small>
                 </div>
               </div>
-              {% if not adj.is_reversed and not adj.reversal_of %}
+              {% if not adj.is_reversed and not adj.reversal_of and can_write %}
                 <div class="mt-2 pt-2 border-top">
                   <a href="{% url 'reverse_adjustment' adj.pk %}" class="btn btn-sm btn-outline-danger"><i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reverse' %}</a>
                 </div>
@@ -92,6 +92,7 @@
         <span class="fw-bold"><i class="bi bi-paperclip me-1"></i>{% trans 'Attachments' %}</span>
       </div>
       <div class="card-body">
+        {% if can_write %}
         <form method="post" enctype="multipart/form-data" action="{% url 'operation_attachment_upload' operation.pk %}" class="row g-2 align-items-end">
           {% csrf_token %}
           <div class="col-12 col-md-4">
@@ -110,6 +111,7 @@
             <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-upload me-1"></i>{% trans 'Upload' %}</button>
           </div>
         </form>
+        {% endif %}
       </div>
       {% if attachments %}
         <div class="list-group list-group-flush">

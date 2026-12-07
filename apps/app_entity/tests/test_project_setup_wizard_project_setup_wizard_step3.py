@@ -68,9 +68,7 @@ class ProjectSetupWizardStep3Test(TestCase):
             reverse("project_setup", kwargs={"step": 3}),
             {"product_templates": [str(self.template.pk)]},
         )
-        self.assertRedirects(
-            response, reverse("project_setup", kwargs={"step": 3})
-        )
+        self.assertEqual(response.status_code, 403)
         draft = self.client.session.get(SESSION_KEY, {})
         self.assertNotIn("templates", draft)
 

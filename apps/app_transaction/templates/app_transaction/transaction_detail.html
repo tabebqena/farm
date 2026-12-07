@@ -132,7 +132,7 @@
           <h5 class="mb-0 fw-bold"><i class="bi bi-sliders me-2"></i>{% trans 'Actions' %}</h5>
         </div>
         <div class="card-body">
-          {% if can_reverse %}
+          {% if can_reverse and can_write %}
             <a href="{% url 'transaction_reverse_view' transaction.pk %}" class="btn btn-danger w-100">
               <i class="bi bi-arrow-counterclockwise me-2"></i>{% trans 'Reverse Transaction' %}
             </a>

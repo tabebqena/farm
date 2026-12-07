@@ -15,6 +15,39 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-08 — Read-only accounts
+
+### Added
+- Read-only access for every authenticated non-staff account. Staff remain the
+  only ledger writers; the capability is exposed as `User.can_write` /
+  `User.is_read_only` and as the `can_write` template variable from
+  `apps.app_base.context_processors.permissions`.
+- `farm.middlewares.ReadOnlyMiddleware` rejects unsafe HTTP methods
+  (`POST`/`PUT`/`PATCH`/`DELETE`) from non-staff accounts with a 403, except for
+  the self-service allowlist in `READONLY_ALLOWED_VIEW_NAMES` (login, logout,
+  language switch, own profile, password change, and notes).
+- Password-change pages (`/auth/password/change/`, `/auth/password/change/done/`)
+  with templates and links from the profile page and the user menu, available to
+  readers and writers alike.
+- `docs/guides/ACCESS_CONTROL.md` documenting how to create a read-only account,
+  what it may still do, and how to add write flows safely.
+
+### Changed
+- Navigation drops create/edit/reverse/close links for read-only accounts
+  (`apps.app_base.navigation.WRITE_VIEW_NAMES`), and templates hide ledger write
+  controls behind `{% if can_write %}` across entities, operations, periods,
+  inventory, adjustments, transactions and attachments.
+- Existing tests that expected a non-staff POST to redirect now expect the 403
+  from the middleware; the replayed-user fixture in the replay suite marks the
+  operator as staff, matching an exported bundle.
+
+### Testing
+- New `apps/app_base/tests/test_readonly_access.py` covers the capability
+  predicate, reader GET access, refused ledger writes (403), allowed
+  self-service writes, staff access, and the hidden/shown UI controls.
+
+---
+
 ## 2026-12-07 — Database Markdown export (NotebookLLM)
 
 ### Added

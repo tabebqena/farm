@@ -10,6 +10,7 @@
       <h2 class="fw-bold mb-0">{% trans "Financial Entities" %}</h2>
       <p class="text-muted mb-0 small d-none d-sm-block">{% trans "Manage all Persons, Projects, and Categories in one ledger." %}</p>
     </div>
+    {% if can_write %}
     <div class="dropdown flex-shrink-0">
       <button class="btn btn-primary dropdown-toggle shadow-sm px-3" type="button" data-bs-toggle="dropdown" title="{% trans 'Create New Entity' %}"><i class="bi bi-plus-lg me-1 me-sm-2"></i> <span class="d-none d-sm-inline">{% trans "Create New" %}</span></button>
       <ul class="dropdown-menu dropdown-menu-end shadow border-0">
@@ -21,6 +22,7 @@
         </li>
       </ul>
     </div>
+    {% endif %}
   </div>
 
   <div class="card border-0 shadow-sm mb-4">

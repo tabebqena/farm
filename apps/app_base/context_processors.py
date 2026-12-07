@@ -10,6 +10,19 @@ def currency(request):
     return {"currency": getattr(settings, "CURRENCY_SYMBOL", "$") or "$"}
 
 
+def permissions(request):
+    """Expose the current account's write capability to every template.
+
+    ``can_write`` is the single switch templates use to hide create/edit/reverse
+    controls from read-only (non-staff) accounts. It mirrors
+    ``request.user.can_write``; the server-side guarantee is
+    :class:`farm.middlewares.ReadOnlyMiddleware`.
+    """
+    user = getattr(request, "user", None)
+    can_write = bool(user and user.is_authenticated and user.can_write)
+    return {"can_write": can_write}
+
+
 def navigation(request):
     """
     Inject navigation context into all templates.
@@ -23,8 +36,13 @@ def navigation(request):
     except (Resolver404, AttributeError):
         return {'show_navigation': False}
 
+    user = getattr(request, "user", None)
+    can_write = bool(user and user.is_authenticated and user.can_write)
+
     # Get navigation context for the current view
-    nav_context = get_navigation_context(current_view_name, view_kwargs)
+    nav_context = get_navigation_context(
+        current_view_name, view_kwargs, can_write=can_write
+    )
 
     # Apply navigation overrides from the view.
     # An override value can be:

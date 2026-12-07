@@ -193,8 +193,8 @@ class InventoryMovementCreationTest(TestCase):
         url = reverse("create_purchase_movement", kwargs={"operation_pk": purchase.pk})
         response = self.client.post(url)
 
-        # Should redirect to entity_list
-        self.assertEqual(response.status_code, 302)
+        # Read-only (non-staff) accounts are refused by ReadOnlyMiddleware.
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(
             InventoryMovementLine.objects.filter(operation=purchase).exists(),
             "Non-staff should not be able to create movements",

@@ -6,7 +6,7 @@
   <div class="card mb-3 shadow-sm">
     <div class="card-header fw-bold d-flex justify-content-between align-items-center bg-black text-white">
       <span>{% trans 'Inventory Movement Status' %}</span>
-      {% if operation.can_create_movement %}
+      {% if operation.can_create_movement and can_write %}
         <a href="{% if operation.operation_type == 'PURCHASE' %}{% url 'create_purchase_movement' operation.pk %}{% else %}{% url 'create_sale_movement' operation.pk %}{% endif %}" class="btn btn-sm btn-outline-secondary text-white"><i class="bi bi-box-seam me-1"></i>{% trans 'Record Movement' %}</a>
       {% endif %}
     </div>
@@ -70,7 +70,7 @@
               </div>
               {# Actions column #}
               <div class="col-12 col-md-3 text-end pt-1 pt-md-0">
-                {% if operation.can_create_movement and entry.remaining_qty > 0 %}
+                {% if operation.can_create_movement and entry.remaining_qty > 0 and can_write %}
                   <a href="{% if operation.operation_type == 'PURCHASE' %}{% url 'create_purchase_movement' operation.pk %}{% else %}{% url 'create_sale_movement' operation.pk %}{% endif %}" class="btn btn-sm btn-success w-100 w-md-auto mb-1">
                     <i class="bi bi-plus-circle me-1"></i>
                     {% if entry.is_inbound %}
@@ -144,7 +144,7 @@
                           {% endif %}
                         </div>
                         <div>
-                          {% if operation.can_create_movement and not ml.reversed_by and not ml.reversal_of_id %}
+                          {% if operation.can_create_movement and not ml.reversed_by and not ml.reversal_of_id and can_write %}
                             <a href="{% url 'reverse_inventory_movement_line' ml.pk %}" class="btn btn-sm btn-outline-danger" title="{% trans 'Reverse this movement line' %}"><i class="bi bi-arrow-counterclockwise"></i></a>
                           {% endif %}
                         </div>

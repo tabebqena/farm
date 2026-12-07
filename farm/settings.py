@@ -188,6 +188,8 @@ MIDDLEWARE += [
     # Should be after the auth middleware
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "farm.middlewares.LoginRequiredMiddleware",
+    # Blocks unsafe methods from authenticated non-staff (read-only) accounts.
+    "farm.middlewares.ReadOnlyMiddleware",
     # Records one provenance trace per mutating request (What happened & why).
     "apps.app_audit.middleware.ActionTraceMiddleware",
 ]
@@ -211,6 +213,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "apps.app_base.context_processors.navigation",
                 "apps.app_base.context_processors.currency",
+                "apps.app_base.context_processors.permissions",
             ],
         },
     },

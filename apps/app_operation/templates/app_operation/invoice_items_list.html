@@ -27,7 +27,9 @@
         <small class="text-muted">{{ operation.date }} &middot; {{ operation.source.name }} &rarr; {{ operation.destination.name }}</small>
       </div>
       <div class="d-flex gap-2">
-        <a href="{% url 'record_item_adjustment' operation.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-sliders me-1"></i>{% trans 'Adjust Items' %}</a>
+        {% if can_write %}
+          <a href="{% url 'record_item_adjustment' operation.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-sliders me-1"></i>{% trans 'Adjust Items' %}</a>
+        {% endif %}
       </div>
     </div>
 
@@ -469,7 +471,7 @@
                                 {% endif %}
                               </div>
                               <div>
-                                {% if not ml.reversed_by and not ml.reversal_of_id %}
+                                {% if not ml.reversed_by and not ml.reversal_of_id and can_write %}
                                   <a href="{% url 'reverse_inventory_movement_line' ml.pk %}" class="btn btn-sm btn-outline-danger" title="{% trans 'Reverse this movement line' %}"><i class="bi bi-arrow-counterclockwise"></i></a>
                                 {% endif %}
                               </div>

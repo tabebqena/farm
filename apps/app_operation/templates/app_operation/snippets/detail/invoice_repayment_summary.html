@@ -63,7 +63,7 @@
                 {% endif %}
               </td>
               <td class="py-2 text-center text-nowrap pe-3">
-                {% if not tx.is_reversed and not tx.is_reversal %}
+                {% if not tx.is_reversed and not tx.is_reversal and can_write %}
                   <a href="{% url 'transaction_reverse_view' tx.pk %}" class="btn btn-sm btn-outline-danger" title="{% trans 'Reverse this transaction' %}"><i class="bi bi-arrow-counterclockwise"></i></a>
                 {% endif %}
               </td>
@@ -78,7 +78,7 @@
         <i class="bi bi-inbox me-1"></i>
         {% trans 'No repayment transactions have been recorded for this operation.' %}
       </div>
-      {% if operation.accepts_repayments and not operation.is_fully_repayed %}
+      {% if operation.accepts_repayments and not operation.is_fully_repayed and can_write %}
         <div class="text-center pb-2">
           <a href="{% url 'record_transaction_repayment' operation.pk %}" class="btn btn-warning"><i class="bi bi-arrow-return-left me-1"></i> {% trans 'Record Repayment' %}</a>
         </div>

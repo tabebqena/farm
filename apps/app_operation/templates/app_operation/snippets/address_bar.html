@@ -29,13 +29,13 @@
 </p>
 
 <div class="d-flex flex-wrap gap-2">
-  {% if not operation.is_reversed and not operation.is_reversal %}
+  {% if not operation.is_reversed and not operation.is_reversal and can_write %}
     <a href="{% url 'operation_reverse_view' operation.pk %}" class="btn btn-sm btn-outline-danger ms-auto">
       <i class="bi bi-arrow-counterclockwise me-1"></i>
       <span class="d-none d-sm-inline">{% trans 'Reverse' %}</span>
     </a>
   {% endif %}
-  {% if can_hard_delete %}
+  {% if can_hard_delete and can_write %}
     <form method="post" action="{% url 'operation_hard_delete_view' operation.pk %}" class="d-flex align-items-center gap-2"
           onsubmit="return confirm('{% trans "Permanently delete this operation and its ledger entries? This cannot be undone." %}');">
       {% csrf_token %}

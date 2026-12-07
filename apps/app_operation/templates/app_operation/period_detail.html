@@ -235,7 +235,7 @@
       <a href="{% url 'cash_flow' entity.pk %}?period={{ period.pk }}" class="btn btn-outline-secondary">
         <i class="bi bi-arrow-left-right me-1"></i>{% trans 'Cash Flow' %}
       </a>
-      {% if not period.is_closed %}
+      {% if not period.is_closed and can_write %}
         <a href="{% url 'period_close_view' period.pk %}" class="btn btn-warning">
           {% trans 'Close Period' %}
         </a>

@@ -658,6 +658,22 @@ class User(AbstractUser, BaseModel):
     objects = ActiveUserManager()
     all_objects = UserManager()
 
+    @property
+    def can_write(self) -> bool:
+        """Whether this account may change ledger data.
+
+        Staff users are the operators (officers) of the system; every other
+        authenticated account is read-only. The UI uses this to hide write
+        controls and :class:`farm.middlewares.ReadOnlyMiddleware` enforces it
+        on every unsafe HTTP method.
+        """
+        return bool(self.is_staff)
+
+    @property
+    def is_read_only(self) -> bool:
+        """True for an authenticated account limited to read-only access."""
+        return not self.can_write
+
     class Meta:
         db_table = "app_base_user"
         verbose_name = _("user")

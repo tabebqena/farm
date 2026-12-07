@@ -10,7 +10,9 @@
         <a href="{% url 'invoice_items_list_view' operation.pk %}" class="btn btn-sm btn-outline-light">
           <i class="bi bi-list-ul me-1"></i>{% trans 'View All' %}
         </a>
-        <a href="{% url 'record_item_adjustment' operation.pk %}" class="btn btn-sm btn-outline-light">{% trans 'Adjust Items' %}</a>
+        {% if can_write %}
+          <a href="{% url 'record_item_adjustment' operation.pk %}" class="btn btn-sm btn-outline-light">{% trans 'Adjust Items' %}</a>
+        {% endif %}
       </div>
     </div>
     <div class="card-body p-0">

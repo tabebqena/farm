@@ -18,7 +18,7 @@ Including another URLconf
 from django.conf.urls.i18n import i18n_patterns
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
-from django.urls import include, path
+from django.urls import include, path, reverse_lazy
 from django.views.generic import RedirectView
 from apps.app_base.admin_export import export_markdown_view
 from apps.app_base.views import LoginView
@@ -49,6 +49,21 @@ urlpatterns += i18n_patterns(
     path("audit/", include("apps.app_audit.urls")),
     path("notes/", include("apps.app_note.urls")),
     path("auth/", include("apps.app_base.urls")),
+    path(
+        "auth/password/change/",
+        auth_views.PasswordChangeView.as_view(
+            template_name="registration/password_change_form.html",
+            success_url=reverse_lazy("password_change_done"),
+        ),
+        name="password_change",
+    ),
+    path(
+        "auth/password/change/done/",
+        auth_views.PasswordChangeDoneView.as_view(
+            template_name="registration/password_change_done.html"
+        ),
+        name="password_change_done",
+    ),
     path("login/", LoginView.as_view(), name="login"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     # Todo: dashboard view

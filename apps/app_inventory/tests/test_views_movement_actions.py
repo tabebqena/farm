@@ -121,14 +121,14 @@ class MovementActionViewsTest(TestCase):
         )
 
     def test_reverse_movement_line_requires_officer(self):
-        """MR2 — a non-staff user is redirected and no reversal is created."""
+        """MR2 — a non-staff user is refused and no reversal is created."""
         line = self._make_received_line()
         self.client.login(username="clerk_actions", password="testpass")
         url = reverse("reverse_inventory_movement_line", kwargs={"pk": line.pk})
 
         response = self.client.post(url)
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(
             InventoryMovementLine.objects.filter(reversal_of=line).exists()
         )
@@ -197,7 +197,7 @@ class MovementActionViewsTest(TestCase):
 
         response = self.client.post(url)
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(
             InventoryMovementLine.objects.filter(reversal_of__isnull=False).count(), 0
         )
@@ -303,7 +303,7 @@ class MovementActionViewsTest(TestCase):
             url, {"invoice_item": item.pk, "quantity": "1.00", "notes": ""}
         )
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(
             InventoryMovementLine.objects.filter(operation=purchase).count(), 0
         )

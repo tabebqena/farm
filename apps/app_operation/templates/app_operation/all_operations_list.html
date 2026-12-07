@@ -177,7 +177,7 @@
             <div class="col-12 col-lg-2 d-flex gap-1 align-items-lg-end justify-content-lg-end">
               <a href="{% url 'operation_detail_view' op.pk %}"
                 class="btn btn-sm btn-outline-primary flex-grow-1">{% trans 'View' %}</a>
-              {% if not op.is_reversed and not op.is_reversal %}
+              {% if not op.is_reversed and not op.is_reversal and can_write %}
               <a href="{% url 'operation_update_view' op.pk %}"
                 class="btn btn-sm btn-outline-secondary flex-grow-1">{% trans 'Edit' %}</a>
               {% endif %}

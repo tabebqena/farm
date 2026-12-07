@@ -2,6 +2,53 @@
 
 from django.urls import reverse
 
+#: Related-view targets that open a write flow (create/edit/reverse/close/...).
+#:
+#: Read-only accounts never get these links; the views themselves are protected
+#: by :class:`farm.middlewares.ReadOnlyMiddleware`.
+WRITE_VIEW_NAMES = frozenset(
+    {
+        "person_create",
+        "person_edit",
+        "project_create",
+        "project_edit",
+        "operation_create_view",
+        "operation_update_view",
+        "operation_reverse_view",
+        "operation_hard_delete_view",
+        "period_create_view",
+        "period_close_view",
+        "add_contact_info",
+        "edit_contact_info",
+        "add_stakeholder",
+        "add_vendor",
+        "add_client",
+        "add_worker",
+        "add_shareholder",
+        "edit_stakeholder",
+        "category_relation_edit_view",
+        "category_bulk_assign_view",
+        "entity_file_upload",
+        "evaluation_create_view",
+        "death_create_view",
+        "quick_consume",
+        "create_purchase_movement",
+        "create_sale_movement",
+        "record_accounting_adjustment",
+        "record_item_adjustment",
+        "record_transaction_payment",
+        "record_transaction_repayment",
+        "reverse_adjustment",
+        "reverse_item_adjustment",
+        "reverse_inventory_movement_line",
+        "transaction_reverse_view",
+        "operation_attachment_upload",
+        "purchase_wizard_step1",
+        "sale_wizard_step1",
+        "expense_create_view",
+    }
+)
+
 NAVIGATION_MAP = {
     # Entity views
     "entity_list": {
@@ -258,7 +305,12 @@ NAVIGATION_MAP = {
 
 
 def get_navigation_context(
-    current_view_name, view_kwargs, entity=None, person_pk=None, period_pk=None
+    current_view_name,
+    view_kwargs,
+    entity=None,
+    person_pk=None,
+    period_pk=None,
+    can_write=True,
 ):
     """
     Generate navigation context for the current view.
@@ -269,6 +321,8 @@ def get_navigation_context(
         entity: Optional Entity object for context
         person_pk: Optional person/entity PK
         period_pk: Optional period PK
+        can_write: When False (read-only account), write-flow related links are
+            omitted from the navigation row.
 
     Returns:
         Dict with navigation structure for template rendering
@@ -309,6 +363,8 @@ def get_navigation_context(
 
     # Build related views
     for rel_title, rel_view, param_map in nav_config.get("related", []):
+        if not can_write and rel_view in WRITE_VIEW_NAMES:
+            continue
         rel_kwargs = _map_params(param_map, view_kwargs)
         if (
             rel_kwargs or not param_map

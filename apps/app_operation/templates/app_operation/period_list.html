@@ -83,7 +83,7 @@
             <div class="col-12 col-md-1 d-grid gap-1" onclick="event.stopPropagation();">
               <a href="{% url 'period_detail_view' period.pk %}" class="btn btn-sm btn-outline-primary">{% trans 'Detail' %}</a>
               <a href="{% url 'period_ledger_view' period.pk %}" class="btn btn-sm btn-outline-info">{% trans 'Ledger' %}</a>
-              {% if not period.is_closed %}
+              {% if not period.is_closed and can_write %}
                 <a href="{% url 'period_close_view' period.pk %}" class="btn btn-sm btn-outline-warning">{% trans 'Close' %}</a>
               {% endif %}
             </div>

@@ -5,6 +5,7 @@ Organized by topic for easy navigation.
 ## Categories
 
 - **[Guides](guides/)** - Project guides, feature overviews, logging, and test suites
+  - [Access Control](guides/ACCESS_CONTROL.md) - Staff (writers) vs read-only accounts, enforcement and the self-service allowlist
   - [Backup & Restore](guides/BACKUP_RESTORE.md) - Scheduled backups to Google Drive, restore runbook
   - [Logging](guides/logging/) - Logging standards and implementation guides
   - [Testing](guides/testing/) - Test coverage and test suite documentation

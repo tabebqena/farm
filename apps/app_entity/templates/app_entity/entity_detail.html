@@ -17,27 +17,29 @@
     </div>
   {% endif %}
   {% if entity.is_project %}
-    {% if not entity.product_templates.exists or not entity.categories.exists %}
-      <div class="mb-3">
-        {% if not entity.product_templates.exists %}
-          <div class="alert alert-warning d-flex align-items-center" role="alert">
-            <i class="bi bi-exclamation-triangle-fill me-2 flex-shrink-0"></i>
-            <div>
-              {% trans 'This project has no' %} <strong>{% trans 'Product Templates' %}</strong> {% trans 'configured.' %}
-              <a href="{% url 'entity_product_templates_setup' entity.pk %}" class="alert-link">{% trans 'Set up product templates.' %}</a>
+    {% if can_write %}
+      {% if not entity.product_templates.exists or not entity.categories.exists %}
+        <div class="mb-3">
+          {% if not entity.product_templates.exists %}
+            <div class="alert alert-warning d-flex align-items-center" role="alert">
+              <i class="bi bi-exclamation-triangle-fill me-2 flex-shrink-0"></i>
+              <div>
+                {% trans 'This project has no' %} <strong>{% trans 'Product Templates' %}</strong> {% trans 'configured.' %}
+                <a href="{% url 'entity_product_templates_setup' entity.pk %}" class="alert-link">{% trans 'Set up product templates.' %}</a>
+              </div>
             </div>
-          </div>
-        {% endif %}
-        {% if not entity.categories.exists %}
-          <div class="alert alert-warning d-flex align-items-center" role="alert">
-            <i class="bi bi-exclamation-triangle-fill me-2 flex-shrink-0"></i>
-            <div>
-              {% trans 'This project has no' %} <strong>{% trans 'Financial Categories' %}</strong> {% trans 'defined.' %}
-              <a href="{% url 'category_bulk_assign_view' entity.id %}" class="alert-link">{% trans 'Add a category now.' %}</a>
+          {% endif %}
+          {% if not entity.categories.exists %}
+            <div class="alert alert-warning d-flex align-items-center" role="alert">
+              <i class="bi bi-exclamation-triangle-fill me-2 flex-shrink-0"></i>
+              <div>
+                {% trans 'This project has no' %} <strong>{% trans 'Financial Categories' %}</strong> {% trans 'defined.' %}
+                <a href="{% url 'category_bulk_assign_view' entity.id %}" class="alert-link">{% trans 'Add a category now.' %}</a>
+              </div>
             </div>
-          </div>
-        {% endif %}
-      </div>
+          {% endif %}
+        </div>
+      {% endif %}
     {% endif %}
   {% endif %}
 
@@ -134,7 +136,9 @@
         <div class="card border-0 shadow-sm">
           <div class="card-header bg-white fw-bold py-3 d-flex justify-content-between align-items-center mb-2">
             <h6 class="fw-bold text-uppercase small text-muted">{% trans 'Contact Information' %}</h6>
-            <a href="{% url 'add_contact_info' entity.id %}" class="btn btn-sm btn-link text-decoration-none">{% trans '+ Add New' %}</a>
+            {% if can_write %}
+              <a href="{% url 'add_contact_info' entity.id %}" class="btn btn-sm btn-link text-decoration-none">{% trans '+ Add New' %}</a>
+            {% endif %}
           </div>
           <div class="card-body">
             <div class="list-group list-group-flush">
@@ -160,7 +164,9 @@
                     </div>
                     <small class="text-muted text-uppercase ls-1" style="font-size: 0.7rem;">{{ contact.get_label_display }}</small>
                   </div>
-                  <a href="{% url 'edit_contact_info' contact.id %}" class="btn btn-link btn-sm p-0 text-muted"><i class="bi bi-pencil-square"></i></a>
+                  {% if can_write %}
+                    <a href="{% url 'edit_contact_info' contact.id %}" class="btn btn-link btn-sm p-0 text-muted"><i class="bi bi-pencil-square"></i></a>
+                  {% endif %}
                 </div>
               {% endfor %}
             </div>
@@ -193,7 +199,7 @@
                   <div class="card border-0 shadow-sm mt-4">
                     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
                       <h6 class="mb-0 fw-bold text-uppercase small text-muted">{% trans 'Project Team & Stakeholders' %}</h6>
-                      {% if entity.is_internal and entity.is_project %}
+                      {% if entity.is_internal and entity.is_project and can_write %}
                         <div class="dropdown">
                           <button class="btn btn-sm btn-dark dropdown-toggle" type="button" data-bs-toggle="dropdown"><i class="bi bi-plus-circle me-1"></i> {% trans 'Add Stakeholder' %}</button>
                           <ul class="dropdown-menu dropdown-menu-end shadow border-0">
@@ -248,14 +254,19 @@
                                   <span class="badge bg-light text-muted border small">{{ sh.get_role_display }}</span>
                                 </div>
                               </div>
-                              <a href="{% url 'edit_stakeholder' sh.id %}" class="btn btn-sm btn-outline-secondary ms-3"><i class="bi bi-pencil-square me-1"></i>{% trans 'Edit' %}</a>
+                              {% if can_write %}
+                                <a href="{% url 'edit_stakeholder' sh.id %}" class="btn btn-sm btn-outline-secondary ms-3"><i class="bi bi-pencil-square me-1"></i>{% trans 'Edit' %}</a>
+                              {% endif %}
                             </div>
                           {% empty %}
                             <div class="p-3">
                               <div class="alert alert-warning d-flex align-items-center mb-0" role="alert">
                                 <i class="bi bi-exclamation-triangle-fill me-2"></i>
                                 <div>
-                                  {% trans 'No stakeholders assigned to this project yet.' %} <a href="{% url 'add_shareholder' entity.id %}" class="alert-link">{% trans 'Add one now.' %}</a>
+                                  {% trans 'No stakeholders assigned to this project yet.' %}
+                                  {% if can_write %}
+                                    <a href="{% url 'add_shareholder' entity.id %}" class="alert-link">{% trans 'Add one now.' %}</a>
+                                  {% endif %}
                                 </div>
                               </div>
                             </div>
@@ -277,7 +288,9 @@
                                   <span class="badge bg-light text-muted border small">{{ sh.get_role_display }}</span>
                                 </div>
                               </div>
-                              <a href="{% url 'edit_stakeholder' sh.id %}" class="btn btn-sm btn-outline-secondary ms-3"><i class="bi bi-pencil-square me-1"></i>{% trans 'Edit' %}</a>
+                              {% if can_write %}
+                                <a href="{% url 'edit_stakeholder' sh.id %}" class="btn btn-sm btn-outline-secondary ms-3"><i class="bi bi-pencil-square me-1"></i>{% trans 'Edit' %}</a>
+                              {% endif %}
                             </div>
                           {% empty %}
                             <div class="p-4 text-center text-muted small">
@@ -318,7 +331,9 @@
                             </div>
                           </div>
                         </div>
-                        <a href="{% url 'edit_stakeholder' membership.id %}" class="btn btn-sm btn-outline-secondary ms-3"><i class="bi bi-pencil-square me-1"></i>{% trans 'Edit' %}</a>
+                        {% if can_write %}
+                          <a href="{% url 'edit_stakeholder' membership.id %}" class="btn btn-sm btn-outline-secondary ms-3"><i class="bi bi-pencil-square me-1"></i>{% trans 'Edit' %}</a>
+                        {% endif %}
                       </div>
                     </div>
                   {% empty %}
@@ -336,7 +351,9 @@
     {% if entity.is_project %}
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
         <h5 class="fw-bold mb-0">{% trans 'Product Templates' %}</h5>
-        <a href="{% url 'entity_product_templates_setup' entity.pk %}" class="btn btn-sm btn-secondary">{% trans '+ Add / Edit Templates' %}</a>
+        {% if can_write %}
+          <a href="{% url 'entity_product_templates_setup' entity.pk %}" class="btn btn-sm btn-secondary">{% trans '+ Add / Edit Templates' %}</a>
+        {% endif %}
       </div>
       {% if entity.product_templates %}
         <div class="row g-3">
@@ -384,14 +401,19 @@
         <div class="alert alert-info d-flex align-items-center" role="alert">
           <i class="bi bi-info-circle-fill me-2 flex-shrink-0"></i>
           <div>
-            {% trans 'No product templates assigned to this entity.' %} <a href="{% url 'entity_product_templates_setup' entity.pk %}" class="alert-link">{% trans 'Assign Product Templates' %}</a>
+            {% trans 'No product templates assigned to this entity.' %}
+            {% if can_write %}
+              <a href="{% url 'entity_product_templates_setup' entity.pk %}" class="alert-link">{% trans 'Assign Product Templates' %}</a>
+            {% endif %}
           </div>
         </div>
       {% endif %}
 
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 mt-4">
         <h5 class="fw-bold mb-0">{% trans 'Operational Categories' %}</h5>
-        <a href="{% url 'category_bulk_assign_view' entity.id %}" class="btn btn-sm btn-secondary">{% trans '+ Add / Edit Categories' %}</a>
+        {% if can_write %}
+          <a href="{% url 'category_bulk_assign_view' entity.id %}" class="btn btn-sm btn-secondary">{% trans '+ Add / Edit Categories' %}</a>
+        {% endif %}
       </div>
       {% if entity.financial_categories_entities_relations.all %}
         <div class="row g-3">
@@ -418,7 +440,9 @@
                 <div class="card-footer bg-white border-top p-3">
                   <div class="d-flex gap-2">
                     <a href="{% url 'category_relation_detail_view' pk=cat.pk %}" class="btn btn-sm btn-outline-secondary flex-grow-1"><i class="bi bi-info-circle me-1"></i>{% trans 'View' %}</a>
-                    <a href="{% url 'category_relation_edit_view' pk=cat.pk %}" class="btn btn-sm btn-outline-primary flex-grow-1"><i class="bi bi-pencil-square me-1"></i>{% trans 'Edit' %}</a>
+                    {% if can_write %}
+                      <a href="{% url 'category_relation_edit_view' pk=cat.pk %}" class="btn btn-sm btn-outline-primary flex-grow-1"><i class="bi bi-pencil-square me-1"></i>{% trans 'Edit' %}</a>
+                    {% endif %}
                   </div>
                 </div>
               </div>
@@ -429,7 +453,10 @@
         <div class="alert alert-warning d-flex align-items-center" role="alert">
           <i class="bi bi-exclamation-triangle-fill me-2 flex-shrink-0"></i>
           <div>
-            {% trans 'No expense categories defined for this entity.' %} <a href="{% url 'category_bulk_assign_view' entity.id %}" class="alert-link">{% trans 'Add one now.' %}</a>
+            {% trans 'No expense categories defined for this entity.' %}
+            {% if can_write %}
+              <a href="{% url 'category_bulk_assign_view' entity.id %}" class="alert-link">{% trans 'Add one now.' %}</a>
+            {% endif %}
           </div>
         </div>
       {% endif %}
@@ -486,6 +513,7 @@
 
       <div class="card border-0 shadow-sm mb-3">
         <div class="card-body">
+          {% if can_write %}
           <form method="post" enctype="multipart/form-data" action="{% url 'entity_file_upload' entity.pk %}" class="row g-2 align-items-end">
             {% csrf_token %}
             <div class="col-12 col-md-4">
@@ -504,6 +532,7 @@
               <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-upload me-1"></i>{% trans 'Upload' %}</button>
             </div>
           </form>
+          {% endif %}
         </div>
         {% if files %}
           <div class="list-group list-group-flush">

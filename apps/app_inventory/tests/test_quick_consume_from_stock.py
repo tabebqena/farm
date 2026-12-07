@@ -190,7 +190,7 @@ class QuickConsumeFromStockTest(TestCase):
 
         response = self._post_consume(product)
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(self._consumption_count(), 0)
         product.refresh_from_db()
         self.assertEqual(product.status, Product.Status.ACTIVE)

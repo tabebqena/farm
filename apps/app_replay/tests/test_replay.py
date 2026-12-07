@@ -645,7 +645,7 @@ class ReplayFlowTests(TestCase):
     def test_failed_submission_reports_form_errors(self):
         make_user(username="officer")
         doc = empty_doc(
-            users=[{"username": "officer", "is_active": True}],
+            users=[{"username": "officer", "is_active": True, "is_staff": True}],
             traces=[
                 trace_entry(
                     1,

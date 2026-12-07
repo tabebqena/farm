@@ -23,6 +23,9 @@
             <a href="{% url 'profile_edit' %}" class="btn btn-outline-primary btn-sm">
               <i class="bi bi-pencil me-1"></i>{% trans 'Edit Profile' %}
             </a>
+            <a href="{% url 'password_change' %}" class="btn btn-outline-secondary btn-sm">
+              <i class="bi bi-shield-lock me-1"></i>{% trans 'Change Password' %}
+            </a>
             <form method="post" action="{% url 'logout' %}" style="display: inline;">
               {% csrf_token %}
               <button type="submit" class="btn btn-outline-danger btn-sm">{% trans 'Sign Out' %}</button>

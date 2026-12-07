@@ -27,11 +27,13 @@
         <small class="text-muted">{{ operation.date }} &middot; {{ operation.source.name }} &rarr; {{ operation.destination.name }}</small>
       </div>
       <div class="d-flex gap-2">
-        {% if operation.is_adjustable and not operation.counterparty_is_world and not operation.is_reversed and not operation.is_reversal %}
-          <a href="{% url 'record_accounting_adjustment' operation.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil-square me-1"></i>{% trans 'New Accounting Adj.' %}</a>
-        {% endif %}
-        {% if has_invoice and not operation.counterparty_is_world and not operation.is_reversed and not operation.is_reversal %}
-          <a href="{% url 'record_item_adjustment' operation.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-sliders me-1"></i>{% trans 'New Item Adj.' %}</a>
+        {% if can_write %}
+          {% if operation.is_adjustable and not operation.counterparty_is_world and not operation.is_reversed and not operation.is_reversal %}
+            <a href="{% url 'record_accounting_adjustment' operation.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil-square me-1"></i>{% trans 'New Accounting Adj.' %}</a>
+          {% endif %}
+          {% if has_invoice and not operation.counterparty_is_world and not operation.is_reversed and not operation.is_reversal %}
+            <a href="{% url 'record_item_adjustment' operation.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-sliders me-1"></i>{% trans 'New Item Adj.' %}</a>
+          {% endif %}
         {% endif %}
       </div>
     </div>
@@ -86,7 +88,7 @@
                   </span>
                 </div>
               </div>
-              {% if not adj.is_reversed and not adj.reversal_of %}
+              {% if not adj.is_reversed and not adj.reversal_of and can_write %}
                 <div class="mt-2 pt-2 border-top">
                   <a href="{% url 'reverse_adjustment' adj.pk %}" class="btn btn-sm btn-outline-danger"><i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reverse' %}</a>
                 </div>

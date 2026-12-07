@@ -94,6 +94,11 @@
                     </a>
                   </li>
                   <li>
+                    <a class="dropdown-item d-flex align-items-center gap-2" href="{% url 'password_change' %}">
+                      <i class="bi bi-shield-lock"></i>{% trans "Change Password" %}
+                    </a>
+                  </li>
+                  <li>
                     <form method="post" action="{% url 'logout' %}">
                       {% csrf_token %}
                       <button type="submit" class="dropdown-item text-danger d-flex align-items-center gap-2">
