@@ -304,7 +304,8 @@ def sale_add_item_view(request, pk, idx=None):
             return Decimal("0.00")
 
     quantity_value = _form_decimal("quantity")
-    unit_price_value = _form_decimal("unit_price")
+    sale_unit_price = _form_decimal("unit_price")
+    cost_price = product.unit_price
     return render(
         request,
         "app_operation/sale_add_item.html",
@@ -315,8 +316,10 @@ def sale_add_item_view(request, pk, idx=None):
             "available": available,
             "is_edit": is_edit,
             "idx": idx,
-            "unit_price_value": unit_price_value,
-            "total_price": quantity_value * unit_price_value,
+            "cost_price": cost_price,
+            "total_cost": cost_price * quantity_value,
+            "profit_loss": (sale_unit_price - cost_price) * quantity_value,
+            "unit_profit_loss": sale_unit_price - cost_price,
         },
     )
 

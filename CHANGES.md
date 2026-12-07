@@ -15,6 +15,20 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Cost price and live P/L on the sale add-item page
+
+### Changed
+- The selected-product card header now shows **Cost Price** (the product's
+  carried unit cost) and **Total Cost** (cost price × current quantity) instead
+  of echoing the form's sale price. Total Cost updates live with quantity.
+- The item form now shows a read-only **P/L** element — (sale price − cost
+  price) × quantity — with the per-unit difference beside it, coloured green
+  for a profit and red for a loss. It is display-only and submits nothing.
+
+### Tests
+- Updated `SaleAddItemViewTest` for the cost-based header and added profit and
+  loss cases plus the client-side refresh hooks.
+
 ## 2026-12-07 — Scheduled database + media backups to Google Drive
 
 ### Added

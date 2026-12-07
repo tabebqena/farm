@@ -101,8 +101,8 @@ class SaleAddItemViewTest(TestCase):
     def _login(self):
         self.client.login(username="add_item", password="testpass")
 
-    def test_header_shows_unit_price_and_default_total(self):
-        """The header defaults to one unit at the product's carried price."""
+    def test_header_shows_cost_price_and_total_cost(self):
+        """The header shows the carried unit cost, not the sale price."""
         self._login()
         response = self.client.get(
             reverse("sale_add_item", kwargs={"pk": self.project.pk}),
@@ -110,14 +110,18 @@ class SaleAddItemViewTest(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["unit_price_value"], Decimal("100.00"))
-        self.assertEqual(response.context["total_price"], Decimal("100.00"))
-        self.assertContains(response, 'id="header-unit-price"')
-        self.assertContains(response, 'id="header-total-price"')
+        self.assertEqual(response.context["cost_price"], Decimal("100.00"))
+        self.assertEqual(response.context["total_cost"], Decimal("100.00"))
+        self.assertEqual(response.context["profit_loss"], Decimal("0.00"))
+        self.assertEqual(response.context["unit_profit_loss"], Decimal("0.00"))
+        self.assertContains(response, 'id="header-cost-price"')
+        self.assertContains(response, 'id="header-total-cost"')
+        self.assertContains(response, 'data-cost-price="100.00"')
+        self.assertNotContains(response, 'id="header-unit-price"')
         self.assertContains(response, "E£ 100.00")
 
-    def test_edit_header_uses_session_quantity_and_price(self):
-        """Edit mode totals the session item (3 × 120 = 360)."""
+    def test_edit_header_uses_cost_and_reports_profit(self):
+        """Edit mode: cost 100, sale 120, qty 3 -> cost 300, P/L 60."""
         session = self.client.session
         key = f"sale_wizard_{self.project.pk}"
         state = session[key]
@@ -142,12 +146,48 @@ class SaleAddItemViewTest(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["unit_price_value"], Decimal("120.00"))
-        self.assertEqual(response.context["total_price"], Decimal("360.00"))
-        self.assertContains(response, "E£ 360.00")
+        self.assertEqual(response.context["total_cost"], Decimal("300.00"))
+        self.assertEqual(response.context["profit_loss"], Decimal("60.00"))
+        self.assertEqual(response.context["unit_profit_loss"], Decimal("20.00"))
+        self.assertContains(response, "E£ 300.00")
+        self.assertContains(response, "E£ 60.00")
+        self.assertContains(response, "E£ 20.00")
+        self.assertContains(response, 'class="fs-5 text-success"')
 
-    def test_header_has_live_total_hooks(self):
-        """The page ships the client-side refresh for the header amounts."""
+    def test_edit_header_reports_loss(self):
+        """Selling below cost shows a negative P/L and the danger colour."""
+        session = self.client.session
+        key = f"sale_wizard_{self.project.pk}"
+        state = session[key]
+        state["items"] = [
+            {
+                "idx": 0,
+                "product_id": self.product.pk,
+                "description": "",
+                "quantity": "2",
+                "unit_price": "80.00",
+            }
+        ]
+        session[key] = state
+        session.save()
+        self._login()
+
+        response = self.client.get(
+            reverse(
+                "sale_edit_item",
+                kwargs={"pk": self.project.pk, "idx": 0},
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["total_cost"], Decimal("200.00"))
+        self.assertEqual(response.context["profit_loss"], Decimal("-40.00"))
+        self.assertEqual(response.context["unit_profit_loss"], Decimal("-20.00"))
+        self.assertContains(response, "-E£ 40.00")
+        self.assertContains(response, 'class="fs-5 text-danger"')
+
+    def test_page_has_live_cost_and_profit_hooks(self):
+        """The page ships the client-side refresh for cost and P/L."""
         self._login()
         response = self.client.get(
             reverse("sale_add_item", kwargs={"pk": self.project.pk}),
@@ -156,4 +196,7 @@ class SaleAddItemViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'id="sale-item-form"')
-        self.assertContains(response, "refreshHeader")
+        self.assertContains(response, 'id="header-total-cost"')
+        self.assertContains(response, 'id="line-profit-loss"')
+        self.assertContains(response, 'id="line-profit-loss-per-unit"')
+        self.assertContains(response, "function refresh()")
