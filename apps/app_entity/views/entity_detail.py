@@ -15,6 +15,8 @@ from apps.app_base.logging_utils import logger
 from farm.shortcuts import get_object_or_404
 from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.stock import inventory_value
+from apps.app_note.forms import ProjectNoteForm
+from apps.app_note.models import Note
 
 
 class EntityDetailView(View):
@@ -71,6 +73,14 @@ class EntityDetailView(View):
             "active_stakeholders": active_stakeholders,
             "inactive_stakeholders": inactive_stakeholders,
             "files": entity.files.all(),
+            "notes": (
+                Note.objects.visible_to(request.user)
+                .filter(project=entity)
+                .select_related("author")[:10]
+                if entity.is_project
+                else Note.objects.none()
+            ),
+            "note_form": ProjectNoteForm(),
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
         }
 

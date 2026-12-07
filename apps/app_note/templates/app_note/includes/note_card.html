@@ -1,0 +1,33 @@
+{% load i18n %}
+<article class="card border-0 shadow-sm mb-3">
+  <div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+      <div class="min-w-0">
+        <h5 class="fw-bold mb-1 text-break">{{ note.title }}</h5>
+        <div class="d-flex flex-wrap align-items-center gap-2 small text-muted">
+          {% if note.scope == 'project' %}
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ note.get_scope_display }}</span>
+          {% else %}
+            <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">{{ note.get_scope_display }}</span>
+          {% endif %}
+          {% if note.visibility == 'visible' %}
+            <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-eye me-1"></i>{{ note.get_visibility_display }}</span>
+          {% else %}
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><i class="bi bi-lock me-1"></i>{{ note.get_visibility_display }}</span>
+          {% endif %}
+          {% if note.project %}
+            <a href="{% url 'entity_detail' note.project_id %}" class="text-decoration-none"><i class="bi bi-kanban me-1"></i>{{ note.project.name }}</a>
+          {% endif %}
+          <span><i class="bi bi-person me-1"></i>{{ note.author.username }}</span>
+          <span><i class="bi bi-clock me-1"></i>{{ note.created_at|date:"Y-m-d H:i" }}</span>
+        </div>
+      </div>
+      {% if note.author == user or user.is_staff %}
+        <a href="{% url 'note_edit' note.pk %}" class="btn btn-sm btn-outline-secondary flex-shrink-0">
+          <i class="bi bi-pencil-square me-1"></i>{% trans "Edit" %}
+        </a>
+      {% endif %}
+    </div>
+    {% include "app_note/includes/note_body.html" %}
+  </div>
+</article>

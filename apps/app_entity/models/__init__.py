@@ -322,14 +322,15 @@ class Entity(ImmutableMixin, BaseModel):
     # Reverse relations whose live rows are AUTO soft-deleted when this entity
     # is deleted (instead of blocking the deletion guard). These are owned
     # light rows — contact details, stakeholder/membership links, category
-    # relations, and the auto-created financial periods. Financial history
-    # (products, operations, transactions) is NOT listed and therefore still
-    # blocks deletion until handled first.
+    # relations, notes, and the auto-created financial periods. Financial
+    # history (products, operations, transactions) is NOT listed and therefore
+    # still blocks deletion until handled first.
     _delete_auto_relations = (
         "contacts",
         "stakeholders",
         "memberships",
         "financial_categories_entities_relations",
+        "notes",
         "financial_periods",
     )
 

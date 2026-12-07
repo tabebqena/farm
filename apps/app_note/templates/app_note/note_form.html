@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block title %}{% if is_edit %}{% trans "Edit Note" %}{% else %}{% trans "New Note" %}{% endif %}{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 pb-3 border-bottom">
+    <div>
+      <h2 class="fw-bold mb-0">{% if is_edit %}{% trans "Edit Note" %}{% else %}{% trans "New Note" %}{% endif %}</h2>
+      <p class="text-muted mb-0 small">{% trans "Notes are visible to the people allowed by their visibility setting." %}</p>
+    </div>
+    <a href="{% if note.project %}{% url 'entity_detail' note.project_id %}{% else %}{% url 'note_list' %}{% endif %}" class="btn btn-sm btn-outline-secondary">
+      <i class="bi bi-x-lg me-1"></i>{% trans "Cancel" %}
+    </a>
+  </div>
+
+  <div class="card border-0 shadow-sm">
+    <div class="card-body p-4">
+      <form method="post" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <div class="mb-3">
+          <label for="{{ form.title.id_for_label }}" class="form-label fw-bold small text-uppercase text-muted">{{ form.title.label }}</label>
+          {{ form.title }}
+          {% if form.title.errors %}<div class="text-danger small mt-1">{{ form.title.errors }}</div>{% endif %}
+        </div>
+
+        <div class="mb-3">
+          <label for="{{ form.body.id_for_label }}" class="form-label fw-bold small text-uppercase text-muted">{{ form.body.label }}</label>
+          {{ form.body }}
+          {% if form.body.errors %}<div class="text-danger small mt-1">{{ form.body.errors }}</div>{% endif %}
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-12 col-md-4">
+            <label for="{{ form.scope.id_for_label }}" class="form-label fw-bold small text-uppercase text-muted">{{ form.scope.label }}</label>
+            {{ form.scope }}
+            {% if form.scope.help_text %}<div class="form-text">{{ form.scope.help_text }}</div>{% endif %}
+            {% if form.scope.errors %}<div class="text-danger small mt-1">{{ form.scope.errors }}</div>{% endif %}
+          </div>
+
+          <div class="col-12 col-md-4" id="note-project-row">
+            <label for="{{ form.project.id_for_label }}" class="form-label fw-bold small text-uppercase text-muted">{{ form.project.label }}</label>
+            {{ form.project }}
+            {% if form.project.errors %}<div class="text-danger small mt-1">{{ form.project.errors }}</div>{% endif %}
+          </div>
+
+          <div class="col-12 col-md-4">
+            <label for="{{ form.visibility.id_for_label }}" class="form-label fw-bold small text-uppercase text-muted">{{ form.visibility.label }}</label>
+            {{ form.visibility }}
+            {% if form.visibility.help_text %}<div class="form-text">{{ form.visibility.help_text }}</div>{% endif %}
+            {% if form.visibility.errors %}<div class="text-danger small mt-1">{{ form.visibility.errors }}</div>{% endif %}
+          </div>
+        </div>
+
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-check-lg me-1"></i>{% if is_edit %}{% trans "Update Note" %}{% else %}{% trans "Save Note" %}{% endif %}
+          </button>
+          <a href="{% if note.project %}{% url 'entity_detail' note.project_id %}{% else %}{% url 'note_list' %}{% endif %}" class="btn btn-outline-secondary">{% trans "Cancel" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock %}
+
+{% block extra_js %}
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      var scope = document.getElementById('note-scope')
+      var projectRow = document.getElementById('note-project-row')
+      if (!scope || !projectRow) return
+      function sync() {
+        projectRow.classList.toggle('d-none', scope.value !== 'project')
+      }
+      scope.addEventListener('change', sync)
+      sync()
+    })
+  </script>
+{% endblock %}

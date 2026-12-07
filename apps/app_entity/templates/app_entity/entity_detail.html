@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load i18n audit_tags %}
 {% load money %}
+{% load static %}
 
 {% block title %}
   {% trans 'Entity:' %} {{ entity.name }}
@@ -434,6 +435,51 @@
       {% endif %}
     {% endif %}
 
+      {% if entity.is_project %}
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 mt-4">
+          <h5 class="fw-bold mb-0">{% trans 'Notes' %}</h5>
+          <a href="{% url 'note_list' %}?project={{ entity.pk }}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-journal-text me-1"></i>{% trans 'All Notes' %}
+          </a>
+        </div>
+
+        <div class="card border-0 shadow-sm mb-3">
+          <div class="card-body">
+            <form method="post" action="{% url 'project_note_create' entity.pk %}" class="row g-2 align-items-end">
+              {% csrf_token %}
+              <div class="col-12 col-md-5">
+                <label for="{{ note_form.title.id_for_label }}" class="form-label small fw-bold mb-1">{{ note_form.title.label }}</label>
+                {{ note_form.title }}
+              </div>
+              <div class="col-12 col-md-4">
+                <label for="{{ note_form.visibility.id_for_label }}" class="form-label small fw-bold mb-1">{{ note_form.visibility.label }}</label>
+                {{ note_form.visibility }}
+              </div>
+              <div class="col-12 col-md-3 d-grid">
+                <button type="submit" class="btn btn-primary btn-sm">
+                  <i class="bi bi-plus-lg me-1"></i>{% trans 'Save Note' %}
+                </button>
+              </div>
+              <div class="col-12">
+                {{ note_form.body }}
+              </div>
+            </form>
+          </div>
+        </div>
+
+        {% if notes %}
+          {% for note in notes %}
+            {% include "app_note/includes/note_card.html" %}
+          {% endfor %}
+        {% else %}
+          <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body text-muted small">
+              <i class="bi bi-journal-text me-1"></i>{% trans 'No notes for this project yet.' %}
+            </div>
+          </div>
+        {% endif %}
+      {% endif %}
+
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 mt-4">
         <h5 class="fw-bold mb-0">{% trans 'Files & Documents' %}</h5>
       </div>
@@ -486,4 +532,8 @@
         {% endif %}
       </div>
   </div>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'js/note-collapse.js' %}"></script>
 {% endblock %}

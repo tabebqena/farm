@@ -21,3 +21,4 @@ Organized by topic for easy navigation.
 - **[Operations](operations/)** - Operation type specifications
 - **[Features](features/)** - Feature specifications
   - [Operation export](features/operation_export.md) - CSV/PDF download of a filtered operation list
+  - [Notes](features/notes.md) - Project/app-wide notes with private/visible access

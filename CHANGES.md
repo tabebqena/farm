@@ -15,6 +15,35 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Notes (project / app-wide)
+
+### Added
+- New `app_note` app (`/notes/`) for free-text notes with two independent
+  axes: **scope** (`project` — attached to one Project entity — or `app` —
+  general) and **visibility** (`private` — author only — or `visible` — any
+  logged-in user; staff see and edit every note).
+- Notes list (`/notes/`) with text, scope and project filters, plus create and
+  edit forms and a top-nav **Notes** link.
+- Project detail page gains a **Notes** card with an inline create form and the
+  notes the current user may read.
+- Long bodies are excerpted at 240 characters on a word boundary and expand
+  with a Bootstrap **Show more / Show less** toggle
+  (`static/js/note-collapse.js`); the full body remains searchable.
+- Admin registration through `SoftDeleteAdminGuardMixin`; no user-facing
+  delete control (soft delete stays admin-only).
+- `Entity._delete_auto_relations` now includes `notes`, so deleting a project
+  soft-deletes its notes instead of blocking the deletion guard.
+- Spec: `docs/features/notes.md`.
+
+### Tests
+- New `apps/app_note/tests/test_models.py` and
+  `apps/app_note/tests/test_views.py` (27 tests): scope/project validation,
+  visibility rules, truncation helpers, project-delete cascade, list/create/
+  edit privacy, staff access, filters, inline project creation, no delete
+  endpoint, and "Show more" rendering.
+
+---
+
 ## 2026-12-07 — Sold-Animal Profitability report
 
 ### Added
