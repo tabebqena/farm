@@ -42,10 +42,39 @@
           <div class="col-auto">
             <input type="search" name="q" value="{{ search_query }}" class="form-control" placeholder="{% trans 'Search tag or template...' %}">
           </div>
+          {% if selected_template %}
+            <input type="hidden" name="template" value="{{ selected_template.pk }}">
+          {% endif %}
           <div class="col-auto">
             <button type="submit" class="btn btn-primary">{% trans 'Search' %}</button>
           </div>
-          {% if search_query %}
+          {% if templates %}
+            <div class="col-auto ms-auto">
+              <div class="dropdown">
+                <button class="btn btn-outline-primary dropdown-toggle" type="button" id="templateFilterDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                  <i class="bi bi-funnel me-1"></i>
+                  {% if selected_template %}{{ selected_template.name }}{% else %}{% trans 'Filter by template' %}{% endif %}
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end shadow" aria-labelledby="templateFilterDropdown">
+                  <li>
+                    <a class="dropdown-item {% if not selected_template %}active{% endif %}" href="?{% if search_query %}q={{ search_query|urlencode }}{% endif %}">
+                      {% trans 'All templates' %}
+                    </a>
+                  </li>
+                  <li><hr class="dropdown-divider"></li>
+                  {% for tmpl in templates %}
+                    <li>
+                      <a class="dropdown-item {% if selected_template.pk == tmpl.pk %}active{% endif %}" href="?template={{ tmpl.pk }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}">
+                        {{ tmpl.name }}
+                        <span class="badge bg-secondary ms-1">{{ tmpl.get_nature_display }}</span>
+                      </a>
+                    </li>
+                  {% endfor %}
+                </ul>
+              </div>
+            </div>
+          {% endif %}
+          {% if search_query or selected_template %}
             <div class="col-auto">
               <a href="{% url 'stock_detail' entity.pk %}" class="btn btn-outline-secondary">{% trans 'Reset' %}</a>
             </div>
@@ -139,6 +168,8 @@
           <div class="alert alert-info mb-0">
             {% if search_query %}
               {% trans 'No products match your search.' %}
+            {% elif selected_template %}
+              {% trans 'No products match the selected template.' %}
             {% else %}
               {% trans 'No physically present stock for this entity.' %}
             {% endif %}
@@ -153,10 +184,10 @@
             <ul class="pagination justify-content-center mb-0">
               {% if page_obj.has_previous %}
                 <li class="page-item">
-                  <a class="page-link" href="?page=1{% if search_query %}&q={{ search_query|urlencode }}{% endif %}" aria-label="First page"><span aria-hidden="true">&laquo;&laquo;</span></a>
+                  <a class="page-link" href="?page=1{% if filter_query %}&{{ filter_query }}{% endif %}" aria-label="First page"><span aria-hidden="true">&laquo;&laquo;</span></a>
                 </li>
                 <li class="page-item">
-                  <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}" aria-label="Previous page"><span aria-hidden="true">&laquo;</span></a>
+                  <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if filter_query %}&{{ filter_query }}{% endif %}" aria-label="Previous page"><span aria-hidden="true">&laquo;</span></a>
                 </li>
               {% else %}
                 <li class="page-item disabled">
@@ -177,17 +208,17 @@
                   </li>
                 {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
                   <li class="page-item">
-                    <a class="page-link" href="?page={{ num }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}">{{ num }}</a>
+                    <a class="page-link" href="?page={{ num }}{% if filter_query %}&{{ filter_query }}{% endif %}">{{ num }}</a>
                   </li>
                 {% endif %}
               {% endfor %}
 
               {% if page_obj.has_next %}
                 <li class="page-item">
-                  <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}" aria-label="Next page"><span aria-hidden="true">&raquo;</span></a>
+                  <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if filter_query %}&{{ filter_query }}{% endif %}" aria-label="Next page"><span aria-hidden="true">&raquo;</span></a>
                 </li>
                 <li class="page-item">
-                  <a class="page-link" href="?page={{ paginator.num_pages }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}" aria-label="Last page"><span aria-hidden="true">&raquo;&raquo;</span></a>
+                  <a class="page-link" href="?page={{ paginator.num_pages }}{% if filter_query %}&{{ filter_query }}{% endif %}" aria-label="Last page"><span aria-hidden="true">&raquo;&raquo;</span></a>
                 </li>
               {% else %}
                 <li class="page-item disabled">

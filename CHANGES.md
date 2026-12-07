@@ -15,6 +15,17 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Stock filtered by product template
+
+### Added
+- **Template filter on the stock page.** The Live Stock card now has a
+  **Filter by template** button listing every product template that currently
+  holds stock for the entity. Selecting one narrows the cards (and the text
+  search) to that template's products; the choice survives pagination and can be
+  cleared with **All templates** or **Reset**.
+
+---
+
 ## 2026-12-07 — Three-row filter panel in the operation lists
 
 ### Changed

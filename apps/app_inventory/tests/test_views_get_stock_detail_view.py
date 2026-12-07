@@ -316,6 +316,115 @@ class StockDetailViewTest(TestCase):
         self.assertIn(animal_product.pk, product_ids)
         self.assertNotIn(feed_product.pk, product_ids)
 
+    def test_template_filter_narrows_present_products(self):
+        """Selecting a template shows only that template's stock."""
+        animal = ProductTemplate.objects.create(
+            name="Calves",
+            nature=ProductTemplate.Nature.ANIMAL,
+            sub_category="Cattle",
+            tracking_mode=ProductTemplate.TrackingMode.INDIVIDUAL,
+            default_unit="Head",
+        )
+        animal.entities.add(self.entity)
+        feed = ProductTemplate.objects.create(
+            name="Starter Feed",
+            nature=ProductTemplate.Nature.FEED,
+            sub_category="Feed",
+            default_unit="Kg",
+            minimum_quantity=Decimal("1.00"),
+        )
+        feed.entities.add(self.entity)
+        animal_product = self._make_present_product(
+            animal, unique_id="CALF-001", qty=Decimal("1.00")
+        )
+        feed_product = self._make_present_product(feed, unique_id="FEED-001")
+
+        self.client.login(username="officer_stock", password="testpass")
+        url = reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+        response = self.client.get(url, {"template": animal.pk})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["selected_template"], animal)
+        product_ids = [p.pk for p in response.context["products"]]
+        self.assertIn(animal_product.pk, product_ids)
+        self.assertNotIn(feed_product.pk, product_ids)
+        self.assertContains(response, "CALF-001")
+        self.assertNotContains(response, "FEED-001")
+
+    def test_template_filter_lists_only_templates_with_present_stock(self):
+        """The filter button offers the templates that actually have stock."""
+        with_stock = self._feed_template(name="Starter Feed")
+        self._make_present_product(with_stock)
+        empty = ProductTemplate.objects.create(
+            name="Empty Template",
+            nature=ProductTemplate.Nature.MEDICINE,
+            sub_category="Medicine",
+            default_unit="Unit",
+            minimum_quantity=Decimal("1.00"),
+        )
+        empty.entities.add(self.entity)
+
+        self.client.login(username="officer_stock", password="testpass")
+        response = self.client.get(
+            reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+        )
+
+        filter_templates = list(response.context["templates"])
+        self.assertIn(with_stock, filter_templates)
+        self.assertNotIn(empty, filter_templates)
+        self.assertContains(response, "Filter by template")
+
+    def test_template_filter_with_search_keeps_both_filters(self):
+        """Template + text search combine, and pagination keeps both."""
+        animal = ProductTemplate.objects.create(
+            name="Calves",
+            nature=ProductTemplate.Nature.ANIMAL,
+            sub_category="Cattle",
+            tracking_mode=ProductTemplate.TrackingMode.INDIVIDUAL,
+            default_unit="Head",
+        )
+        animal.entities.add(self.entity)
+        self._make_present_product(animal, unique_id="CALF-001", qty=Decimal("1.00"))
+        self._make_present_product(animal, unique_id="CALF-002", qty=Decimal("1.00"))
+
+        self.client.login(username="officer_stock", password="testpass")
+        url = reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+        response = self.client.get(url, {"template": animal.pk, "q": "CALF-002"})
+
+        product_ids = [p.pk for p in response.context["products"]]
+        self.assertEqual(len(product_ids), 1)
+        self.assertEqual(response.context["products"][0].unique_id, "CALF-002")
+        filter_query = response.context["filter_query"]
+        self.assertIn(f"template={animal.pk}", filter_query)
+        self.assertIn("q=CALF-002", filter_query)
+
+    def test_unknown_template_filter_param_is_ignored(self):
+        """A template id not assigned to the entity falls back to full stock."""
+        template = self._feed_template()
+        product = self._make_present_product(template)
+
+        self.client.login(username="officer_stock", password="testpass")
+        url = reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+
+        for bad_value in ("not-a-number", "999999"):
+            response = self.client.get(url, {"template": bad_value})
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.context["selected_template"])
+            self.assertIn(product.pk, [p.pk for p in response.context["products"]])
+
+    def test_template_filter_empty_state_message(self):
+        """A template with no matching search shows the template empty state."""
+        template = self._feed_template()
+        self._make_present_product(template)
+
+        self.client.login(username="officer_stock", password="testpass")
+        response = self.client.get(
+            reverse("stock_detail", kwargs={"entity_pk": self.entity.pk}),
+            {"template": template.pk, "q": "does-not-exist"},
+        )
+
+        self.assertContains(response, "No products match your search.")
+
     def test_obligated_inbound_text_not_shown(self):
         """Obligated Inbound is not physically present — it never appears."""
         # Create an inbound obligation (purchase issued but not yet moved).

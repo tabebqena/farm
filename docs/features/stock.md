@@ -116,7 +116,7 @@ The tables below **register every file that implements the stock subsystem**. Th
 
 | Concern | Implementing code |
 |---------|-------------------|
-| Stock detail (physically present cards, search, pagination) | [`stock_detail`](../../../apps/app_inventory/views.py:25) |
+| Stock detail (physically present cards, search, template filter, pagination) | [`stock_detail`](../../../apps/app_inventory/views.py:25) |
 | Stock history (movement list, IN/OUT filters, pending) | [`stock_history`](../../../apps/app_inventory/views.py:173) |
 | Product detail (physical presence via `movement_state`) | [`product_detail`](../../../apps/app_inventory/views.py:454) |
 | One-step consume from stock | [`quick_consume`](../../../apps/app_inventory/views.py:318) |
@@ -398,7 +398,7 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 | Concern | Behavior |
 |---------|----------|
 | Stock detail route | `GET /entity/<entity_pk>/stock/` → [`stock_detail`](../../../apps/app_inventory/views.py:25) |
-| Live stock cards | the single per-product display: only products with a **positive movement quantity as of today** (`portfolio_queryset`); the card shows the movement-based quantity/value (never the nominal `Product.quantity`); search by template name or tag; server-side paginated |
+| Live stock cards | the single per-product display: only products with a **positive movement quantity as of today** (`portfolio_queryset`); the card shows the movement-based quantity/value (never the nominal `Product.quantity`); search by template name or tag, plus a **Filter by template** button listing the templates that currently hold stock (the selection survives pagination); server-side paginated |
 | Obligated outbound | aggregate warning from `obligated_outbound_qty` (inventory-side pending outbound only — no phantom obligation for the buyer side of an internal sale) |
 | Quick-consume form | inline on each active consumable card → `POST /stock/consume/` |
 | Consumption create form | `GET/POST /<project_pk>/consumption/create` → the generic multi-line create form; the picker lists only the project's consumable on-hand products with their available quantity (max allowed), prefills the carried price, caps the qty input, and rejects over-cap / duplicate-product rows before creation (op_14 §5.1.4) |

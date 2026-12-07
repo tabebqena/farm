@@ -68,9 +68,10 @@ def _build_consume_raw_post(quantity, unit_price, description, product):
 class StockDetailView(View):
     """Display the physical stock portfolio for an entity."""
 
-    def _present_products_qs(self, entity, search_query):
+    def _present_products_qs(self, entity, search_query, template_id=None):
         """Physically present products (movement quantity > 0 as of today),
-        optionally filtered by *search_query*, ordered for display.
+        optionally filtered by *template_id* and *search_query*, ordered for
+        display.
 
         The quantity comes from ``stock.portfolio_queryset()`` — one shared
         source of truth, so the page never shows two different quantities for
@@ -81,12 +82,47 @@ class StockDetailView(View):
         from apps.app_inventory.stock import portfolio_queryset
 
         qs = portfolio_queryset(entity, as_of=today_date.today())
+        if template_id:
+            qs = qs.filter(product_template_id=template_id)
         if search_query:
             qs = qs.filter(
                 Q(product_template__name__icontains=search_query)
                 | Q(unique_id__icontains=search_query)
             )
         return qs.order_by("product_template__nature", "product_template__name", "pk")
+
+    def _selected_template(self, entity, template_param):
+        """Resolve the ``?template=`` parameter to an entity template.
+
+        Returns ``(template_id, template)``. An unknown id, or one not assigned
+        to *entity*, is ignored so the page falls back to the full stock.
+        """
+        try:
+            template_id = int(template_param)
+        except (TypeError, ValueError):
+            return None, None
+        template = entity.product_templates.filter(pk=template_id).first()
+        if template is None:
+            return None, None
+        return template.pk, template
+
+    def _filter_templates(self, entity):
+        """Templates that currently have physically present stock.
+
+        Only these are offered in the filter button — selecting a template
+        always yields at least the product(s) the user is looking for.
+        """
+        from apps.app_inventory.stock import portfolio_queryset
+
+        present_template_ids = (
+            portfolio_queryset(entity, as_of=today_date.today())
+            .values_list("product_template_id", flat=True)
+            .distinct()
+        )
+        return (
+            ProductTemplate.objects.filter(pk__in=present_template_ids)
+            .order_by("nature", "sub_category", "name")
+        )
 
     def _obligated_outbound_qty(self, entity):
         """Obligated outbound — aggregate warning only (not per-product metric)."""
@@ -102,7 +138,15 @@ class StockDetailView(View):
         )
 
         search_query = request.GET.get("q", "").strip()
-        products_qs = self._present_products_qs(entity, search_query)
+        template_id, selected_template = self._selected_template(
+            entity, request.GET.get("template", "").strip()
+        )
+        products_qs = self._present_products_qs(entity, search_query, template_id)
+
+        # Keep every non-page parameter on the pagination links (search +
+        # template filter), without duplicating ``page``.
+        filter_params = request.GET.copy()
+        filter_params.pop("page", None)
 
         # Server-side pagination; the cards are built from this page only, so
         # the page cost does not grow with the entity's stock history.
@@ -120,6 +164,9 @@ class StockDetailView(View):
                 "page_obj": page_obj,
                 "paginator": paginator,
                 "search_query": search_query,
+                "templates": self._filter_templates(entity),
+                "selected_template": selected_template,
+                "filter_query": filter_params.urlencode(),
             },
         )
 
