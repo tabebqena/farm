@@ -16,6 +16,11 @@ urlpatterns = [
         name="income_statement",
     ),
     path(
+        "<int:entity_pk>/current-result/",
+        views.CurrentResultView.as_view(),
+        name="current_result",
+    ),
+    path(
         "<int:entity_pk>/balance-sheet/",
         views.BalanceSheetView.as_view(),
         name="balance_sheet",

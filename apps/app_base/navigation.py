@@ -72,6 +72,14 @@ NAVIGATION_MAP = {
             ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
+    "current_result": {
+        "title": "Current Profit & Loss",
+        "icon": "bi-clipboard-data",
+        "parent": ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        "related": [
+            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        ],
+    },
     "balance_sheet": {
         "title": "Balance Sheet",
         "icon": "bi-columns-gap",

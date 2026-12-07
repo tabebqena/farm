@@ -45,13 +45,7 @@
           {% endif %}
 
           <tr>
-            <td>
-              {% if statement.is_project %}
-                {% trans 'Other changes (mainly the change in stock value)' %}
-              {% else %}
-                {% trans 'Other changes' %}
-              {% endif %}
-            </td>
+            <td>{% trans 'Other changes' %}</td>
             <td class="text-end money">
               {% if statement.other_changes >= 0 %}
                 <span class="text-success">{{ statement.other_changes|money_signed }}</span>
@@ -73,20 +67,6 @@
           </tr>
         </tbody>
       </table>
-
-      {% if current %}
-      <p class="mt-3 mb-0">
-        <strong>{% trans 'Profit / (loss) including unsold stock' %}:</strong>
-        {% if current.total >= 0 %}
-          <span class="text-success">{{ current.total|money_signed }}</span>
-        {% else %}
-          <span class="text-danger">{{ current.total|money_signed }}</span>
-        {% endif %}
-        <span class="small text-muted">
-          ({% trans 'realized result plus the change in stock value' %})
-        </span>
-      </p>
-      {% endif %}
     </div>
   </div>
   {% endif %}

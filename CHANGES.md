@@ -28,17 +28,22 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 ## 2026-12-07 — Current profit/loss including unsold stock
 
 ### Added
-- **Current result (incl. unsold stock).** The income statement is realized-only,
-  so a stock-heavy project looks loss-making while its animals are still on hand.
-  The Income Statement now shows the **Change in stock value** and the
-  **Current profit / (loss) incl. unsold stock**, plus a since-project-start
-  figure. The Equity page shows the same stock-inclusive total, and open project
-  periods show a **Current Result** card (realized P&L, stock change, total)
-  instead of the old "close the period to see the summary" dead end. The period
-  list shows the current stock-inclusive result while a period is open.
+- **Current Profit & Loss report (incl. unsold stock).** The income statement is
+  realized-only, so a stock-heavy project looks loss-making while its animals are
+  still on hand. A dedicated report at
+  `/reports/<entity>/current-result/` (report-hub card, navigation entry, period
+  detail button) shows the **Change in stock value**, the
+  **Current profit / (loss) incl. unsold stock** for the selected period, and a
+  since-project-start result. The Income Statement links to it.
 - Formula: `realized P&L + (inventory value at as_of − inventory value at
   start_date − 1 day)`, in `app_report.reporting.current_result()` /
-  `lifetime_result()` and `FinancialPeriod.current_amount`.
+  `lifetime_result()`.
+
+### Changed
+- The stock-inclusive result no longer clutters the Income Statement or Equity
+  statement pages; those remain pure realized/accounting statements.
+- The period list keeps its realized-only P/L column, and the period detail links
+  to the new report instead of showing an inline current-result card.
 
 ### Fixed
 - **Capital revaluation was not released when stock left.** A `ProductCapitalValuation`

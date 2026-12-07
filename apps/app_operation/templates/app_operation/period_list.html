@@ -75,13 +75,6 @@
                   {% else %}
                     {{ period.amount|money }}
                   {% endif %}
-                {% elif period.current_amount is not None %}
-                  {% if period.current_amount >= 0 %}
-                    <span class="text-success">{{ period.current_amount|money_signed }}</span>
-                  {% else %}
-                    <span class="text-danger">{{ period.current_amount|money_signed }}</span>
-                  {% endif %}
-                  <div class="small text-muted">{% trans 'current incl. stock' %}</div>
                 {% else %}
                   —
                 {% endif %}

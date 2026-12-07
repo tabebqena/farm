@@ -28,22 +28,7 @@ class PeriodDetailViewEnhancedTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["entity"], self.entity)
-        # An open project period shows the stock-inclusive current result
-        # instead of the old "close it to see the summary" dead end.
-        self.assertContains(response, "Current Result")
-        self.assertContains(response, "incl. unsold stock")
-
-    def test_period_detail_person_uses_open_notice(self):
-        """Persons have no stock result: the open-period notice still renders."""
-        person = Entity.create(EntityType.PERSON, name="Person")
-        person_period = person.financial_periods.first()
-        self.client.login(username="officer_period_detail", password="testpass")
-        response = self.client.get(
-            reverse("period_detail_view", kwargs={"period_pk": person_period.pk})
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "still open")
+        self.assertContains(response, "Current Profit & Loss")
 
     def test_period_detail_with_closed_period(self):
         """Test period detail with a closed period."""

@@ -63,47 +63,12 @@
               {% endif %}
             </td>
           </tr>
-
-          {% if current %}
-          <tr class="report-section"><th colspan="2">{% trans 'Unsold Stock' %}</th></tr>
-          <tr>
-            <td>{% trans 'Change in stock value (animals still on hand)' %}</td>
-            <td class="text-end money">
-              {% if current.inventory_change >= 0 %}
-                <span class="text-success">{{ current.inventory_change|money_signed }}</span>
-              {% else %}
-                <span class="text-danger">{{ current.inventory_change|money_signed }}</span>
-              {% endif %}
-            </td>
-          </tr>
-          <tr class="report-grand-total">
-            <th>{% trans 'Current Profit / (Loss) incl. unsold stock' %}</th>
-            <td class="text-end money">
-              {% if current.total >= 0 %}
-                <span class="text-success">{{ current.total|money_signed }}</span>
-              {% else %}
-                <span class="text-danger">{{ current.total|money_signed }}</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% endif %}
-
-          {% if lifetime %}
-          <tr>
-            <td class="small text-muted">{% trans 'Since project start (incl. stock)' %}</td>
-            <td class="text-end money">
-              {% if lifetime.total >= 0 %}
-                <span class="text-success">{{ lifetime.total|money_signed }}</span>
-              {% else %}
-                <span class="text-danger">{{ lifetime.total|money_signed }}</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% endif %}
         </tbody>
       </table>
       <p class="small text-muted mt-3 mb-0">
-        {% trans 'Stock is valued at purchase cost plus any capital revaluations. Record a Capital Gain / Loss to mark animals to market.' %}
+        {% trans 'Realized only. See' %}
+        <a href="{% url 'current_result' entity.pk %}{% if period %}?period={{ period.pk }}{% endif %}">{% trans 'Current Profit & Loss' %}</a>
+        {% trans 'for the result including unsold stock.' %}
       </p>
     </div>
   </div>

@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load money %}
+{% block title %}{% trans 'Current Profit & Loss' %} - {{ entity.get_display_name }}{% endblock %}
+{% block extra_css %}{% include 'app_report/_report_styles.html' %}{% endblock %}
+{% block content %}
+<div class="container mt-4">
+  {% include 'app_report/_report_header.html' with statement_title=_('Current Profit & Loss') %}
+  {% if not period %}
+    <div class="alert alert-info">{% trans 'No financial period is available for this entity yet.' %}</div>
+  {% else %}
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <table class="report-table">
+        <tbody>
+          <tr class="report-section"><th colspan="2">{% trans 'Result for the period' %}</th></tr>
+          <tr>
+            <td>
+              <a href="{% url 'income_statement' entity.pk %}{% if period %}?period={{ period.pk }}{% endif %}">
+                {% trans 'Realized profit / (loss) (income statement)' %}
+              </a>
+            </td>
+            <td class="text-end money">
+              {% if current.realized >= 0 %}
+                <span class="text-success">{{ current.realized|money_signed }}</span>
+              {% else %}
+                <span class="text-danger">{{ current.realized|money_signed }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <a href="{% url 'stock_detail' entity.pk %}">
+                {% trans 'Change in stock value (animals still on hand)' %}
+              </a>
+            </td>
+            <td class="text-end money">
+              {% if current.inventory_change >= 0 %}
+                <span class="text-success">{{ current.inventory_change|money_signed }}</span>
+              {% else %}
+                <span class="text-danger">{{ current.inventory_change|money_signed }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          <tr class="report-grand-total">
+            <th>{% trans 'Current Profit / (Loss) incl. unsold stock' %}</th>
+            <td class="text-end money">
+              {% if current.total >= 0 %}
+                <span class="text-success">{{ current.total|money_signed }}</span>
+              {% else %}
+                <span class="text-danger">{{ current.total|money_signed }}</span>
+              {% endif %}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if lifetime %}
+  <div class="card border-0 shadow-sm">
+    <div class="card-body">
+      <table class="report-table">
+        <tbody>
+          <tr class="report-section"><th colspan="2">{% trans 'Since project start' %}</th></tr>
+          <tr>
+            <td>{% trans 'Realized profit / (loss), all time' %}</td>
+            <td class="text-end money">
+              {% if lifetime.realized >= 0 %}
+                <span class="text-success">{{ lifetime.realized|money_signed }}</span>
+              {% else %}
+                <span class="text-danger">{{ lifetime.realized|money_signed }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td>{% trans 'Stock value today' %}</td>
+            <td class="text-end money">{{ lifetime.inventory_end|money }}</td>
+          </tr>
+          <tr class="report-grand-total">
+            <th>{% trans 'Profit / (Loss) since start incl. unsold stock' %}</th>
+            <td class="text-end money">
+              {% if lifetime.total >= 0 %}
+                <span class="text-success">{{ lifetime.total|money_signed }}</span>
+              {% else %}
+                <span class="text-danger">{{ lifetime.total|money_signed }}</span>
+              {% endif %}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <p class="small text-muted mt-3 mb-0">
+    {% trans 'Stock is valued at purchase cost plus any capital revaluations. Record a Capital Gain / Loss to mark animals to market. Invoiced items that have not yet been received or dispatched can temporarily skew the stock change; the stock page flags them as pending.' %}
+  </p>
+  {% endif %}
+</div>
+{% endblock %}

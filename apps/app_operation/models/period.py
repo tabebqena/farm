@@ -87,40 +87,11 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
         return self.end_date if self.end_date is not None else date_type.today()
 
     @property
-    def realized_amount(self) -> Optional[Decimal]:
-        """Realized profit/loss to date (the income-statement figure).
-
-        Defined for open and closed project periods; ``None`` for persons.
-        """
-        if not self.entity.is_project:
-            return None
-        return self.entity.profit_loss(self)
-
-    @property
     def amount(self) -> Optional[Decimal]:
-        """Realized profit/loss for this period (only for closed project periods)."""
+        """Profit/loss for this period (only for closed project periods)."""
         if not self.is_closed or not self.entity.is_project:
             return None
-        return self.realized_amount
-
-    @property
-    def current_amount(self) -> Optional[Decimal]:
-        """Profit/loss to date **including the change in unsold stock value**.
-
-        The realized ``amount`` is negative while live stock is still on hand;
-        this adds the movement-based inventory change so an open (or closed)
-        project period reflects the herd it still owns. ``None`` for non-project
-        entities.
-        """
-        if not self.entity.is_project:
-            return None
-        from apps.app_inventory.stock import inventory_value
-
-        return (
-            self.realized_amount
-            + inventory_value(self.entity, self.as_of)
-            - inventory_value(self.entity, self.start_date - timedelta(days=1))
-        )
+        return self.entity.profit_loss(self)
 
     @property
     def is_closed(self) -> bool:

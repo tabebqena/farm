@@ -182,6 +182,7 @@ class ReportsHubViewTest(ReportBaseTestCase):
         resp = self.client.get(reverse("report_hub", args=[self.project.pk]))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Income Statement")
+        self.assertContains(resp, "Current Profit & Loss")
         self.assertContains(resp, "Balance Sheet")
         self.assertContains(resp, "Cash Flow")
         self.assertContains(resp, "Equity")
@@ -191,6 +192,7 @@ class ReportsHubViewTest(ReportBaseTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Cash Flow")
         self.assertNotContains(resp, "Income Statement")
+        self.assertNotContains(resp, "Current Profit & Loss")
         self.assertNotContains(resp, "Balance Sheet")
 
     def test_missing_entity_returns_404(self):
@@ -213,8 +215,8 @@ class IncomeStatementViewTest(ReportBaseTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.context["statement"]["net"], Decimal("100.00"))
         self.assertContains(resp, "Net Profit / (Loss)")
-        self.assertContains(resp, "Current Profit / (Loss) incl. unsold stock")
-        self.assertEqual(resp.context["current"]["realized"], Decimal("100.00"))
+        # The stock-inclusive result lives in its own report.
+        self.assertContains(resp, "Current Profit & Loss")
 
     def test_person_income_statement_forbidden(self):
         resp = self.client.get(reverse("income_statement", args=[self.person.pk]))
@@ -230,6 +232,35 @@ class IncomeStatementViewTest(ReportBaseTestCase):
     def test_invalid_period_returns_404(self):
         resp = self.client.get(
             reverse("income_statement", args=[self.project.pk]), {"period": 999999}
+        )
+        self.assertEqual(resp.status_code, 404)
+
+
+class CurrentResultViewTest(ReportBaseTestCase):
+    def setUp(self):
+        self.client.force_login(self.officer)
+
+    def test_project_current_result_renders(self):
+        resp = self.client.get(reverse("current_result", args=[self.project.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Current Profit / (Loss) incl. unsold stock")
+        self.assertContains(resp, "Since project start")
+        self.assertEqual(resp.context["current"]["total"], Decimal("0.00"))
+
+    def test_person_current_result_forbidden(self):
+        resp = self.client.get(reverse("current_result", args=[self.person.pk]))
+        self.assertEqual(resp.status_code, 403)
+
+    def test_period_scoping(self):
+        resp = self.client.get(
+            reverse("current_result", args=[self.project.pk]),
+            {"period": self.project_period.pk},
+        )
+        self.assertEqual(resp.status_code, 200)
+
+    def test_invalid_period_returns_404(self):
+        resp = self.client.get(
+            reverse("current_result", args=[self.project.pk]), {"period": 999999}
         )
         self.assertEqual(resp.status_code, 404)
 
@@ -389,7 +420,6 @@ class CurrentResultReportingTest(ReportBaseTestCase):
         self.assertEqual(current["realized"], Decimal("-100.00"))
         self.assertEqual(current["inventory_change"], Decimal("100.00"))
         self.assertEqual(current["total"], Decimal("0.00"))
-        self.assertEqual(current["total"], self.project_period.current_amount)
 
     def test_revaluation_is_unrealized_until_sold(self):
         product = self._stock()
@@ -408,12 +438,9 @@ class CurrentResultReportingTest(ReportBaseTestCase):
         self.assertEqual(current["realized"], Decimal("200.00"))
         self.assertEqual(current["inventory_change"], Decimal("0.00"))
         self.assertEqual(current["total"], Decimal("200.00"))
-        self.assertEqual(current["total"], self.project_period.current_amount)
 
         lifetime = reporting.lifetime_result(self.project)
         self.assertEqual(lifetime["total"], Decimal("200.00"))
 
     def test_person_has_no_current_result(self):
         self.assertIsNone(reporting.lifetime_result(self.person))
-        self.assertIsNone(self.person_period.realized_amount)
-        self.assertIsNone(self.person_period.current_amount)
