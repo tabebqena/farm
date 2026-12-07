@@ -15,6 +15,37 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Scheduled database + media backups to Google Drive
+
+### Added
+- **`scripts/backup.sh`** — the cron entry point on the docker host. It runs
+  `scripts/snapshot.py` inside the `web` container (SQLite online backup API,
+  so a live database is copied consistently instead of being torn by `cp`),
+  verifies the copy with `integrity_check` and `foreign_key_check`, archives
+  `media/`, writes `manifest.json` + `SHA256SUMS`, uploads the dated folder with
+  `rclone copy` and confirms it with `rclone check`. Retention keeps
+  14 daily + 8 weekly + 12 monthly runs locally and in Drive, always sparing the
+  newest three; `--dry-run`, `--prune-only` and `--local-only` cover manual use.
+- **`scripts/restore.sh`** — restores a backup folder (or a bare
+  `db.sqlite3[.gz]`) into the stack: stops `web`, keeps the previous database as
+  `/data/db.sqlite3.pre-restore-<stamp>`, drops stale `-wal`/`-shm`, restores
+  media, fixes `app:app` ownership, restarts and waits for the healthcheck.
+  `--check` verifies checksums, integrity and row counts without changing
+  anything, so it doubles as the restore drill.
+- **`docs/guides/BACKUP_RESTORE.md`** — host setup (rclone + personal-Gmail
+  OAuth, cron line), retention table, day-to-day commands, restore runbook,
+  failure modes.
+
+### Notes
+- The backup is the **whole SQLite file**, not `manage.py dumpdata`: a file
+  snapshot restores users, permissions, migrations, soft-deleted rows and the
+  audit trail in one step, while `loaddata` re-runs `full_clean()` per row and
+  depends on an exactly matching code version. `dumpdata` stays an export tool.
+- Backups are stored on the host (`~/farm-backups`) and off-site in Google Drive,
+  unencrypted by design; the Drive account is expected to have 2FA.
+
+---
+
 ## 2026-12-07 — Stock filtered by product template
 
 ### Added

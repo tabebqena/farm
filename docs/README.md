@@ -5,6 +5,7 @@ Organized by topic for easy navigation.
 ## Categories
 
 - **[Guides](guides/)** - Project guides, feature overviews, logging, and test suites
+  - [Backup & Restore](guides/BACKUP_RESTORE.md) - Scheduled backups to Google Drive, restore runbook
   - [Logging](guides/logging/) - Logging standards and implementation guides
   - [Testing](guides/testing/) - Test coverage and test suite documentation
 

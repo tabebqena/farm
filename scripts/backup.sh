@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+#
+# Back up the farm database and media, then upload the result to Google Drive.
+#
+# Designed for cron on the docker host:
+#
+#   PATH=/usr/local/bin:/usr/bin:/bin
+#   MAILTO=you@example.com
+#   30 2 * * * /home/farm/farm-hisab/scripts/backup.sh
+#
+# Each run creates one dated folder under FARM_BACKUP_DIR, copies it to the
+# rclone remote, verifies the upload and then prunes old folders on both sides
+# (14 daily + 8 weekly + 12 monthly by default). The database is snapshotted
+# inside the running container with SQLite's online backup API -- never by
+# copying the file, which can capture a torn database while gunicorn writes.
+#
+# Usage:
+#   ./scripts/backup.sh [--dry-run] [--prune-only] [--local-only]
+#
+#   --dry-run     create the local backup but do not upload or delete anything
+#   --prune-only  only apply the retention policy (nothing is backed up)
+#   --local-only  never talk to rclone (no upload, no remote prune)
+#
+# Environment:
+#   FARM_APP_DIR           compose project directory   ($HOME/farm-hisab)
+#   FARM_BACKUP_DIR        local backup root           ($HOME/farm-backups)
+#   FARM_BACKUP_REMOTE     rclone destination          (gdrive:FarmBackups)
+#   FARM_BACKUP_KEEP_DAILY daily folders kept          (14)
+#   FARM_BACKUP_KEEP_WEEKLY weekly folders kept        (8)
+#   FARM_BACKUP_KEEP_MONTHLY monthly folders kept      (12)
+#   FARM_HEALTHCHECK_URL   optional healthchecks.io ping URL
+#   FARM_COMPOSE_CMD       compose command             (docker compose)
+#
+set -Eeuo pipefail
+
+APP_DIR="${FARM_APP_DIR:-$HOME/farm-hisab}"
+BACKUP_DIR="${FARM_BACKUP_DIR:-$HOME/farm-backups}"
+REMOTE="${FARM_BACKUP_REMOTE:-gdrive:FarmBackups}"
+KEEP_DAILY="${FARM_BACKUP_KEEP_DAILY:-14}"
+KEEP_WEEKLY="${FARM_BACKUP_KEEP_WEEKLY:-8}"
+KEEP_MONTHLY="${FARM_BACKUP_KEEP_MONTHLY:-12}"
+# Never delete the newest runs, whatever the retention rules say.
+KEEP_ALWAYS=3
+MIN_FREE_MB="${FARM_BACKUP_MIN_FREE_MB:-200}"
+
+read -r -a COMPOSE <<<"${FARM_COMPOSE_CMD:-docker compose}"
+
+DRY_RUN=0
+PRUNE_ONLY=0
+LOCAL_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --prune-only) PRUNE_ONLY=1 ;;
+    --local-only) LOCAL_ONLY=1 ;;
+    -h | --help)
+      awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown option: $arg (try --help)" >&2
+      exit 2
+      ;;
+  esac
+done
+
+umask 077
+mkdir -p "$BACKUP_DIR/logs"
+STAMP="$(date +%Y%m%dT%H%M%S)"
+NAME="farm-$STAMP"
+LOG="$BACKUP_DIR/logs/backup-$STAMP.log"
+: >"$LOG"
+
+log() {
+  local line
+  line="$(date -Is) $*"
+  printf '%s\n' "$line" >>"$LOG"
+  # Interactive runs should say what happened; cron gets silence on success.
+  if [ -t 1 ]; then printf '%s\n' "$line"; fi
+  if command -v logger >/dev/null 2>&1; then
+    logger -t farm-backup -- "$*" 2>/dev/null || true
+  fi
+}
+
+ping_health() {
+  local suffix="$1"
+  [ -n "${FARM_HEALTHCHECK_URL:-}" ] || return 0
+  command -v curl >/dev/null 2>&1 || return 0
+  curl -fsS -m 10 --retry 2 -o /dev/null \
+    "${FARM_HEALTHCHECK_URL%/}${suffix}" 2>/dev/null ||
+    log "warning: healthcheck ping failed"
+}
+
+fail() {
+  log "ERROR: $*"
+  # Do not leave a half-finished snapshot inside the data volume.
+  if [ -n "${CTR_OUT:-}" ] && [ -n "${CID:-}" ] && command -v docker >/dev/null 2>&1; then
+    docker exec "$CID" rm -rf "$CTR_OUT" >>"$LOG" 2>&1 || true
+  fi
+  printf 'farm backup FAILED on %s: %s\n' "$(hostname)" "$*" >&2
+  printf 'log: %s\n' "$LOG" >&2
+  printf 'last 30 log lines:\n' >&2
+  tail -n 30 "$LOG" >&2 || true
+  printf 'failed %s %s\n' "$(date -Is)" "$NAME" >"$BACKUP_DIR/last-run.txt" || true
+  ping_health "/fail"
+  exit 1
+}
+
+on_error() {
+  local rc=$?
+  trap - ERR
+  fail "unexpected error at ${BASH_SOURCE[0]}:${BASH_LINENO[0]} (exit $rc)"
+}
+trap on_error ERR
+
+require() {
+  command -v "$1" >/dev/null 2>&1 || fail "required command not found: $1"
+}
+
+# One run at a time: a slow upload must never overlap the next cron tick.
+require flock
+exec 9>"$BACKUP_DIR/.backup.lock"
+if ! flock -n 9; then
+  log "another run is still in progress; exiting"
+  exit 0
+fi
+
+# --------------------------------------------------------------------------- #
+# Retention
+# --------------------------------------------------------------------------- #
+# A folder is kept when it is younger than KEEP_DAILY days, or it is a Sunday
+# younger than KEEP_WEEKLY weeks, or it is the 1st of a month younger than
+# KEEP_MONTHLY months. Names that do not parse as farm backups are always kept.
+keep_entry() {
+  local name="$1" now="$2" stamp day epoch age dow dom
+  stamp="${name#farm-}"
+  if ! [[ "$stamp" =~ ^[0-9]{8}T[0-9]{6}$ ]]; then return 0; fi
+  day="${stamp:0:8}"
+  if ! epoch="$(date -d "${day:0:4}-${day:4:2}-${day:6:2}" +%s 2>/dev/null)"; then
+    return 0
+  fi
+  age=$(((now - epoch) / 86400))
+  dow="$(date -d "@$epoch" +%u)"
+  dom="$(date -d "@$epoch" +%d)"
+  if ((age < KEEP_DAILY)); then return 0; fi
+  if ((10#$dow == 7 && age < KEEP_WEEKLY * 7)); then return 0; fi
+  if ((10#$dom == 1 && age < KEEP_MONTHLY * 31)); then return 0; fi
+  return 1
+}
+
+list_local() {
+  find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name 'farm-*' -printf '%f\n' \
+    2>/dev/null | sort -r || true
+}
+
+list_remote() {
+  if ((LOCAL_ONLY)); then return 0; fi
+  rclone lsf --dirs-only "$REMOTE/" 2>>"$LOG" | sed 's:/$::' | grep -E '^farm-' | sort -r || true
+}
+
+prune() {
+  local now="$1" all name kept_newest=0
+  declare -A on_remote=()
+  while IFS= read -r name; do
+    [ -n "$name" ] && on_remote["$name"]=1
+  done < <(list_remote)
+
+  all="$(
+    {
+      list_local
+      if [ "${#on_remote[@]}" -gt 0 ]; then
+        for name in "${!on_remote[@]}"; do printf '%s\n' "$name"; done
+      fi
+    } | sort -ru
+  )"
+  [ -n "$all" ] || return 0
+
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if ((kept_newest < KEEP_ALWAYS)); then
+      kept_newest=$((kept_newest + 1))
+      continue
+    fi
+    if keep_entry "$name" "$now"; then continue; fi
+
+    if [ -d "$BACKUP_DIR/$name" ]; then
+      if ((DRY_RUN)); then
+        log "would prune local $name"
+      else
+        rm -rf -- "${BACKUP_DIR:?}/$name"
+        log "pruned local $name"
+      fi
+    fi
+    if ((!LOCAL_ONLY)) && [ -n "${on_remote[$name]:-}" ]; then
+      if ((DRY_RUN)); then
+        log "would prune remote $name"
+      else
+        if rclone purge "$REMOTE/$name" >>"$LOG" 2>&1; then
+          log "pruned remote $name"
+        else
+          log "warning: could not prune remote $name"
+        fi
+      fi
+    fi
+  done <<<"$all"
+}
+
+# --------------------------------------------------------------------------- #
+# Checks
+# --------------------------------------------------------------------------- #
+check_space() {
+  local avail_kb
+  avail_kb="$(df -Pk "$BACKUP_DIR" | awk 'NR==2 {print $4}')"
+  if [ -n "$avail_kb" ] && ((avail_kb < MIN_FREE_MB * 1024)); then
+    fail "only $((avail_kb / 1024)) MB free in $BACKUP_DIR (need ${MIN_FREE_MB} MB)"
+  fi
+}
+
+# --------------------------------------------------------------------------- #
+# Main
+# --------------------------------------------------------------------------- #
+if ((PRUNE_ONLY)); then
+  if ((!LOCAL_ONLY)); then require rclone; fi
+  log "pruning only (dry-run=$DRY_RUN, local-only=$LOCAL_ONLY)"
+  prune "$(date +%s)"
+  log "done"
+  exit 0
+fi
+
+require docker
+require gzip
+require sha256sum
+if ((!LOCAL_ONLY)); then require rclone; fi
+
+[ -f "$APP_DIR/docker-compose.yml" ] || fail "no docker-compose.yml in $APP_DIR"
+check_space
+cd "$APP_DIR"
+
+log "starting backup $NAME (app=$APP_DIR, remote=$REMOTE, dry-run=$DRY_RUN)"
+
+CID="$("${COMPOSE[@]}" ps -q web 2>>"$LOG" || true)"
+[ -n "$CID" ] || fail "the 'web' container is not running in $APP_DIR"
+
+# 1. Snapshot inside the container: consistent SQLite copy + media archive.
+CTR_OUT="/data/backups/$NAME"
+log "snapshot -> $CTR_OUT"
+if ! "${COMPOSE[@]}" exec -T web python - --out "$CTR_OUT" \
+  <"$APP_DIR/scripts/snapshot.py" >>"$LOG" 2>&1; then
+  fail "snapshot failed inside the container (see log)"
+fi
+
+# 2. Copy out of the container and clean up after ourselves.
+DEST="$BACKUP_DIR/$NAME"
+docker cp "$CID:$CTR_OUT" "$DEST" >>"$LOG" 2>&1 ||
+  fail "docker cp from the container failed"
+"${COMPOSE[@]}" exec -T web rm -rf "$CTR_OUT" >>"$LOG" 2>&1 ||
+  log "warning: could not remove $CTR_OUT from the container"
+
+gzip -9 "$DEST/db.sqlite3" || fail "gzip failed"
+[ -f "$DEST/db.sqlite3.gz" ] || fail "no database copy in $DEST"
+
+# 3. Host-side provenance next to the container manifest.
+{
+  printf 'git_rev=%s\n' "$(git -C "$APP_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  printf 'git_branch=%s\n' "$(git -C "$APP_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  printf 'git_dirty_files=%s\n' "$(git -C "$APP_DIR" status --porcelain 2>/dev/null | wc -l)"
+  printf 'image_id=%s\n' "$(docker inspect -f '{{.Image}}' "$CID" 2>/dev/null | cut -c1-19 || echo unknown)"
+  printf 'backup_host=%s\n' "$(hostname)"
+  printf 'created_local=%s\n' "$(date -Is)"
+} >"$DEST/run.env"
+
+( cd "$DEST" && sha256sum -- * >SHA256SUMS ) || fail "could not checksum the backup"
+SIZE="$(du -sh "$DEST" | awk '{print $1}')"
+log "local backup ready: $DEST ($SIZE)"
+
+# 4. Upload and verify.
+if ((LOCAL_ONLY)); then
+  log "local-only: skipping upload"
+elif ((DRY_RUN)); then
+  log "dry-run: skipping upload"
+else
+  log "uploading to $REMOTE/$NAME"
+  rclone copy "$DEST" "$REMOTE/$NAME" \
+    --checksum --transfers 1 --retries 3 --low-level-retries 5 \
+    --stats-one-line --log-level INFO --log-file "$LOG" ||
+    fail "rclone copy failed"
+  rclone check --one-way "$DEST" "$REMOTE/$NAME" --log-file "$LOG" --log-level ERROR ||
+    fail "rclone check failed: the uploaded copy does not match"
+  log "upload verified"
+fi
+
+# 5. Retention, then a one-line status for the next operator.
+prune "$(date +%s)"
+
+find "$BACKUP_DIR/logs" -type f -name 'backup-*.log' -mtime +30 -delete 2>/dev/null || true
+printf 'ok %s %s %s\n' "$(date -Is)" "$NAME" "$SIZE" >"$BACKUP_DIR/last-run.txt"
+log "done"
+ping_health ""
+exit 0
