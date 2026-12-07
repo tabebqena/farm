@@ -80,6 +80,14 @@ NAVIGATION_MAP = {
             ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
+    "sold_animal_profitability": {
+        "title": "Sold-Animal Profitability",
+        "icon": "bi-cash-stack",
+        "parent": ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        "related": [
+            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        ],
+    },
     "balance_sheet": {
         "title": "Balance Sheet",
         "icon": "bi-columns-gap",

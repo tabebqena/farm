@@ -14,7 +14,7 @@
 
 ## 1. Identity — report catalog
 
-The reporting surface exposes **four accounting statements**, a **stock-inclusive current result**, plus **operational summary views**. Every report is a *derived, read-only* calculation over `Transaction`, `InventoryMovementLine`, and `FinancialPeriod` data — nothing here writes.
+The reporting surface exposes **four accounting statements**, a **stock-inclusive current result**, a **sold-animal profitability allocation**, plus **operational summary views**. Every report is a *derived, read-only* calculation over `Transaction`, `InventoryMovementLine`, and `FinancialPeriod` data — nothing here writes.
 
 | # | Report | Type | Scope | As-of semantics | Primary implementation |
 |---|--------|------|-------|-----------------|------------------------|
@@ -27,6 +27,7 @@ The reporting surface exposes **four accounting statements**, a **stock-inclusiv
 | R6 | Balance Sheet | period-end snapshot | project only | `end_date` | `app_report.reporting.balance_sheet` (model: `FinancialPeriod.end_assets` / `end_liabilities`) |
 | R7 | Cash Flow Statement | period | person + project | `[start, end)` | `app_report.reporting.cash_flow` (model: `FinancialPeriod.cash_in` / `cash_out` / `previous_balance` / `end_balance`) |
 | R8 | Statement of Changes in Equity | period | person + project | `[start, end)` | `app_report.reporting.equity` |
+| R13 | Sold-Animal Profitability | period or all time | project only | `[start, end)` / all time | `app_report.reporting.sold_animal_profitability` |
 
 **Configuration / currency:**
 - Currency symbol: `settings.CURRENCY_SYMBOL` (default `"$"`) — every amount renders with this symbol.
@@ -86,6 +87,7 @@ The reporting surface exposes **four accounting statements**, a **stock-inclusiv
 | Report hub | `reports_hub_view` + `app_report/report_hub.html` |
 | Income Statement page | `income_statement_view` + `app_report/income_statement.html` |
 | Current Profit & Loss page | `current_result_view` + `app_report/current_result.html` |
+| Sold-Animal Profitability page | `sold_animal_profitability_view` + `app_report/sold_animal_profitability.html` |
 | Balance Sheet page | `balance_sheet_view` + `app_report/balance_sheet.html` |
 | Cash Flow page | `cash_flow_view` + `app_report/cash_flow.html` |
 | Equity page | `equity_statement_view` + `app_report/equity_statement.html` |
@@ -103,6 +105,7 @@ The reporting surface exposes **four accounting statements**, a **stock-inclusiv
 | Period model metrics (balance, inventory, end_assets, end_liabilities) | `apps/app_operation/tests/period/test_period_model.py` |
 | Stock valuation | `apps/app_inventory/tests/test_stock.py` |
 | Report pages (hub + four statements + Current Profit & Loss) and computation helpers | `apps/app_report/tests.py` |
+| Sold-animal profitability equal-share allocation, scope, reversals, empty population | `apps/app_report/tests.py` (`SoldAnimalProfitabilityReportingTest`, `SoldAnimalProfitabilityViewTest`) |
 
 ---
 
@@ -240,6 +243,47 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 | R11 | Receivables detail | mirror of R10 using the R3 buckets; current obligation = `entity.receivables` | `entity_receivables_view` |
 | R12 | Stock value | `stock.inventory_value(entity, today)` — per `Product` owned by the entity: net active `InventoryMovementLine.quantity` × `Product.unit_price` + Σ active `ProductCapitalValuation.amount` | `stock_detail` + `stock.inventory_value` |
 
+### 3.8 R13 — Sold-Animal Profitability (equal-share allocation)
+
+Answers: *what did the animals we sold actually earn after their share of the products
+they consumed and the period's expenses?*
+
+- **Scope:** the selected `FinancialPeriod` `[start_date, end_date)` (open period:
+  no upper bound) or **all time** (`period = None`). Selected by the `?scope=all`
+  or `?scope=<period_pk>` query parameter; default is the open period.
+- **Sold animals:** active `InventoryMovementLine` rows whose operation is a `SALE`
+  with the project as seller (`operation.destination = entity`), product owned by
+  the project and of `ANIMAL` nature, dated in scope. Sale revenue per line =
+  `InvoiceItem.adjusted_unit_price × movement quantity`; purchase cost per line =
+  `Product.unit_price × movement quantity`; `primary profit = revenue − cost`.
+- **Consumed pool:** active `CONSUMPTION` movement lines sourced by the project in
+  scope, valued at `quantity × Product.unit_price` (consumption is a stock event,
+  so it has no `Transaction` rows).
+- **Expense pool:** reversal-aware `EXPENSE_ISSUANCE + EXPENSE_ADJUSTMENT_INCREASE
+  − EXPENSE_ADJUSTMENT_DECREASE` transactions sourced by the project in scope.
+- **Population:** animal heads present in scope. An animal is present when its
+  first active inbound movement (`PURCHASE` / `BIRTH`, or a `SALE` buyer receipt)
+  is inside the scope or before it, and it was not disposed of (`SALE` seller
+  dispatch / `DEATH` / `CONSUMPTION`) before the scope started. Grouped products
+  contribute their `quantity`.
+- **Formula (equal per animal, no weight/age data):**
+
+  ```
+  pool        = consumption + expenses
+  rate        = pool / population            (0 when population is 0)
+  sold share  = rate × heads sold
+  adjusted    = primary profit − sold share
+  retained    = pool − sold share
+  ```
+
+  The sold share and retained share reconcile to the pool; the report shows summary
+  cards, a per-sale table and a per-animal table.
+- **Not a ledger restatement:** purchases and expenses are already recognized in
+  `profit_loss`; this report allocates those existing costs and must not be added
+  to or subtracted from the income statement.
+- **Status:** implemented — `app_report.reporting.sold_animal_profitability`
+  renders the page (R13).
+
 ---
 
 ## 4. Entity-type applicability — what matters for persons vs projects
@@ -254,6 +298,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 | Income Statement / P&L | ✗ — `profit_loss` raises for non-projects | ✓ — R5, the primary project profitability report |
 | Balance Sheet | reduced — Assets = balance, Liabilities = 0, Equity = balance | ✓ — R6 full sheet (assets / liabilities / equity) |
 | Statement of Changes in Equity | equity = balance (injections − withdrawals) | equity = contributed capital + retained earnings (− distributions) |
+| Sold-Animal Profitability | ✗ — persons hold no animal stock | ✓ — equal-share allocation of consumed products + expenses to sold animals (R13) |
 | Financial periods | ✓ — auto-created open period on activation | ✓ — sequential, closeable periods; the backbone of R5–R8 |
 | Loans / worker advances | ✓ — tracked via receivables/payables buckets | ✓ — `outstanding_loan_*` / `outstanding_worker_advance_*` on periods |
 
@@ -286,6 +331,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 | Cash flow (R7) | payment types only; reversal rows count as cash movement with the original's type/amount |
 | Balance sheet (R6) | built from the above per-component rules (as-of `end_date`) |
 | Inventory (R4/R12) | `active_movements`: exclude reversal lines and reversed originals; `ProductCapitalValuation` rows exclude those whose `operation.reversed_by` is set |
+| Sold-animal profitability (R13) | active movement lines only (sale + consumption; reversal lines and reversed originals excluded); expenses are reversal-negated signed sums |
 
 **Non-accounting types:** `BIRTH` / `DEATH` / `CAPITAL_GAIN` / `CAPITAL_LOSS` / `CONSUMPTION` payment records never enter balance or P&L — their value is carried by movement-based inventory (`stock.inventory_value`), which feeds `end_assets`.
 
@@ -305,6 +351,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 | Report hub | `reports/<int:entity_pk>/` — cards for the available statements (project: all four + Current Profit & Loss; person: Cash Flow + Equity) plus the operational pages |
 | Income Statement page | `reports/<int:entity_pk>/income-statement/` — Revenue / Costs & Expenses / Net Profit with a `?period=` selector and a link to Current Profit & Loss |
 | Current Profit & Loss page | `reports/<int:entity_pk>/current-result/` — Realized profit/loss, Change in stock value, **Current profit incl. unsold stock** for the selected period, then the since-project-start result, with a `?period=` selector |
+| Sold-Animal Profitability page | `reports/<int:entity_pk>/sold-animal-profitability/` — consumed/expense pool, cost per animal, sold vs retained share, per-sale and per-animal primary and adjusted profit, with an `?scope=all` or `?scope=<period_pk>` selector |
 | Balance Sheet page | `reports/<int:entity_pk>/balance-sheet/` — Assets / Liabilities / Equity with the reconciliation footer |
 | Cash Flow page | `reports/<int:entity_pk>/cash-flow/` — opening, operating / financing / investing, ending cash |
 | Equity page | `reports/<int:entity_pk>/equity/` — opening, contributions / withdrawals (person) or contributed capital + retained earnings (project), closing |
@@ -335,6 +382,8 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 
 **R9–R12 operational views:** running balance/obligation over all rows (correct across pages) · totals · 25-per-page pagination · 404 for missing entity · auth required
 
+**R13 sold-animal profitability:** scope all-time or `[start, end)` · sold animal sale lines (active, project as seller) · revenue = adjusted sale unit price × heads · cost = carried unit price × heads · consumption pool = active consumption lines × carried cost · expense pool = reversal-aware expense transactions · population = heads present in scope · equal rate = pool ÷ population · sold share = rate × sold heads · adjusted = primary − sold share · retained share = pool − sold share · project only · zero population yields rate 0
+
 ---
 
 ## 9. Test coverage matrix
@@ -349,3 +398,4 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 | Inventory value basis | `test_stock.py` (`inventory_value`, `movement_state`, capital gain/loss in value) | R4, R12 |
 | P&L reversal invariance | consumption create/reverse tests (`test_consumption_*` — consumption does not change `profit_loss`) | R5 |
 | P&L period scope | `test_period_model.py` / period `amount` (closed project periods only) | R5 |
+| Sold-animal profitability | `SoldAnimalProfitabilityReportingTest` (equal-share pool incl. expenses, period scope, reversed sale/consumption/expense, zero population), `SoldAnimalProfitabilityViewTest` (render, scope all/period, invalid 404, person 403, hub link, auth) | R13 |

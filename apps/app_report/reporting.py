@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from django.db.models import Case, F, Sum, When
 
-from apps.app_inventory.stock import inventory_value
+from apps.app_inventory.stock import active_lines_queryset, inventory_value
 from apps.app_transaction.models import Transaction
 from apps.app_transaction.transaction_type import TransactionType
 
@@ -220,6 +220,227 @@ def lifetime_result(entity):
         "inventory_end": inventory_end,
         "inventory_change": inventory_end - opening,
         "total": realized + inventory_end - opening,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Sold-animal profitability (R13)
+# ---------------------------------------------------------------------------
+
+
+def _movement_scope_filter(period):
+    """Date filter for ``InventoryMovementLine`` rows in *period* (None = all time).
+
+    Mirrors :func:`_period_filter`: ``[start, end)``; an open period has no
+    upper bound.
+    """
+    if period is None:
+        return {}
+    filters = {"date__gte": period.start_date}
+    if period.end_date is not None:
+        filters["date__lt"] = period.end_date
+    return filters
+
+
+def _animal_scope_lines(entity):
+    """Active animal movement lines owned by *entity* (reversal-aware)."""
+    return active_lines_queryset().filter(
+        product__entity=entity,
+        product__product_template__nature="ANIMAL",
+    )
+
+
+def _animal_population(entity, period):
+    """Number of animal heads present during *period* (``None`` = all time).
+
+    An animal is present when its first active inbound movement is inside the
+    scope (or before it, for animals carried in) and it was not disposed of
+    before the scope started. Usually one ``Product`` is one head; the
+    product's ``quantity`` is summed so grouped rows stay correct.
+    """
+    from apps.app_operation.models.operation_type import OperationType
+
+    first_in = {}
+    last_out = {}
+    quantity = {}
+    for line in _animal_scope_lines(entity):
+        pid = line.product_id
+        quantity[pid] = Decimal(line.product.quantity)
+        op_type = line.operation.operation_type
+        is_inbound = op_type in (OperationType.PURCHASE, OperationType.BIRTH)
+        is_outbound = op_type in (OperationType.DEATH, OperationType.CONSUMPTION)
+        if op_type == OperationType.SALE:
+            # Buyer receipt (internal sale) is inbound; seller dispatch is out.
+            if line.product.entity_id == line.operation.source_id:
+                is_inbound = True
+            else:
+                is_outbound = True
+        if is_inbound:
+            first_in[pid] = min(first_in.get(pid, line.date), line.date)
+        if is_outbound:
+            last_out[pid] = max(last_out.get(pid, line.date), line.date)
+
+    population = Decimal("0.00")
+    for pid, acquired in first_in.items():
+        if period is not None:
+            if period.end_date is not None and acquired >= period.end_date:
+                continue
+            disposed = last_out.get(pid)
+            if disposed is not None and disposed < period.start_date:
+                continue
+        population += quantity.get(pid, Decimal("0.00"))
+    return population
+
+
+def _consumption_total(entity, period):
+    """Cost of products consumed by *entity* in *period*.
+
+    Consumption is a stock event (no ``Transaction`` rows), so the value is the
+    active ``CONSUMPTION`` movement quantity × the carried unit cost.
+    """
+    from apps.app_operation.models.operation_type import OperationType
+
+    lines = active_lines_queryset().filter(
+        operation__operation_type=OperationType.CONSUMPTION,
+        operation__source=entity,
+        product__entity=entity,
+        **_movement_scope_filter(period),
+    )
+    return sum(
+        (line.quantity * line.product.unit_price for line in lines),
+        Decimal("0.00"),
+    )
+
+
+def _expense_total(entity, period):
+    """Reversal-aware expense cost booked against *entity* in *period*."""
+    tx_valid = (
+        _period_filter(period)
+        if period is not None
+        else {"deleted_at__isnull": True}
+    )
+    types = [
+        TransactionType.EXPENSE_ISSUANCE,
+        TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
+        TransactionType.EXPENSE_ADJUSTMENT_DECREASE,
+    ]
+    amounts = _signed_by_type(entity, "source", types, tx_valid)
+    return (
+        amounts.get(TransactionType.EXPENSE_ISSUANCE, Decimal("0.00"))
+        + amounts.get(TransactionType.EXPENSE_ADJUSTMENT_INCREASE, Decimal("0.00"))
+        - amounts.get(TransactionType.EXPENSE_ADJUSTMENT_DECREASE, Decimal("0.00"))
+    )
+
+
+def _sold_animal_rows(entity, period):
+    """Active animal sale lines for *entity* as the seller, in *period*."""
+    from apps.app_operation.models.operation_type import OperationType
+
+    lines = (
+        active_lines_queryset()
+        .filter(
+            operation__operation_type=OperationType.SALE,
+            operation__destination=entity,
+            product__entity=entity,
+            product__product_template__nature="ANIMAL",
+            **_movement_scope_filter(period),
+        )
+        .select_related("invoice_item", "product__product_template")
+    )
+    rows = []
+    for line in lines:
+        item = line.invoice_item
+        unit_revenue = item.adjusted_unit_price if item is not None else Decimal("0.00")
+        revenue = unit_revenue * line.quantity
+        cost = line.product.unit_price * line.quantity
+        rows.append(
+            {
+                "sale": line.operation,
+                "date": line.date,
+                "product": line.product,
+                "tag": line.product.unique_id or f"#{line.product.pk}",
+                "template": line.product.product_template.name,
+                "heads": line.quantity,
+                "revenue": revenue,
+                "cost": cost,
+                "primary": revenue - cost,
+            }
+        )
+    rows.sort(key=lambda row: (row["date"], row["sale"].pk, row["tag"]))
+    return rows
+
+
+def sold_animal_profitability(entity, period=None):
+    """Profitability of animals sold in *period* (``None`` = all time) (R13).
+
+    The project's consumed products and period expenses are pooled and split
+    equally across every animal present in the scope; each sold animal carries
+    that share against its own sale revenue and purchase cost::
+
+        pool       = consumption cost + expense cost
+        rate       = pool / animal population
+        adjusted   = sale revenue - animal purchase cost - (rate × heads sold)
+
+    Consumption is a stock event and purchases/expenses are already in the
+    ledger, so this is an allocation view, not a restatement of ``profit_loss``.
+    """
+    consumption = _consumption_total(entity, period)
+    expenses = _expense_total(entity, period)
+    pool = consumption + expenses
+
+    population = _animal_population(entity, period)
+    rate = pool / population if population > 0 else Decimal("0.00")
+
+    rows = _sold_animal_rows(entity, period)
+    sales = {}
+    totals = {
+        "revenue": Decimal("0.00"),
+        "cost": Decimal("0.00"),
+        "primary": Decimal("0.00"),
+        "allocated": Decimal("0.00"),
+        "adjusted": Decimal("0.00"),
+        "heads": Decimal("0.00"),
+    }
+    for row in rows:
+        allocated = rate * row["heads"]
+        row["allocated"] = allocated
+        row["adjusted"] = row["primary"] - allocated
+        for key in ("revenue", "cost", "primary", "allocated", "adjusted", "heads"):
+            totals[key] += row[key]
+
+        sale = sales.get(row["sale"].pk)
+        if sale is None:
+            sale = sales[row["sale"].pk] = {
+                "sale": row["sale"],
+                "date": row["date"],
+                "heads": Decimal("0.00"),
+                "revenue": Decimal("0.00"),
+                "cost": Decimal("0.00"),
+                "primary": Decimal("0.00"),
+                "allocated": Decimal("0.00"),
+                "adjusted": Decimal("0.00"),
+            }
+        for key in ("heads", "revenue", "cost", "primary", "allocated", "adjusted"):
+            sale[key] += row[key]
+
+    sales_list = sorted(sales.values(), key=lambda sale: (sale["date"], sale["sale"].pk))
+    return {
+        "consumption": consumption,
+        "expenses": expenses,
+        "pool": pool,
+        "population": population,
+        "sold_heads": totals["heads"],
+        "retained_heads": population - totals["heads"],
+        "rate": rate,
+        "sold_share": totals["allocated"],
+        "retained_share": pool - totals["allocated"],
+        "revenue": totals["revenue"],
+        "cost": totals["cost"],
+        "primary": totals["primary"],
+        "adjusted": totals["adjusted"],
+        "animals": rows,
+        "sales": sales_list,
+        "has_population": population > 0,
     }
 
 

@@ -110,6 +110,40 @@ class CurrentResultView(_ReportBaseView):
         return render(request, self.template_name, context)
 
 
+class SoldAnimalProfitabilityView(_ReportBaseView):
+    """Profitability of animals sold in a period, net of their equal share of
+    consumed products and expenses."""
+
+    template_name = "app_report/sold_animal_profitability.html"
+
+    def get(self, request, *args, **kwargs):
+        """Render the sold-animal profitability report (project entities only)."""
+        entity, periods, period = self._resolve(kwargs["entity_pk"])
+        if not entity.is_project:
+            raise PermissionDenied(
+                "Sold-animal profitability is only available for project entities."
+            )
+
+        scope_param = request.GET.get("scope")
+        if scope_param == "all":
+            scope = None
+        elif scope_param:
+            scope = get_object_or_404(
+                FinancialPeriod,
+                pk=scope_param,
+                entity=entity,
+                error_message="Financial period not found for this entity.",
+            )
+        else:
+            scope = period
+
+        context = self._base_context(entity, periods, period)
+        context["period"] = scope
+        context["scope_is_all"] = scope is None
+        context["statement"] = reporting.sold_animal_profitability(entity, scope)
+        return render(request, self.template_name, context)
+
+
 class BalanceSheetView(_ReportBaseView):
     """Balance Sheet for a project period."""
 

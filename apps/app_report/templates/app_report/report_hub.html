@@ -57,6 +57,15 @@
         </a>
       </div>
       <div class="col-md-6 col-lg-4">
+        <a class="card text-decoration-none h-100 border-0 shadow-sm" href="{% url 'sold_animal_profitability' entity.pk %}{% if period %}?scope={{ period.pk }}{% endif %}">
+          <div class="card-body">
+            <div class="fs-4 text-success mb-2"><i class="bi bi-cash-stack"></i></div>
+            <h6 class="fw-bold mb-1">{% trans 'Sold-Animal Profitability' %}</h6>
+            <p class="small text-muted mb-0">{% trans 'Sale profit after each animal’s equal share of consumed products and expenses.' %}</p>
+          </div>
+        </a>
+      </div>
+      <div class="col-md-6 col-lg-4">
         <a class="card text-decoration-none h-100 border-0 shadow-sm" href="{% url 'balance_sheet' entity.pk %}{% if period %}?period={{ period.pk }}{% endif %}">
           <div class="card-body">
             <div class="fs-4 text-primary mb-2"><i class="bi bi-columns-gap"></i></div>

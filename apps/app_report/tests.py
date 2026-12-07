@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
-from apps.app_inventory.models import InventoryMovementLine
+from apps.app_inventory.models import InventoryMovementLine, ProductTemplate
 from apps.app_inventory.tests.general import (
     make_invoice_item,
     make_operation,
@@ -17,8 +17,10 @@ from apps.app_inventory.tests.general import (
     make_user,
 )
 from apps.app_operation.models.operation_type import OperationType
+from apps.app_operation.models.period import FinancialPeriod
 from apps.app_operation.models.proxies import (
     CapitalValuationOperation,
+    ConsumptionOperation,
     PurchaseOperation,
     SaleOperation,
 )
@@ -444,3 +446,439 @@ class CurrentResultReportingTest(ReportBaseTestCase):
 
     def test_person_has_no_current_result(self):
         self.assertIsNone(reporting.lifetime_result(self.person))
+
+
+class SoldAnimalFixtureMixin:
+    """Build four 100-cost animals, sell two at 300, consume 400, expense 200."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.system = Entity.create(EntityType.SYSTEM)
+        Stakeholder.objects.create(
+            parent=cls.project,
+            target=cls.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        Stakeholder.objects.create(
+            parent=cls.project,
+            target=cls.client_entity,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+        cls.animal_template = make_product_template("Calves")
+        cls.animals = []
+        purchase = make_operation(
+            cls.project,
+            cls.vendor,
+            cls.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=Decimal("400.00"),
+        )
+        purchase_item = make_invoice_item(
+            purchase, cls.animal_template, Decimal("4"), Decimal("100.00")
+        )
+        for _ in range(4):
+            product = make_product(
+                cls.animal_template,
+                unit_price=Decimal("100.00"),
+                quantity=1,
+                entity=cls.project,
+            )
+            product.invoice_items.add(purchase_item)
+            InventoryMovementLine.objects.create(
+                operation=purchase,
+                invoice_item=purchase_item,
+                product=product,
+                quantity=Decimal("1.00"),
+                date=date.today(),
+                officer=cls.officer,
+            )
+            cls.animals.append(product)
+
+        cls.sale = make_operation(
+            cls.client_entity,
+            cls.project,
+            cls.officer,
+            SaleOperation,
+            OperationType.SALE,
+            amount=Decimal("600.00"),
+        )
+        cls.sale_item = make_invoice_item(
+            cls.sale, cls.animal_template, Decimal("2"), Decimal("300.00")
+        )
+        cls.sale_lines = []
+        for product in cls.animals[:2]:
+            product.invoice_items.add(cls.sale_item)
+            cls.sale_lines.append(
+                InventoryMovementLine.objects.create(
+                    operation=cls.sale,
+                    invoice_item=cls.sale_item,
+                    product=product,
+                    quantity=Decimal("1.00"),
+                    date=date.today(),
+                    officer=cls.officer,
+                )
+            )
+
+        feed_template = ProductTemplate.objects.create(
+            name="Feed",
+            nature=ProductTemplate.Nature.FEED,
+            tracking_mode=ProductTemplate.TrackingMode.COMMODITY,
+            default_unit="Kg",
+        )
+        cls.feed = make_product(
+            feed_template,
+            unit_price=Decimal("1.00"),
+            quantity=400,
+            entity=cls.project,
+        )
+        feed_purchase = make_operation(
+            cls.project,
+            cls.vendor,
+            cls.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=Decimal("400.00"),
+        )
+        feed_purchase_item = make_invoice_item(
+            feed_purchase, feed_template, Decimal("400"), Decimal("1.00")
+        )
+        cls.feed.invoice_items.add(feed_purchase_item)
+        InventoryMovementLine.objects.create(
+            operation=feed_purchase,
+            invoice_item=feed_purchase_item,
+            product=cls.feed,
+            quantity=Decimal("400.00"),
+            date=date.today(),
+            officer=cls.officer,
+        )
+        cls.consumption = make_operation(
+            cls.project,
+            cls.system,
+            cls.officer,
+            ConsumptionOperation,
+            OperationType.CONSUMPTION,
+            amount=Decimal("400.00"),
+        )
+        cls.consumption_item = make_invoice_item(
+            cls.consumption, feed_template, Decimal("400"), Decimal("1.00")
+        )
+        cls.feed.invoice_items.add(cls.consumption_item)
+        cls.consumption_line = InventoryMovementLine.objects.create(
+            operation=cls.consumption,
+            invoice_item=cls.consumption_item,
+            product=cls.feed,
+            quantity=Decimal("400.00"),
+            date=date.today(),
+            officer=cls.officer,
+        )
+
+
+class SoldAnimalProfitabilityReportingTest(SoldAnimalFixtureMixin, ReportBaseTestCase):
+    def _expense(self):
+        return Transaction.objects.create(
+            source=self.project,
+            target=self.world,
+            type=TransactionType.EXPENSE_ISSUANCE,
+            amount=Decimal("200.00"),
+            officer=self.officer,
+            description="report test expense",
+            date=timezone.now(),
+            document=self.project,
+        )
+
+    def test_equal_share_includes_consumption_and_expenses(self):
+        self._expense()
+        stmt = reporting.sold_animal_profitability(self.project)
+
+        self.assertEqual(stmt["consumption"], Decimal("400.00"))
+        self.assertEqual(stmt["expenses"], Decimal("200.00"))
+        self.assertEqual(stmt["pool"], Decimal("600.00"))
+        self.assertEqual(stmt["population"], Decimal("4.00"))
+        self.assertEqual(stmt["rate"], Decimal("150.00"))
+        self.assertEqual(stmt["sold_heads"], Decimal("2.00"))
+        self.assertEqual(stmt["sold_share"], Decimal("300.00"))
+        self.assertEqual(stmt["retained_heads"], Decimal("2.00"))
+        self.assertEqual(stmt["retained_share"], Decimal("300.00"))
+        self.assertEqual(stmt["revenue"], Decimal("600.00"))
+        self.assertEqual(stmt["cost"], Decimal("200.00"))
+        self.assertEqual(stmt["primary"], Decimal("400.00"))
+        self.assertEqual(stmt["adjusted"], Decimal("100.00"))
+        self.assertEqual(len(stmt["sales"]), 1)
+        self.assertEqual(len(stmt["animals"]), 2)
+
+    def test_period_scope_excludes_data_outside_the_period(self):
+        self._expense()
+        past = FinancialPeriod.objects.create(
+            entity=self.project,
+            start_date=date.today() - timedelta(days=10),
+            end_date=date.today(),
+        )
+        stmt = reporting.sold_animal_profitability(self.project, past)
+
+        self.assertEqual(stmt["consumption"], Decimal("0.00"))
+        self.assertEqual(stmt["expenses"], Decimal("0.00"))
+        self.assertEqual(stmt["pool"], Decimal("0.00"))
+        self.assertEqual(stmt["population"], Decimal("0.00"))
+        self.assertEqual(stmt["sold_heads"], Decimal("0.00"))
+        self.assertFalse(stmt["has_population"])
+
+    def test_reversed_sale_line_is_excluded(self):
+        self.sale_lines[0].reverse(officer=self.officer)
+        stmt = reporting.sold_animal_profitability(self.project)
+
+        self.assertEqual(stmt["sold_heads"], Decimal("1.00"))
+        self.assertEqual(stmt["revenue"], Decimal("300.00"))
+
+    def test_reversed_consumption_line_is_excluded(self):
+        self.consumption_line.reverse(officer=self.officer)
+        stmt = reporting.sold_animal_profitability(self.project)
+
+        self.assertEqual(stmt["consumption"], Decimal("0.00"))
+
+    def test_reversed_expense_is_excluded(self):
+        original = self._expense()
+        Transaction.objects.create(
+            source=self.project,
+            target=self.world,
+            type=TransactionType.EXPENSE_ISSUANCE,
+            amount=Decimal("200.00"),
+            officer=self.officer,
+            description="report test expense reversal",
+            date=timezone.now(),
+            document=self.project,
+            reversal_of=original,
+        )
+        stmt = reporting.sold_animal_profitability(self.project)
+
+        self.assertEqual(stmt["expenses"], Decimal("0.00"))
+
+    def test_internal_sale_buyer_receipt_counts_as_population(self):
+        buyer = make_project_entity("Internal Buyer", is_client=True)
+        seller = make_project_entity("Internal Seller")
+        Stakeholder.objects.create(
+            parent=seller,
+            target=buyer,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+        template = make_product_template("Buyer Calves")
+        product = make_product(
+            template, unit_price=Decimal("100.00"), quantity=1, entity=buyer
+        )
+        sale = make_operation(
+            buyer,
+            seller,
+            self.officer,
+            SaleOperation,
+            OperationType.SALE,
+            amount=Decimal("100.00"),
+        )
+        item = make_invoice_item(sale, template, Decimal("1"), Decimal("100.00"))
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=sale,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("1.00"),
+            date=date.today(),
+            officer=self.officer,
+        )
+
+        stmt = reporting.sold_animal_profitability(buyer)
+        self.assertEqual(stmt["population"], Decimal("1.00"))
+        self.assertEqual(stmt["sold_heads"], Decimal("0.00"))
+
+    def test_animal_disposed_before_scope_is_excluded_from_population(self):
+        project = make_project_entity("Past Farm")
+        Stakeholder.objects.create(
+            parent=project,
+            target=self.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        Stakeholder.objects.create(
+            parent=project,
+            target=self.client_entity,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+        template = make_product_template("Past Calves")
+        product = make_product(
+            template, unit_price=Decimal("100.00"), quantity=1, entity=project
+        )
+        purchase = make_operation(
+            project,
+            self.vendor,
+            self.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=Decimal("100.00"),
+        )
+        purchase_item = make_invoice_item(
+            purchase, template, Decimal("1"), Decimal("100.00")
+        )
+        product.invoice_items.add(purchase_item)
+        InventoryMovementLine.objects.create(
+            operation=purchase,
+            invoice_item=purchase_item,
+            product=product,
+            quantity=Decimal("1.00"),
+            date=date.today() - timedelta(days=1),
+            officer=self.officer,
+        )
+        sale = make_operation(
+            self.client_entity,
+            project,
+            self.officer,
+            SaleOperation,
+            OperationType.SALE,
+            amount=Decimal("100.00"),
+        )
+        sale_item = make_invoice_item(sale, template, Decimal("1"), Decimal("100.00"))
+        product.invoice_items.add(sale_item)
+        InventoryMovementLine.objects.create(
+            operation=sale,
+            invoice_item=sale_item,
+            product=product,
+            quantity=Decimal("1.00"),
+            date=date.today() - timedelta(days=1),
+            officer=self.officer,
+        )
+
+        period = project.financial_periods.get(end_date__isnull=True)
+        stmt = reporting.sold_animal_profitability(project, period)
+        self.assertEqual(stmt["population"], Decimal("0.00"))
+        self.assertEqual(stmt["sold_heads"], Decimal("0.00"))
+
+    def test_no_animals_does_not_divide_by_zero(self):
+        self.animals = []
+        # Rebuild a project with feed consumption but no animals.
+        empty_project = make_project_entity("Empty Farm")
+        Stakeholder.objects.create(
+            parent=empty_project,
+            target=self.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        feed = make_product(
+            self.feed.product_template,
+            unit_price=Decimal("1.00"),
+            quantity=100,
+            entity=empty_project,
+        )
+        feed_purchase = make_operation(
+            empty_project,
+            self.vendor,
+            self.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=Decimal("100.00"),
+        )
+        feed_purchase_item = make_invoice_item(
+            feed_purchase, feed.product_template, Decimal("100"), Decimal("1.00")
+        )
+        feed.invoice_items.add(feed_purchase_item)
+        InventoryMovementLine.objects.create(
+            operation=feed_purchase,
+            invoice_item=feed_purchase_item,
+            product=feed,
+            quantity=Decimal("100.00"),
+            date=date.today(),
+            officer=self.officer,
+        )
+        op = make_operation(
+            empty_project,
+            self.system,
+            self.officer,
+            ConsumptionOperation,
+            OperationType.CONSUMPTION,
+            amount=Decimal("100.00"),
+        )
+        item = make_invoice_item(op, feed.product_template, Decimal("100"), Decimal("1.00"))
+        feed.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=op,
+            invoice_item=item,
+            product=feed,
+            quantity=Decimal("100.00"),
+            date=date.today(),
+            officer=self.officer,
+        )
+
+        stmt = reporting.sold_animal_profitability(empty_project)
+        self.assertEqual(stmt["population"], Decimal("0.00"))
+        self.assertEqual(stmt["rate"], Decimal("0.00"))
+        self.assertEqual(stmt["sold_share"], Decimal("0.00"))
+        self.assertFalse(stmt["has_population"])
+
+
+class SoldAnimalProfitabilityViewTest(SoldAnimalFixtureMixin, ReportBaseTestCase):
+    def setUp(self):
+        self.client.force_login(self.officer)
+        Transaction.objects.create(
+            source=self.project,
+            target=self.world,
+            type=TransactionType.EXPENSE_ISSUANCE,
+            amount=Decimal("200.00"),
+            officer=self.officer,
+            description="report test expense",
+            date=timezone.now(),
+            document=self.project,
+        )
+
+    def test_project_report_renders(self):
+        resp = self.client.get(
+            reverse("sold_animal_profitability", args=[self.project.pk])
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Sold-Animal Profitability")
+        self.assertContains(resp, "Cost per animal")
+        self.assertContains(resp, "All time")
+        stmt = resp.context["statement"]
+        self.assertEqual(stmt["sold_heads"], Decimal("2.00"))
+        self.assertEqual(stmt["adjusted"], Decimal("100.00"))
+
+    def test_scope_all(self):
+        resp = self.client.get(
+            reverse("sold_animal_profitability", args=[self.project.pk]),
+            {"scope": "all"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.context["scope_is_all"])
+
+    def test_scope_period(self):
+        resp = self.client.get(
+            reverse("sold_animal_profitability", args=[self.project.pk]),
+            {"scope": self.project_period.pk},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.context["scope_is_all"])
+        self.assertEqual(resp.context["period"], self.project_period)
+
+    def test_invalid_scope_returns_404(self):
+        resp = self.client.get(
+            reverse("sold_animal_profitability", args=[self.project.pk]),
+            {"scope": 999999},
+        )
+        self.assertEqual(resp.status_code, 404)
+
+    def test_person_forbidden(self):
+        resp = self.client.get(
+            reverse("sold_animal_profitability", args=[self.person.pk])
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_hub_links_report(self):
+        resp = self.client.get(reverse("report_hub", args=[self.project.pk]))
+        self.assertContains(resp, "Sold-Animal Profitability")
+
+    def test_unauthenticated_redirect(self):
+        self.client.logout()
+        resp = self.client.get(
+            reverse("sold_animal_profitability", args=[self.project.pk])
+        )
+        self.assertEqual(resp.status_code, 302)

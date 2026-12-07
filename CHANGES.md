@@ -15,6 +15,30 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Sold-Animal Profitability report
+
+### Added
+- **Sold-Animal Profitability** report in the Financial Reports hub
+  (`/reports/<entity_pk>/sold-animal-profitability/`) for project entities.
+  It pools the scope's consumed products (all `CONSUMPTION` movement value at
+  carried cost) and period expenses, splits that pool equally across every
+  animal present in the scope, and reports each sold animal's primary profit
+  (sale revenue − purchase cost) and adjusted profit (primary − its equal
+  share). Summary cards, a per-sale table, and a per-animal table; the sold and
+  retained shares reconcile to the pool.
+- Scope selector: **All time** or any financial period (`?scope=all` /
+  `?scope=<period_pk>`), defaulting to the open period.
+- Reversal-aware throughout: reversed sale lines, consumption lines, and
+  expenses are excluded.
+- Spec: `docs/features/financial_reports.md` R13 (formula, scope, population,
+  and the explicit "allocation, not a P&L restatement" contract).
+
+### Notes
+- Read-only: no model or migration changes. Purchases/expenses remain
+  recognized in `profit_loss`; the new report allocates those existing costs.
+
+---
+
 ## 2026-12-07 — Operation list CSV/PDF export
 
 ### Added
