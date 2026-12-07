@@ -15,6 +15,34 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Database Markdown export (NotebookLLM)
+
+### Added
+- `manage.py export_markdown` renders the whole database as a single Markdown
+  document for NotebookLLM, which accepts Markdown but not SQLite or JSON
+  files: one section per app, one table per model, foreign keys rendered as
+  `Name (#id)`, money in the project currency, a derived financial snapshot
+  (fund balance, payables, receivables, project P&L, periods) and an appendix
+  mapping every choice code to its label.
+- Admin index card **Database export → Download Markdown**
+  (`/admin/export-markdown/`, staff only) serves the same document as a `.md`
+  attachment, so no shell access is needed.
+- Defaults mirror the command: audit rows (`app_audit`) and framework tables
+  (`auth`, `admin`, `contenttypes`, `sessions`) are excluded, soft-deleted
+  rows are skipped, password hashes and session payloads are never written.
+- Switches: `--include-audit`, `--include-system`, `--include-deleted`,
+  `--max-rows`, `--max-text`, `--stdout` and `-o/--output`
+  (default `exports/farm-database.md`, git-ignored as a generated artifact).
+
+### Tests
+- `apps/app_base/tests/test_export_markdown_command.py` (12 tests) and
+  `apps/app_base/tests/test_admin_export.py` (5 tests): document shape,
+  credential hiding, audit/system/soft-delete filters, row/text limits,
+  missing-table handling, stdout/output targets, admin link and staff-only
+  download.
+
+---
+
 ## 2026-12-07 — Notes (project / app-wide)
 
 ### Added

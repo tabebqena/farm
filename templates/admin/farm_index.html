@@ -1,0 +1,22 @@
+{% extends "admin/index.html" %}
+{% load i18n %}
+
+{% block sidebar %}
+  <div class="module" id="database-export-module">
+    <h2>{% translate "Database export" %}</h2>
+    <div class="form-row">
+      <p>
+        {% blocktranslate trimmed %}
+          Download the whole database as a single Markdown file for NotebookLM.
+          No SQLite or JSON file is needed.
+        {% endblocktranslate %}
+      </p>
+      <p>
+        <a class="button" href="{% url 'admin_export_markdown' %}">
+          {% translate "Download Markdown" %}
+        </a>
+      </p>
+    </div>
+  </div>
+  {{ block.super }}
+{% endblock %}

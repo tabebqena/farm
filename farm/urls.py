@@ -20,6 +20,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
 from django.views.generic import RedirectView
+from apps.app_base.admin_export import export_markdown_view
 from apps.app_base.views import LoginView
 
 from . import views as error_views
@@ -32,6 +33,12 @@ urlpatterns = [
 ]
 
 urlpatterns += i18n_patterns(
+    # Must precede ``admin/`` so the admin URLconf does not swallow it.
+    path(
+        "admin/export-markdown/",
+        export_markdown_view,
+        name="admin_export_markdown",
+    ),
     path("admin/", admin.site.urls),
     path("entities/", include("apps.app_entity.urls")),
     path("entities/operations/", include("apps.app_operation.urls")),

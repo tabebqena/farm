@@ -10,6 +10,10 @@ from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from .admin_guard import SoftDeleteAdminGuardMixin
 from .models import User
 
+# The admin index adds a "Database export" card with the NotebookLLM Markdown
+# download (see ``admin_export.py`` and ``templates/admin/farm_index.html``).
+admin.site.index_template = "admin/farm_index.html"
+
 
 @admin.register(User)
 class UserAdmin(SoftDeleteAdminGuardMixin, DjangoUserAdmin):
