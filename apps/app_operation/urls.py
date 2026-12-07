@@ -35,6 +35,16 @@ urlpatterns = [
         views.OperationListView.as_view(),
         name="operation_list_view",
     ),
+    path(
+        "<int:person_pk>/export/csv/",
+        views.OperationExportCsvView.as_view(),
+        name="operation_export_csv_view",
+    ),
+    path(
+        "<int:person_pk>/export/pdf/",
+        views.OperationExportPdfView.as_view(),
+        name="operation_export_pdf_view",
+    ),
     # TODO(spec): register the no-product route `/<pk>/evaluate/` claimed by
     # docs/specs/operations/capital_valuation_operation.md §8
     # ("also /<pk>/evaluate/ without a product"). EvaluationCreateView already

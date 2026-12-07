@@ -15,6 +15,39 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-07 — Operation list CSV/PDF export
+
+### Added
+- **Export CSV** and **Export PDF** buttons in the filter card of both
+  operation lists — the entity operation history
+  (`/entities/operations/<pk>/list/`) and the global list (`/operations/`).
+  They submit the current filter form, so the exported file answers exactly the
+  query on screen (date range + operation-type badges, consumption still hidden
+  by default) and always contains every matching row, ignoring pagination.
+- Each file records the applied query: scope/entity, date bounds, effective
+  operation types, the raw querystring, row count, generation timestamp and
+  user, followed by the rows and IN/OUT/paid/remaining totals.
+- CSV (`text/csv`, UTF-8 BOM, CRLF) with ungrouped decimals for spreadsheet
+  math, and a server-rendered PDF (WeasyPrint, A4 landscape, repeated header,
+  RTL-aware for Arabic).
+- One audit-log line per download (`operations_exported | …`).
+
+### Changed
+- Operation-list filter parsing, queryset filtering, proxy casting and
+  querystring handling moved to `apps/app_operation/filtering.py` so the list
+  views and both exports share one implementation.
+- Added `weasyprint` (and its pinned dependencies) to `requirements.txt`; the
+  Dockerfile now installs Pango/HarfBuzz and DejaVu fonts.
+
+### Tests
+- New `apps/app_operation/tests/test_exporting.py` (row/status/totals/metadata
+  builders) and
+  `apps/app_operation/tests/views/test_views_operation_export.py` (download
+  headers, applied filters, query recording, empty results, 404s, list
+  buttons).
+
+---
+
 ## 2026-12-07 — Full invoice-item description moved into the card body
 
 ### Changed

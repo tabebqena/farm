@@ -20,3 +20,4 @@ Organized by topic for easy navigation.
 - **[Entities](entities/)** - Entity area specifications (`app_entity`)
 - **[Operations](operations/)** - Operation type specifications
 - **[Features](features/)** - Feature specifications
+  - [Operation export](features/operation_export.md) - CSV/PDF download of a filtered operation list

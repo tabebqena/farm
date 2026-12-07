@@ -1,67 +1,34 @@
-"""Operation list view.
+"""Operation list views.
 
 :class:`OperationListView` renders the paginated, filterable list of operations
-for an entity.
+for an entity; :class:`AllOperationsListView` does the same for the whole
+ledger. Filtering (date range + operation-type badges) lives in
+:mod:`apps.app_operation.filtering` so the CSV/PDF exports answer exactly the
+same query.
 """
 
 from django.conf import settings
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.db.models import Q
 from django.shortcuts import render
-from django.utils.dateparse import parse_date
 from django.views import View
 
 from apps.app_base.logging_utils import logger
 from apps.app_base.navigation import set_entity_navigation
-from farm.shortcuts import get_object_or_404
 from apps.app_entity.models import Entity
+from apps.app_operation.filtering import (
+    apply_filters,
+    available_type_choices,
+    cast_operations,
+    parse_filters,
+    querystring_without_page,
+)
 from apps.app_operation.models.operation import Operation
-from apps.app_operation.models.operation_type import OperationType
-from apps.app_operation.models.proxies import PROXY_MAP
-
-# Operation types hidden from the list while no type is explicitly selected in
-# the badge filter. Consumption rows are high-volume feed/medicine write-offs
-# and would otherwise drown the financial operations in the history. Their
-# badge stays available (unselected by default), so clicking it brings them
-# back, alone or with other types.
-DEFAULT_HIDDEN_TYPES = (OperationType.CONSUMPTION,)
+from farm.shortcuts import get_object_or_404
 
 
 class _OperationListMixin:
-    """Shared filtering and date-group helpers for operation list views."""
-
-    @staticmethod
-    def _parse_filters(request, available_types):
-        """Read and validate date-range and operation-type filters from GET.
-
-        The type filter is a badge row: when nothing has been submitted every
-        available type except :data:`DEFAULT_HIDDEN_TYPES` is selected, which
-        hides consumption operations by default while keeping the badge
-        available. Once the form is applied (``types_filter=1``) or an explicit
-        ``types`` list is present, exactly the submitted set is used — so
-        turning every badge off shows no operations instead of falling back to
-        the default.
-        """
-        valid_types = set(OperationType.values)
-        requested_types = [
-            value
-            for value in request.GET.getlist("types")
-            if value in valid_types
-        ]
-        explicit = bool(requested_types) or request.GET.get("types_filter") == "1"
-        selected_types = (
-            requested_types
-            if explicit
-            else sorted(set(available_types) - set(DEFAULT_HIDDEN_TYPES))
-        )
-        return {
-            "date_from": parse_date(request.GET.get("date_from", "")),
-            "date_to": parse_date(request.GET.get("date_to", "")),
-            "types": selected_types,
-            "types_provided": explicit,
-            "date_from_raw": request.GET.get("date_from", ""),
-            "date_to_raw": request.GET.get("date_to", ""),
-        }
+    """Shared date-group helpers for operation list views."""
 
     @staticmethod
     def _annotate_period_headers(operations):
@@ -112,38 +79,16 @@ class OperationListView(_OperationListMixin, View):
 
         # Available operation types for the filter: the ones this entity actually
         # has, mapped to their human-readable labels, alphabetically sorted.
-        type_labels = dict(OperationType.choices)
-        available_types = set(
-            entity_operations.values_list("operation_type", flat=True).distinct()
-        )
-        operation_type_choices = sorted(
-            (
-                {"value": value, "label": type_labels.get(value, value)}
-                for value in available_types
-            ),
-            key=lambda choice: choice["label"],
+        available_types, operation_type_choices = available_type_choices(
+            entity_operations
         )
 
-        filters = self._parse_filters(request, available_types)
-        filtered_operations = entity_operations.filter(
-            operation_type__in=filters["types"]
-        )
-        if filters["date_from"]:
-            filtered_operations = filtered_operations.filter(
-                date__gte=filters["date_from"]
-            )
-        if filters["date_to"]:
-            filtered_operations = filtered_operations.filter(
-                date__lte=filters["date_to"]
-            )
+        filters = parse_filters(request, available_types)
+        filtered_operations = apply_filters(entity_operations, filters)
 
-        all_operations = filtered_operations.order_by("-date", "-created_at")
-        logger.debug(f"Operations query executed | count={all_operations.count()}")
+        logger.debug(f"Operations query executed | count={filtered_operations.count()}")
 
-        proxy_operations = [
-            PROXY_MAP.get(op.operation_type, Operation).objects.get(pk=op.pk)
-            for op in all_operations
-        ]
+        proxy_operations = cast_operations(filtered_operations)
         logger.debug(
             f"Operations loaded | count={len(proxy_operations)} | "
             f"entity_id={entity_person.id}"
@@ -170,9 +115,7 @@ class OperationListView(_OperationListMixin, View):
         page_operations = self._annotate_period_headers(page_obj.object_list)
 
         # Preserve active filters across pagination links.
-        query_params = request.GET.copy()
-        query_params.pop("page", None)
-        querystring = query_params.urlencode()
+        querystring = querystring_without_page(request)
 
         # Replace the ambiguous "Entity" navigation label with the entity's display name
         set_entity_navigation(request, entity_person)
@@ -205,41 +148,22 @@ class AllOperationsListView(_OperationListMixin, View):
 
         # Available operation types: the ones present in the ledger, mapped to
         # their human-readable labels, alphabetically sorted.
-        type_labels = dict(OperationType.choices)
-        available_types = set(
-            all_operations.values_list("operation_type", flat=True).distinct()
-        )
-        operation_type_choices = sorted(
-            (
-                {"value": value, "label": type_labels.get(value, value)}
-                for value in available_types
-            ),
-            key=lambda choice: choice["label"],
+        available_types, operation_type_choices = available_type_choices(
+            all_operations
         )
 
-        filters = self._parse_filters(request, available_types)
-        filtered_operations = all_operations.filter(
-            operation_type__in=filters["types"]
-        )
-        if filters["date_from"]:
-            filtered_operations = filtered_operations.filter(
-                date__gte=filters["date_from"]
-            )
-        if filters["date_to"]:
-            filtered_operations = filtered_operations.filter(
-                date__lte=filters["date_to"]
-            )
+        filters = parse_filters(request, available_types)
+        filtered_operations = apply_filters(all_operations, filters)
 
-        ordered_operations = filtered_operations.order_by("-date", "-created_at")
         logger.debug(
-            f"All-operations query executed | count={ordered_operations.count()}"
+            f"All-operations query executed | count={filtered_operations.count()}"
         )
 
         # Re-cast each row to its proxy subclass so per-type settlement and
         # display behaviour works outside an entity-scoped queryset.
         operations = [
             {"operation": op, **op.settlement_summary()}
-            for op in ordered_operations.cast()
+            for op in cast_operations(filtered_operations)
         ]
 
         paginator = Paginator(operations, 25)
@@ -256,9 +180,7 @@ class AllOperationsListView(_OperationListMixin, View):
         page_operations = self._annotate_period_headers(page_obj.object_list)
 
         # Preserve active filters across pagination links.
-        query_params = request.GET.copy()
-        query_params.pop("page", None)
-        querystring = query_params.urlencode()
+        querystring = querystring_without_page(request)
 
         context = {
             "operations": page_operations,

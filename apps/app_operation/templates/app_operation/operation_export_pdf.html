@@ -1,0 +1,117 @@
+{% load i18n %}
+{% get_current_language as LANGUAGE_CODE %}
+<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE }}" {% if LANGUAGE_CODE == 'ar' %}dir="rtl"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }}</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 12mm 10mm 16mm 10mm;
+      @bottom-right {
+        content: "{% trans 'Page' %} " counter(page) " / " counter(pages);
+        font-family: "DejaVu Sans", sans-serif;
+        font-size: 8pt;
+        color: #6c757d;
+      }
+    }
+
+    body {
+      font-family: "DejaVu Sans", sans-serif;
+      font-size: 8.5pt;
+      color: #212529;
+    }
+
+    h1 {
+      font-size: 15pt;
+      margin: 0 0 4px;
+    }
+
+    table.meta {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 10px;
+      font-size: 8pt;
+    }
+
+    table.meta td {
+      padding: 1.5px 6px;
+      vertical-align: top;
+    }
+
+    table.meta td.label {
+      width: 110px;
+      color: #6c757d;
+      font-weight: 700;
+    }
+
+    table.data {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    table.data th,
+    table.data td {
+      border-bottom: 0.5pt solid #dee2e6;
+      padding: 3px 5px;
+      vertical-align: top;
+      text-align: start;
+    }
+
+    table.data th {
+      background: #f1f3f5;
+      font-size: 8pt;
+    }
+
+    table.data tfoot td {
+      border-top: 1pt solid #adb5bd;
+      font-weight: 700;
+    }
+
+    table.data tbody tr:nth-child(even) td {
+      background: #fbfbfb;
+    }
+  </style>
+</head>
+<body>
+  <h1>{{ title }}</h1>
+
+  <table class="meta">
+    <tbody>
+      {% for label, value in metadata %}
+      <tr>
+        <td class="label">{{ label }}</td>
+        <td>{{ value }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <table class="data">
+    <thead>
+      <tr>
+        {% for column in columns %}<th>{{ column }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% for cell in row %}<td>{{ cell }}</td>{% endfor %}
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="{{ columns|length }}">{% trans 'No operations found.' %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      {% for footer in footer %}
+      <tr>
+        {% for cell in footer %}<td>{{ cell }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tfoot>
+  </table>
+</body>
+</html>

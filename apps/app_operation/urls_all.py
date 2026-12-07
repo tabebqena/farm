@@ -15,4 +15,14 @@ urlpatterns = [
         views.AllOperationsListView.as_view(),
         name="all_operations_list_view",
     ),
+    path(
+        "export/csv/",
+        views.AllOperationsExportCsvView.as_view(),
+        name="all_operations_export_csv_view",
+    ),
+    path(
+        "export/pdf/",
+        views.AllOperationsExportPdfView.as_view(),
+        name="all_operations_export_pdf_view",
+    ),
 ]

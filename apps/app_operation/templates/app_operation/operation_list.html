@@ -134,11 +134,19 @@
       </div>
 
       <!-- Actions -->
-      <div class="d-flex justify-content-end gap-2 mt-3">
+      <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
         <a href="{% url 'operation_list_view' entity_person.pk %}"
           class="btn btn-outline-secondary btn-sm">
           <i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reset filters' %}
         </a>
+        <button type="submit" class="btn btn-outline-success btn-sm"
+          formaction="{% url 'operation_export_csv_view' entity_person.pk %}">
+          <i class="bi bi-filetype-csv me-1"></i>{% trans 'Export CSV' %}
+        </button>
+        <button type="submit" class="btn btn-outline-danger btn-sm"
+          formaction="{% url 'operation_export_pdf_view' entity_person.pk %}">
+          <i class="bi bi-filetype-pdf me-1"></i>{% trans 'Export PDF' %}
+        </button>
         <button type="submit" class="btn btn-primary btn-sm">
           <i class="bi bi-funnel me-1"></i>{% trans 'Apply filters' %}
         </button>
