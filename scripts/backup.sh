@@ -6,7 +6,7 @@
 #
 #   PATH=/usr/local/bin:/usr/bin:/bin
 #   MAILTO=you@example.com
-#   30 2 * * * /home/farm/farm-hisab/scripts/backup.sh
+#   30 2 * * * /home/<deploy-user>/farm-hisab/scripts/backup.sh
 #
 # Each run creates one dated folder under FARM_BACKUP_DIR, copies it to the
 # rclone remote, verifies the upload and then prunes old folders on both sides
@@ -253,6 +253,8 @@ fi
 DEST="$BACKUP_DIR/$NAME"
 docker cp "$CID:$CTR_OUT" "$DEST" >>"$LOG" 2>&1 ||
   fail "docker cp from the container failed"
+# docker cp keeps the container's modes (755); the database is private data.
+chmod -R go-rwx "$DEST" || fail "could not tighten permissions on $DEST"
 "${COMPOSE[@]}" exec -T web rm -rf "$CTR_OUT" >>"$LOG" 2>&1 ||
   log "warning: could not remove $CTR_OUT from the container"
 

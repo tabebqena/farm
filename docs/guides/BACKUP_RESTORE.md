@@ -107,8 +107,14 @@ crontab -e
 ```cron
 PATH=/usr/local/bin:/usr/bin:/bin
 MAILTO=you@example.com
-30 2 * * * /home/farm/farm-hisab/scripts/backup.sh
+30 2 * * * /home/<deploy-user>/farm-hisab/scripts/backup.sh
 ```
+
+Replace `<deploy-user>` with the account that owns the checkout and is in the
+`docker` group — check with `whoami` / `echo $HOME`. A wrong path here is
+completely silent: cron simply runs a file that does not exist, so no backup,
+no log and no mail appear. Confirm with `ls -l "$HOME/farm-hisab/scripts/backup.sh"`
+before walking away.
 
 The script is silent on success and prints the failure plus the last log lines on
 error, so cron mails only when something breaks. `MAILTO` needs a working MTA on
@@ -193,6 +199,9 @@ migration):
 ```bash
 latest="$(ls -d ~/farm-backups/farm-* | tail -n1)"
 ./scripts/restore.sh --check "$latest"
+
+# The schedule itself: if this prints the file, cron has not run for over a day.
+find ~/farm-backups/last-run.txt -mtime +1 -print
 ```
 
 Expected: `integrity_check: ok`, `foreign_key_check: ok`, and operation/transaction

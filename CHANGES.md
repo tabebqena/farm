@@ -15,6 +15,21 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-09 — Backup cron path fix
+
+### Fixed
+- Corrected the cron example: it used `/home/farm/farm-hisab/scripts/backup.sh`
+  while the deploy user is `dr`, so the scheduled job pointed at a file that did
+  not exist and failed silently. The docs now say `/home/<deploy-user>/...` and
+  spell out how to confirm the path.
+- Backup folders created by `docker cp` inherited the container's `755` mode,
+  leaving the database world-readable on the host; `scripts/backup.sh` now runs
+  `chmod -R go-rwx` on each new folder.
+- Added the one-line scheduler check to the verification drill
+  (`find ~/farm-backups/last-run.txt -mtime +1 -print`).
+
+---
+
 ## 2026-12-08 — Read-only accounts
 
 ### Added
