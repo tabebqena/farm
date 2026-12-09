@@ -27,6 +27,10 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
   `chmod -R go-rwx` on each new folder.
 - Added the one-line scheduler check to the verification drill
   (`find ~/farm-backups/last-run.txt -mtime +1 -print`).
+- Recorded the executable bit for `scripts/backup.sh`, `scripts/restore.sh` and
+  `scripts/deploy.sh` in the repository (they were stored `100644`, so a fresh
+  clone produced non-executable scripts and `./scripts/...` failed with
+  "Permission denied").
 
 ---
 
