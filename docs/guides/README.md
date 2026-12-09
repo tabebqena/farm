@@ -3,6 +3,7 @@
 ## Guides
 - [Access Control](ACCESS_CONTROL.md) - Staff (writers) vs read-only accounts and their enforcement
 - [Model Conventions](MODEL_CONVENTIONS.md) - Soft delete & mandatory `on_delete=PROTECT`
+- [Money & quantity precision](MONEY_PRECISION.md) - Four-decimal storage, rounding boundaries, invoice tolerance
 - [Backup & Restore](BACKUP_RESTORE.md) - Scheduled DB + media backups to Google Drive, restore runbook
 - [Period Features Summary](PERIOD_FEATURE_SUMMARY.md) - Features and period functionality
 

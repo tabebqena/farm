@@ -29,11 +29,33 @@
    *  keep attributes but lose the WeakMap entry, so formset clones re-init. */
   const instances = new WeakMap();
 
-  function cleanForServer(raw) {
-    if (raw === '' || raw === null || raw === undefined) return '0.00';
+  /** Stored precision: mirrors settings.MONEY_PLACES / QUANTITY_PLACES. */
+  const DEFAULT_SCALE = 4;
+
+  /**
+   * Decimal places for an input: an explicit `data-scale`, else the decimals in
+   * its `step` (step="1" -> 0, step="0.0001" -> 4), else the default.
+   */
+  function resolveScale(input) {
+    const explicit = input.dataset ? input.dataset.scale : undefined;
+    if (explicit !== undefined && explicit !== '' && !isNaN(parseInt(explicit, 10))) {
+      return Math.max(0, Math.min(DEFAULT_SCALE, parseInt(explicit, 10)));
+    }
+    const step = input.getAttribute && input.getAttribute('step');
+    if (step && step.indexOf('.') !== -1) {
+      return Math.min(DEFAULT_SCALE, step.split('.')[1].length);
+    }
+    if (step && !isNaN(parseFloat(step)) && parseFloat(step) >= 1) return 0;
+    return DEFAULT_SCALE;
+  }
+
+  function cleanForServer(raw, scale) {
+    const digits = scale === undefined ? DEFAULT_SCALE : scale;
+    const zero = (0).toFixed(digits);
+    if (raw === '' || raw === null || raw === undefined) return zero;
     const n = Number(String(raw).replace(/,/g, ''));
-    if (!isFinite(n)) return '0.00';
-    return n.toFixed(2);
+    if (!isFinite(n)) return zero;
+    return n.toFixed(digits);
   }
 
   function resolve(elOrId) {
@@ -49,6 +71,7 @@
       this.readOnly = input.readOnly || input.hasAttribute('readonly');
       this.hiddenInput = null;
       this.mask = null;
+      this.scale = resolveScale(input);
 
       if (!this.originalName) {
         console.warn('Amount input missing name attribute:', input);
@@ -128,10 +151,11 @@
     setupMask() {
       this.mask = IMask(this.visibleInput, {
         mask: Number,
-        scale: 2,
+        scale: this.scale,
         thousandsSeparator: ',',
         radix: '.',
-        padFractionalZeros: true,
+        // Four-decimal fields stay unpadded: "5" reads better than "5.0000".
+        padFractionalZeros: this.scale <= 2,
         normalizeZeros: true,
         signed: false,
       });
@@ -156,16 +180,16 @@
 
     initialiseValue() {
       const raw = (this.visibleInput.value || '').trim();
-      const normalised = raw === '' ? '0.00' : cleanForServer(raw);
+      const normalised = cleanForServer(raw, this.scale);
       this.mask.value = normalised;
       this.syncHidden(this.mask.unmaskedValue);
     }
 
     onBlur() {
       if (!this.mask) return;
-      this.mask.updateOptions({ padFractionalZeros: true });
+      this.mask.updateOptions({ padFractionalZeros: this.scale <= 2 });
       const raw = this.mask.unmaskedValue;
-      this.mask.value = raw === '' ? '0.00' : cleanForServer(raw);
+      this.mask.value = cleanForServer(raw, this.scale);
       this.syncHidden(this.mask.unmaskedValue);
     }
 
@@ -173,7 +197,7 @@
       const current = Number(this.mask.unmaskedValue) || 0;
       let next = current + delta;
       if (next < 0) next = 0;
-      this.setValue(next.toFixed(2));
+      this.setValue(next.toFixed(this.scale));
       this.visibleInput.focus();
       this.visibleInput.select();
     }
@@ -181,13 +205,13 @@
     setValue(value) {
       const isEmpty = value === '' || value === null || value === undefined;
       const num = isEmpty ? null : Number(String(value).replace(/,/g, ''));
-      this.mask.updateOptions({ padFractionalZeros: true });
+      this.mask.updateOptions({ padFractionalZeros: this.scale <= 2 });
       if (num === null || !isFinite(num)) {
         this.mask.value = '';
         this.syncHidden('');
       } else {
-        this.mask.value = num.toFixed(2);
-        this.syncHidden(num.toFixed(2));
+        this.mask.value = num.toFixed(this.scale);
+        this.syncHidden(num.toFixed(this.scale));
       }
       this.visibleInput.dispatchEvent(new Event('input', { bubbles: true }));
       this.visibleInput.dispatchEvent(new Event('change', { bubbles: true }));
@@ -196,12 +220,12 @@
     getStep() {
       const step = this.visibleInput.getAttribute('step');
       if (step && !isNaN(parseFloat(step))) return parseFloat(step);
-      return 0.01;
+      return Math.pow(10, -this.scale);
     }
 
     syncHidden(raw) {
       if (!this.hiddenInput) return;
-      const value = cleanForServer(raw);
+      const value = cleanForServer(raw, this.scale);
       if (this.hiddenInput.value === value) return;
       this.hiddenInput.value = value;
       this.hiddenInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -228,11 +252,11 @@
 
     getValue(elOrId) {
       const el = resolve(elOrId);
-      if (!el) return '0.00';
+      if (!el) return '0.0000';
       if (el.type === 'hidden') return el.value;
       const inst = instances.get(el);
       if (inst && inst.hiddenInput) return inst.hiddenInput.value;
-      return cleanForServer(el.value);
+      return cleanForServer(el.value, resolveScale(el));
     },
 
     getNumber(elOrId) {

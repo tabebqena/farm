@@ -59,7 +59,7 @@
 
             // Update the standalone total-amount input (present only when no formset)
             if (totalAmountInput) {
-                window.AmountInput.setValue(totalAmountInput, grandTotal.toFixed(2));
+                window.AmountInput.setValue(totalAmountInput, grandTotal.toFixed(4));
             }
         }
 

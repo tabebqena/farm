@@ -17,7 +17,8 @@ from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 
 from apps.app_entity.models import Entity
-from apps.app_operation.amounts import TOLERANCE, line_total
+from apps.app_base.money import invoice_tolerance
+from apps.app_operation.amounts import line_total
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +176,7 @@ class Wizard:
 
         items_total = sum_item_totals(raw_items)
         difference = total_amount - items_total
-        submit_enabled = abs(difference) <= TOLERANCE
+        submit_enabled = abs(difference) <= invoice_tolerance()
         counterpart = self.resolve_step1_display(session).get(self.counterpart_field)
 
         return render(

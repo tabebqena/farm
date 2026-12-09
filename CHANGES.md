@@ -15,6 +15,42 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-09 — Four-decimal money and invoice rounding tolerance
+
+### Changed
+- Every monetary amount and decimal quantity is now stored with **four** decimal
+  places (`decimal_places=4`, `max_digits` + 2 to keep the integer range):
+  `Operation` / `Transaction` / `Adjustment` / `ExpenseLine` amounts, invoice line
+  and product unit prices, item-adjustment prices and quantities, movement
+  quantities, capital-valuation values, and category limits. The precision lives
+  in one place — `apps/app_base/money.py` — so a column can never drift from its
+  twin in another table.
+- `line_total()` rounds half-up to the new money quantum (`0.0001`) instead of
+  cents, so `2000 × 16.385` records exactly `32,770.0000` with no difference to
+  resolve (previously the price had to be rounded to `16.39`, leaving a 10.00 gap
+  the wizard refused to submit).
+- The invoice gate and `_validate_item_totals` share one configurable tolerance,
+  `settings.INVOICE_ROUNDING_TOLERANCE` (default `0.05`, was a hard-coded `0.01`).
+  The invoice page still shows the residual when there is one.
+- Money display (`|money`, `FarmMoney`) renders a minimum of two and a maximum of
+  four decimals with trailing zeros trimmed; CSV exports use four fixed decimals.
+- Amount inputs accept four decimals (`step="0.0001"`); `IMask` derives its scale
+  from the field's `step`, and quantity inputs with `step="1"` stay integers.
+
+### Fixed
+- SQL-side aggregates (`Sum`, `Case`) are rounded to the money/quantity quantum at
+  every boundary (`effective_amount`, settled/repayment totals, payables,
+  receivables, period totals, report sums, moved quantities). SQLite returns
+  aggregates as floats, so a balance could previously carry residue such as
+  `16.384999999999999` and fail an exact comparison.
+
+### Docs
+- Added [`docs/guides/MONEY_PRECISION.md`](docs/guides/MONEY_PRECISION.md)
+  (precision constants, rounding boundaries, SQLite/PostgreSQL notes, migration
+  steps) and updated the purchase/sale/financial-report specs.
+
+---
+
 ## 2026-12-09 — Backup cron path fix
 
 ### Fixed

@@ -16,6 +16,7 @@ Two access styles are provided:
 from datetime import date as _today
 from decimal import Decimal
 
+from apps.app_base.money import MONEY_PLACES, MONEY_QUANTUM, QUANTITY_PLACES
 from apps.app_operation.models.operation_type import OperationType
 
 _INBOUND_TYPES = (OperationType.PURCHASE, OperationType.BIRTH)
@@ -130,7 +131,7 @@ def _movement_sign_case():
             then=-F("quantity"),
         ),
         default=Value(Decimal("0.00")),
-        output_field=DecimalField(max_digits=12, decimal_places=2),
+        output_field=DecimalField(max_digits=14, decimal_places=QUANTITY_PLACES),
     )
 
 
@@ -195,7 +196,7 @@ def capital_delta(product, as_of=None) -> Decimal:
             if valued > 0
             else Decimal("0.00")
         )
-    return total.quantize(Decimal("0.01"))
+    return total.quantize(MONEY_QUANTUM)
 
 
 def movement_state(product, as_of=None) -> dict:
@@ -256,8 +257,8 @@ def _capital_subquery(as_of=None):
         ProductCapitalValuation,
     )
 
-    qty_field = DecimalField(max_digits=12, decimal_places=2)
-    money_field = DecimalField(max_digits=15, decimal_places=2)
+    qty_field = DecimalField(max_digits=14, decimal_places=QUANTITY_PLACES)
+    money_field = DecimalField(max_digits=17, decimal_places=MONEY_PLACES)
 
     moved_qty = InventoryMovementLine.objects.filter(
         _active_lines_filter(),
@@ -314,8 +315,8 @@ def _annotated_products(entity, as_of=None):
 
     from apps.app_inventory.models import Product
 
-    qty_field = DecimalField(max_digits=12, decimal_places=2)
-    money_field = DecimalField(max_digits=15, decimal_places=2)
+    qty_field = DecimalField(max_digits=14, decimal_places=QUANTITY_PLACES)
+    money_field = DecimalField(max_digits=17, decimal_places=MONEY_PLACES)
     return (
         Product.objects.filter(entity=entity)
         .select_related("product_template")
@@ -449,7 +450,7 @@ def pending_items(entity=None, as_of=None):
 
     from apps.app_inventory.models import InvoiceItem
 
-    qty_field = DecimalField(max_digits=12, decimal_places=2)
+    qty_field = DecimalField(max_digits=14, decimal_places=QUANTITY_PLACES)
     issued_qty = Case(
         When(operation__operation_type__in=_INBOUND_TYPES, then=F("quantity")),
         default=-F("quantity"),

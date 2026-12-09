@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load i18n audit_tags %}
+{% load i18n audit_tags money %}
 
 {% block title %}
   {% trans 'Product' %}#{{ product.pk }}
@@ -237,7 +237,7 @@
           </div>
           <div class="card-body">
             <div class="text-center mb-3">
-              <div class="display-4 fw-bold text-success">{{ product.current_value }}</div>
+              <div class="display-4 fw-bold text-success">{{ product.current_value|money }}</div>
               <p class="text-muted mb-0">
                 {% trans 'Registered Value' %}
               </p>

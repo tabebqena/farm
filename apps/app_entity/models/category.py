@@ -11,6 +11,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 
 from apps.app_base.models import BaseModel
+from apps.app_base.money import MONEY_PLACES
 
 
 
@@ -74,8 +75,8 @@ class FinancialCategoriesEntitiesRelations(BaseModel):
         related_name="entities_relations",
     )
     max_limit = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
+        max_digits=14,
+        decimal_places=MONEY_PLACES,
         default=Decimal("0.00"),
         validators=[MinValueValidator(Decimal("0.00"))],
     )

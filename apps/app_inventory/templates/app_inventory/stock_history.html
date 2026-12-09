@@ -266,9 +266,9 @@
                 {% for item in pending_inbound_items %}
                   <tr>
                     <td>{{ item.product_template__name }}</td>
-                    <td class="text-end">{{ item.issued_qty|floatformat:2 }}</td>
-                    <td class="text-end">{{ item.moved_qty|floatformat:2 }}</td>
-                    <td class="text-end fw-bold text-warning">{{ item.pending_qty|floatformat:2 }}</td>
+                    <td class="text-end">{{ item.issued_qty|floatformat:"-4" }}</td>
+                    <td class="text-end">{{ item.moved_qty|floatformat:"-4" }}</td>
+                    <td class="text-end fw-bold text-warning">{{ item.pending_qty|floatformat:"-4" }}</td>
                     <td>{{ item.operation__date }}</td>
                     <td>
                       <a href="{% url 'operation_detail_view' item.operation__id %}" class="btn btn-sm btn-outline-primary">{% trans 'View' %}</a>
@@ -324,9 +324,9 @@
                 {% for item in pending_outbound_items %}
                   <tr>
                     <td>{{ item.product_template__name }}</td>
-                    <td class="text-end">{{ item.issued_qty|floatformat:2 }}</td>
-                    <td class="text-end">{{ item.moved_qty|floatformat:2 }}</td>
-                    <td class="text-end fw-bold text-danger">{{ item.pending_qty|floatformat:2 }}</td>
+                    <td class="text-end">{{ item.issued_qty|floatformat:"-4" }}</td>
+                    <td class="text-end">{{ item.moved_qty|floatformat:"-4" }}</td>
+                    <td class="text-end fw-bold text-danger">{{ item.pending_qty|floatformat:"-4" }}</td>
                     <td>{{ item.operation__date }}</td>
                     <td>
                       {% if item.operation__operation_type == 'SALE' and can_write %}

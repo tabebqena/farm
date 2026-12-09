@@ -104,7 +104,7 @@
               </div>
               <div class="col-5 col-md-4">
                 <label class="form-label small text-muted mb-1">{% trans 'Unit Price' %}</label>
-                <input type="number" name="{{ item_form.unit_price.html_name }}" class="form-control form-control-sm amount-input price-input{% if item_form.unit_price.errors %} is-invalid{% endif %}" step="0.01" value="{{ item_form.unit_price.value|default:'' }}" placeholder="0.00" inputmode="decimal" required />
+                <input type="number" name="{{ item_form.unit_price.html_name }}" class="form-control form-control-sm amount-input price-input{% if item_form.unit_price.errors %} is-invalid{% endif %}" step="0.0001" value="{{ item_form.unit_price.value|default:'' }}" placeholder="0.00" inputmode="decimal" required />
                 {% if item_form.unit_price.errors %}
                   <div class="invalid-feedback d-block small text-danger">
                     <i class="bi bi-exclamation-circle me-1"></i>{% for e in item_form.unit_price.errors %}

@@ -16,6 +16,7 @@ from django.db.models import Q, Sum
 
 from apps.app_base.mixins import ImmutableMixin
 from apps.app_base.models import BaseModel
+from apps.app_base.money import quantize_money
 
 
 def is_date_in_closed_period(entity, value) -> bool:
@@ -173,9 +174,11 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
         )
         if date_lte is not None:
             filters["date__date__lte"] = date_lte
-        return Transaction.objects.filter(**filters).aggregate(total=Sum("amount"))[
-            "total"
-        ] or Decimal("0.00")
+        return quantize_money(
+            Transaction.objects.filter(**filters).aggregate(total=Sum("amount"))[
+                "total"
+            ]
+        ) or Decimal("0.00")
 
     def _outgoing_tx_sum(self, types, date_lte=None) -> Decimal:
         """
@@ -191,9 +194,11 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
         )
         if date_lte is not None:
             filters["date__date__lte"] = date_lte
-        return Transaction.objects.filter(**filters).aggregate(total=Sum("amount"))[
-            "total"
-        ] or Decimal("0.00")
+        return quantize_money(
+            Transaction.objects.filter(**filters).aggregate(total=Sum("amount"))[
+                "total"
+            ]
+        ) or Decimal("0.00")
 
     @property
     def previous_balance(self) -> Decimal:

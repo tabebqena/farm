@@ -27,6 +27,12 @@ from apps.app_base.mixins import (
     OfficerMixin,
 )
 from apps.app_base.models import BaseModel, ReversableModel
+from apps.app_base.money import (
+    MONEY_PLACES,
+    MONEY_QUANTUM,
+    QUANTITY_PLACES,
+    quantize_quantity,
+)
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_transaction.models import TransactionType
 
@@ -210,7 +216,9 @@ class Adjustment(
         verbose_name=_("operation"),
     )
     type = models.CharField(_("type"), max_length=20, choices=AdjustmentType.choices)
-    amount = models.DecimalField(_("amount"), max_digits=20, decimal_places=2)
+    amount = models.DecimalField(
+        _("amount"), max_digits=22, decimal_places=MONEY_PLACES
+    )
     reason = models.TextField(_("reason"), blank=True)
     date = models.DateField(_("date"))
     officer = models.ForeignKey(
@@ -582,7 +590,7 @@ class InvoiceItemAdjustment(
         adj = Adjustment(
             operation=self.operation,
             type=adj_type,
-            amount=abs(total_delta).quantize(Decimal("0.01")),
+            amount=abs(total_delta).quantize(MONEY_QUANTUM),
             reason=self.reason,
             date=self.date,
             officer=self.officer,
@@ -716,10 +724,18 @@ class InvoiceItemAdjustmentLine(
         verbose_name=_("invoice item"),
     )
     new_quantity = models.DecimalField(
-        _("new quantity"), max_digits=10, decimal_places=2, null=True, blank=True
+        _("new quantity"),
+        max_digits=12,
+        decimal_places=QUANTITY_PLACES,
+        null=True,
+        blank=True,
     )
     new_unit_price = models.DecimalField(
-        _("new unit price"), max_digits=15, decimal_places=2, null=True, blank=True
+        _("new unit price"),
+        max_digits=17,
+        decimal_places=MONEY_PLACES,
+        null=True,
+        blank=True,
     )
 
     #: Batch number within the item adjustment: lines created in one action
@@ -865,12 +881,11 @@ class InvoiceItemAdjustmentLine(
 
             from apps.app_inventory.stock import active_lines_for_item
 
-            moved = (
+            moved = quantize_quantity(
                 active_lines_for_item(self.invoice_item).aggregate(
                     total=Sum("quantity")
                 )["total"]
-                or Decimal("0")
-            )
+            ) or Decimal("0")
             if self.new_quantity < moved:
                 raise ValidationError(
                     _(

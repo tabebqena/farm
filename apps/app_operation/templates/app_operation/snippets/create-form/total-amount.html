@@ -8,9 +8,9 @@
     <span class="input-group-text bg-{{ theme_color }} text-white border-{{ theme_color }}">{{ currency }}</span>
 
     {% if has_invoice or is_expense_lines %}
-      <input type="number" step="0.01" name="amount" id="id_total_amount" class="form-control border-{{ theme_color }} amount-input text-muted" value="{{ amount }}" placeholder="0.00" min="0" inputmode="decimal" readonly />
+      <input type="number" step="0.0001" name="amount" id="id_total_amount" class="form-control border-{{ theme_color }} amount-input text-muted" value="{{ amount }}" placeholder="0.00" min="0" inputmode="decimal" readonly />
     {% else %}
-      <input type="number" step="0.01" name="amount" id="id_total_amount" class="form-control border-{{ theme_color }} amount-input" value="{{ amount }}" placeholder="0.00" min="0" inputmode="decimal" required />
+      <input type="number" step="0.0001" name="amount" id="id_total_amount" class="form-control border-{{ theme_color }} amount-input" value="{{ amount }}" placeholder="0.00" min="0" inputmode="decimal" required />
     {% endif %}
   </div>
 </div>

@@ -146,8 +146,8 @@ def _short(value: str, limit: int) -> str:
 
 
 def _number(value: Decimal) -> str:
-    """Format a decimal with thousands separators and two places."""
-    return f"{value:,.2f}"
+    """Format a decimal with thousands separators and four places."""
+    return f"{value:,.4f}"
 
 
 def _object_label(obj: Any) -> str:

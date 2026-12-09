@@ -120,7 +120,7 @@
                                    class="form-control form-control-sm qty-input{% if line_form.quantity.errors %} is-invalid{% endif %}"
                                    min="0" max="0"
                                    value="{{ line_form.quantity.value|default:'' }}"
-                                   placeholder="0.00" inputmode="decimal" step="0.01" required />
+                                   placeholder="0.00" inputmode="decimal" step="0.0001" required />
                             {% if line_form.quantity.errors %}
                               <div class="invalid-feedback d-block small text-danger">
                                 <i class="bi bi-exclamation-circle me-1"></i>

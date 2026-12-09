@@ -193,8 +193,8 @@ class ColumnsAndCellsTest(SimpleTestCase):
         cells = export_cells(make_row(), entity_scope=True)
         self.assertEqual(cells[0], "2024-06-10")
         self.assertEqual(cells[2], "IN")
-        self.assertEqual(cells[7], "100.00")
-        self.assertEqual(cells[8], "100.00")
+        self.assertEqual(cells[7], "100.0000")
+        self.assertEqual(cells[8], "100.0000")
 
     def test_cells_render_missing_values_as_empty(self):
         cells = export_cells(
@@ -214,18 +214,18 @@ class ColumnsAndCellsTest(SimpleTestCase):
         footer = footer_cells(self.two_rows(), entity_scope=True)
         self.assertEqual(len(footer), 3)
         self.assertEqual(footer[0][6], "Total IN")
-        self.assertEqual(footer[0][7], "100.00")
+        self.assertEqual(footer[0][7], "100.0000")
         self.assertEqual(footer[1][6], "Total OUT")
-        self.assertEqual(footer[1][7], "40.00")
-        self.assertEqual(footer[2][8], "100.00")
-        self.assertEqual(footer[2][9], "0.00")
+        self.assertEqual(footer[1][7], "40.0000")
+        self.assertEqual(footer[2][8], "100.0000")
+        self.assertEqual(footer[2][9], "0.0000")
 
     def test_global_footer(self):
         footer = footer_cells(self.two_rows(), entity_scope=False)
         self.assertEqual(len(footer), 2)
         self.assertEqual(footer[0][5], "Total amount")
-        self.assertEqual(footer[0][6], "140.00")
-        self.assertEqual(footer[1][7], "100.00")
+        self.assertEqual(footer[0][6], "140.0000")
+        self.assertEqual(footer[1][7], "100.0000")
 
     def test_pdf_footer_uses_currency(self):
         footer = pdf_footer(self.two_rows(), entity_scope=False)

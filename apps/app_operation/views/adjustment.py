@@ -23,6 +23,7 @@ from apps.app_adjustment.models import (
 )
 from apps.app_inventory.stock import active_lines_for_item
 from apps.app_base.logging_utils import audit_logger, logger
+from apps.app_base.money import quantize_quantity
 from apps.app_base.reversal import request_reversal, reversal_guard_error
 from apps.app_operation.models import Operation
 
@@ -245,10 +246,9 @@ class RecordItemAdjustmentView(View):
         for item in items:
             # Spec VA3: expose the already-moved quantity so the form can floor
             # the New Qty input and show it to the officer.
-            item.moved_qty = (
+            item.moved_qty = quantize_quantity(
                 active_lines_for_item(item).aggregate(total=Sum("quantity"))["total"]
-                or Decimal("0")
-            )
+            ) or Decimal("0")
 
         return operation, items, None
 

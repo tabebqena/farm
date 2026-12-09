@@ -6,6 +6,7 @@ external source as a one-shot transaction.
 
 from django.core.exceptions import ValidationError
 
+from apps.app_base.money import quantize_money
 from apps.app_entity.models import EntityType
 from apps.app_operation.models.operation import OneShotTransactionMixin, Operation
 from apps.app_transaction.transaction_type import TransactionType
@@ -127,20 +128,24 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
 
                 from apps.app_operation.models.operation_type import OperationType
 
-                total_funded = Operation.objects.filter(
-                    operation_type=OperationType.PROJECT_FUNDING,
-                    source=self.destination,
-                    destination=self.source,
-                    reversal_of__isnull=True,
-                    reversed_by__isnull=True,
-                ).aggregate(total=Sum("amount"))["total"] or D("0.00")
-                total_refunded = Operation.objects.filter(
-                    operation_type=OperationType.PROJECT_REFUND,
-                    source=self.source,
-                    destination=self.destination,
-                    reversal_of__isnull=True,
-                    reversed_by__isnull=True,
-                ).aggregate(total=Sum("amount"))["total"] or D("0.00")
+                total_funded = quantize_money(
+                    Operation.objects.filter(
+                        operation_type=OperationType.PROJECT_FUNDING,
+                        source=self.destination,
+                        destination=self.source,
+                        reversal_of__isnull=True,
+                        reversed_by__isnull=True,
+                    ).aggregate(total=Sum("amount"))["total"]
+                ) or D("0.00")
+                total_refunded = quantize_money(
+                    Operation.objects.filter(
+                        operation_type=OperationType.PROJECT_REFUND,
+                        source=self.source,
+                        destination=self.destination,
+                        reversal_of__isnull=True,
+                        reversed_by__isnull=True,
+                    ).aggregate(total=Sum("amount"))["total"]
+                ) or D("0.00")
                 net_refundable = total_funded - total_refunded
                 if self.amount > net_refundable:
                     raise ValidationError(

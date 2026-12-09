@@ -5,16 +5,20 @@
  * grouping, `.` decimal, `$` prefix read from `document.body.dataset.currency`.
  *
  *   FarmMoney.format(1234.5)        -> "E£ 1,234.50"
+ *   FarmMoney.format(16.385)        -> "E£ 16.385"
  *   FarmMoney.format(-1234.5)       -> "-E£ 1,234.50"
  *   FarmMoney.signed(5)             -> "+E£ 5.00"
  *   FarmMoney.plain(1234.5)         -> "1,234.50"
+ *
+ * Minimum two fraction digits, maximum four, mirroring the server-side
+ * `money` filter and the stored money precision.
  */
 (function () {
   'use strict';
 
   const numberFormatter = new Intl.NumberFormat('en-US', {
     minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 4,
   });
 
   function currencySymbol() {

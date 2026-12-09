@@ -26,12 +26,12 @@ class AccountingAdjustmentForm(LoggingFormMixin, forms.Form):
     amount = forms.DecimalField(
         label=_("Amount"),
         min_value=Decimal("0.01"),
-        decimal_places=2,
-        max_digits=20,
+        decimal_places=4,
+        max_digits=22,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "placeholder": "0.00",
                 "inputmode": "decimal",
             }

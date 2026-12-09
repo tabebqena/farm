@@ -7,6 +7,7 @@ valuation difference, updating inventory value through stock events.
 from django.core.exceptions import ValidationError
 
 from apps.app_base.batch import Origin
+from apps.app_base.money import MONEY_QUANTUM
 from apps.app_operation.models.operation import Operation, StockEventMixin
 from apps.app_operation.models.operation_type import OperationType
 
@@ -180,6 +181,9 @@ class CapitalValuationOperation(StockEventMixin, Operation):
 
         valuation = product.compute_valuation_delta(new_unit_price)
         delta = valuation["delta"]
+        # Materiality, not precision: revaluations smaller than one cent are
+        # treated as noise (``compute_valuation_delta`` divides stored values,
+        # so a zero change can still leave a long residue).
         if abs(delta) < Decimal("0.01"):
             return None
 
@@ -209,7 +213,7 @@ class CapitalValuationOperation(StockEventMixin, Operation):
         else:
             source, destination = project, system_entity
 
-        amount = abs(delta).quantize(Decimal("0.01"))
+        amount = abs(delta).quantize(MONEY_QUANTUM)
         with transaction.atomic():
             op = cls.create(
                 operation_type=op_type,
@@ -224,7 +228,7 @@ class CapitalValuationOperation(StockEventMixin, Operation):
             )
             entry = op.add_valuation(
                 product=product,
-                amount=delta.quantize(Decimal("0.01")),
+                amount=delta.quantize(MONEY_QUANTUM),
                 officer=officer,
                 origin=Origin.AUTO,
             )

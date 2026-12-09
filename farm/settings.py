@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
 import os
+from decimal import Decimal
 from pathlib import Path
 import sys
 import tempfile
@@ -396,6 +397,15 @@ MESSAGE_TAGS = {
 }
 
 CURRENCY_SYMBOL = "E£"
+
+# Accepted gap between a declared invoice total and the sum of its line totals.
+# The lines carry the full precision (4 dp), a paper total is usually 2 dp, so a
+# multi-line invoice can legitimately miss by a few tenths of a cent per line.
+# Anything larger is treated as a data-entry error. Money precision itself is
+# defined in apps/app_base/money.py — keep that and this in step.
+INVOICE_ROUNDING_TOLERANCE = Decimal(
+    env("INVOICE_ROUNDING_TOLERANCE", "0.05")
+)
 
 # Operation hard-delete grace window (hours). Within this window after creation,
 # the creating officer may permanently delete their own operation (a typo-undo).

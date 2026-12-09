@@ -1,23 +1,25 @@
 """Shared invoice arithmetic.
 
-A line amount is ``quantity × unit_price`` and is rounded half-up to two
-decimals *before* line amounts are summed. This matches how invoices are
-printed and how the ``money`` template filter renders amounts, so a many-line
-invoice cannot accumulate sub-cent fractions and drift away from its 2-decimal
-declared total.
+A line amount is ``quantity × unit_price`` and is rounded half-up to the stored
+money quantum (:data:`MONEY_QUANTUM`, four decimals) *before* line amounts are
+summed. This matches how invoices are printed and how the ``money`` template
+filter renders amounts, so a many-line invoice cannot accumulate sub-unit
+fractions and drift away from its declared total.
+
+The invoice tolerance lives in :func:`apps.app_base.money.invoice_tolerance` so
+the wizard gate and the model-level integrity check can never disagree.
 """
 
 from decimal import Decimal, ROUND_HALF_UP
 
-#: Smallest monetary unit used throughout the operation/inventory ledger.
-CENTS = Decimal("0.01")
+from apps.app_base.money import MONEY_QUANTUM
 
-#: Accepted difference between a declared total and the summed line amounts.
-TOLERANCE = Decimal("0.01")
+#: Backwards-compatible alias for the money quantum (``0.0001``).
+CENTS = MONEY_QUANTUM
 
 
 def line_total(quantity, unit_price) -> Decimal:
-    """Return ``quantity × unit_price`` rounded half-up to 2 decimals."""
+    """Return ``quantity × unit_price`` rounded half-up to the money quantum."""
     return (Decimal(str(quantity)) * Decimal(str(unit_price))).quantize(
-        CENTS, rounding=ROUND_HALF_UP
+        MONEY_QUANTUM, rounding=ROUND_HALF_UP
     )

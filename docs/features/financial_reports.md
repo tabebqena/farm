@@ -31,7 +31,7 @@ The reporting surface exposes **four accounting statements**, a **stock-inclusiv
 
 **Configuration / currency:**
 - Currency symbol: `settings.CURRENCY_SYMBOL` (default `"$"`) — every amount renders with this symbol.
-- Amounts are `Decimal`, rendered with two decimals (`floatformat:2`).
+- Amounts are `Decimal` at the four-decimal storage precision, rendered with the `money` filter (minimum two, maximum four decimals; see [Money & quantity precision](../guides/MONEY_PRECISION.md)).
 - Virtual entities (world / system) have **no reports** — they are bookkeeping counters, not reportable subjects.
 
 ---

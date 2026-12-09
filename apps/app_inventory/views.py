@@ -17,6 +17,7 @@ from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import logger
+from apps.app_base.money import MONEY_QUANTUM, quantize_quantity
 from apps.app_entity.models import Entity
 from apps.app_inventory.forms import InventoryMovementLineFormSet, ProductTemplateForm
 from apps.app_inventory.models import (
@@ -474,7 +475,7 @@ class QuickConsumeView(View):
                     operation_type=OperationType.CONSUMPTION,
                     source=entity,
                     destination=system_entity,
-                    amount=(quantity * unit_price).quantize(Decimal("0.01")),
+                    amount=(quantity * unit_price).quantize(MONEY_QUANTUM),
                     date=date,
                     description=description,
                     officer=request.user,
@@ -1182,12 +1183,11 @@ class RegisterDeferredMovementsView(View):
 
         from apps.app_inventory.stock import active_lines_for_item
 
-        already_moved = (
+        already_moved = quantize_quantity(
             active_lines_for_item(invoice_item).aggregate(total=Sum("quantity"))[
                 "total"
             ]
-            or Decimal("0.00")
-        )
+        ) or Decimal("0.00")
         return invoice_item.quantity - already_moved
 
     def _register_deferred_post(self, request, operation, form):

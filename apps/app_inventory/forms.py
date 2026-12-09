@@ -188,14 +188,14 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
             "quantity": forms.NumberInput(
                 attrs={
                     "class": "form-control form-control-sm amount-input qty-input",
-                    "step": "0.01",
+                    "step": "0.0001",
                     "inputmode": "decimal",
                 }
             ),
             "unit_price": forms.NumberInput(
                 attrs={
                     "class": "form-control form-control-sm amount-input price-input",
-                    "step": "0.01",
+                    "step": "0.0001",
                     "inputmode": "decimal",
                 }
             ),
@@ -458,14 +458,14 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
             "quantity": forms.NumberInput(
                 attrs={
                     "class": "form-control form-control-sm amount-input qty-input",
-                    "step": "0.01",
+                    "step": "0.0001",
                     "inputmode": "decimal",
                 }
             ),
             "unit_price": forms.NumberInput(
                 attrs={
                     "class": "form-control form-control-sm amount-input price-input",
-                    "step": "0.01",
+                    "step": "0.0001",
                     "inputmode": "decimal",
                 }
             ),
@@ -536,10 +536,10 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
                 )
                 step = template.minimum_quantity or Decimal("0.01")
                 self.product_limits[str(product.pk)] = {
-                    "available": f"{available:.2f}",
+                    "available": f"{available:.4f}",
                     "unit": template.default_unit,
-                    "step": f"{step:.2f}",
-                    "price": f"{product.unit_price:.2f}",
+                    "step": f"{step:.4f}",
+                    "price": f"{product.unit_price:.4f}",
                 }
             field.widget.product_limits = self.product_limits
             field.label_from_instance = self._consumption_label
@@ -554,7 +554,7 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
             name = f"{name} [{product.unique_id}]"
         return _("%(name)s — %(qty)s %(unit)s available") % {
             "name": name,
-            "qty": f"{available:.2f}",
+            "qty": f"{available:.4f}",
             "unit": product.product_template.default_unit,
         }
 
@@ -715,7 +715,7 @@ class InventoryMovementLineForm(LoggingFormMixin, forms.ModelForm):
             "quantity": forms.NumberInput(
                 attrs={
                     "class": "form-control form-control-sm amount-input",
-                    "step": "0.01",
+                    "step": "0.0001",
                     "placeholder": "0.00",
                     "inputmode": "decimal",
                 }
@@ -807,13 +807,13 @@ class DeferredMovementForm(LoggingFormMixin, forms.Form):
     )
     quantity = forms.DecimalField(
         label=_("Quantity to move"),
-        max_digits=10,
-        decimal_places=2,
+        max_digits=12,
+        decimal_places=4,
         min_value=Decimal("0.01"),
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control",
-                "step": "0.01",
+                "step": "0.0001",
                 "placeholder": "0.00",
             }
         ),

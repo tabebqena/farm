@@ -21,6 +21,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from .batch import Origin
+from .money import quantize_money
 
 if typing.TYPE_CHECKING:
     from apps.app_transaction.transaction_type import TransactionType
@@ -148,8 +149,10 @@ class AdjustableMixin(BaseModelMixin):
             dec=Sum("amount", filter=Q(type__in=reduction_types)),
         )
 
-        inc = stats["inc"] or Decimal("0.00")
-        dec = stats["dec"] or Decimal("0.00")
+        # SQLite hands aggregates back with float residue; round to the stored
+        # money quantum before the value is compared or saved anywhere.
+        inc = quantize_money(stats["inc"] or Decimal("0.00"))
+        dec = quantize_money(stats["dec"] or Decimal("0.00"))
 
         return base_val + inc - dec
 
@@ -397,13 +400,19 @@ class LinkedPaymentTransactionMixin(
         valid_txs = valid_txs.filter(type=self._payment_transaction_type)
         # We define 'settlement' as money moving toward the Receiver
         # from the Payer as defined in the document.
-        to_receiver = valid_txs.filter(target=self.payment_target_fund).aggregate(
-            total=Sum(self._amount_field_name)
-        )["total"] or Decimal("0.00")
+        to_receiver = quantize_money(
+            valid_txs.filter(target=self.payment_target_fund).aggregate(
+                total=Sum(self._amount_field_name)
+            )["total"]
+            or Decimal("0.00")
+        )
         # We define 'refund' as money moving back to the Payer
-        from_receiver = valid_txs.filter(source=self.payment_target_fund).aggregate(
-            total=Sum(self._amount_field_name)
-        )["total"] or Decimal("0.00")
+        from_receiver = quantize_money(
+            valid_txs.filter(source=self.payment_target_fund).aggregate(
+                total=Sum(self._amount_field_name)
+            )["total"]
+            or Decimal("0.00")
+        )
 
         return to_receiver - from_receiver
 
@@ -665,12 +674,18 @@ class LinkedRePaymentTransactionMixin(
             return Decimal("0")
         if hasattr(self, "_repayment_transaction_type"):
             valid_txs = valid_txs.filter(type=self._repayment_transaction_type)
-        to_source = valid_txs.filter(target=self.payment_source_fund).aggregate(
-            total=Sum(self._tx_amount_field_name)
-        )["total"] or Decimal("0.00")
-        from_source = valid_txs.filter(source=self.payment_source_fund).aggregate(
-            total=Sum(self._tx_amount_field_name)
-        )["total"] or Decimal("0.00")
+        to_source = quantize_money(
+            valid_txs.filter(target=self.payment_source_fund).aggregate(
+                total=Sum(self._tx_amount_field_name)
+            )["total"]
+            or Decimal("0.00")
+        )
+        from_source = quantize_money(
+            valid_txs.filter(source=self.payment_source_fund).aggregate(
+                total=Sum(self._tx_amount_field_name)
+            )["total"]
+            or Decimal("0.00")
+        )
         return to_source - from_source
 
     @property

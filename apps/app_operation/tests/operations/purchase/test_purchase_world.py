@@ -140,6 +140,29 @@ class WorldPurchaseCreateTest(BaseOperationTestCase):
         self.assertTrue(op.is_fully_settled)
         self.assertEqual(op.amount_remaining_to_settle, Decimal("0.00"))
 
+    def test_create_from_session_three_decimal_price_is_exact(self):
+        """2000 × 16.385 books 32,770.0000 and settles in full — no residue.
+
+        Before four-decimal money the price had to be rounded to 16.39, the
+        items total became 32,780 and the wizard refused to submit a declared
+        32,770. The exact figure now needs no adjustment (which a World
+        purchase would reject anyway).
+        """
+        session = _session(
+            self.world,
+            Decimal("32770.0000"),
+            [_item(self.template.pk, quantity="2000", unit_price="16.385")],
+            amount_paid="32770.0000",
+        )
+        op = PurchaseOperation.create_from_session(
+            project=self.project, session_data=session, officer=self.officer
+        )
+
+        self.assertEqual(op.amount, Decimal("32770.0000"))
+        self.assertEqual(op.items.get().unit_price, Decimal("16.3850"))
+        self.assertEqual(op.amount_remaining_to_settle, Decimal("0.0000"))
+        self.assertTrue(op.is_fully_settled)
+
     def test_create_from_session_zero_payment_rejected(self):
         session = _session(
             self.world,

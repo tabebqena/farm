@@ -5,15 +5,21 @@ deliberately locale-independent (Western digits, ``,`` grouping, ``.`` decimal)
 so it matches the ``amount-input`` fields (IMask, en-US) in both the English and
 Arabic (RTL) layouts.
 
+Amounts are stored with :data:`apps.app_base.money.MONEY_PLACES` decimals. They
+render with a minimum of two and a maximum of four: whole cents stay readable
+(``1,234.50``) while a sub-cent figure keeps every digit it was entered with
+(``16.385``), so the displayed lines still add up to the displayed total.
+
 Usage::
 
     {% load money %}
-    {{ operation.amount|money }}            {# E£ 1,234,567.89 #}
-    {{ operation.amount|money_plain }}      {# 1,234,567.89 #}
+    {{ operation.amount|money }}            {# E£ 1,234.50 #}
+    {{ operation.amount|money_plain }}      {# 1,234.50 #}
     {{ delta|money_signed }}                {# +E£ 5.00 / -E£ 5.00 #}
     {{ value|money:'€' }}                   {# explicit symbol override #}
 
-``None``/blank/invalid values render as ``E£ 0.00`` and negatives as ``-E£ 1.00``.
+``None``/blank/invalid values render as ``E£ 0.00`` and negatives as
+``-E£ 1.00``.
 """
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -21,10 +27,11 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django import template
 from django.conf import settings
 
+from apps.app_base.money import MONEY_QUANTUM
+
 register = template.Library()
 
 DEFAULT_SYMBOL = "E£"
-_CENTS = Decimal("0.01")
 
 
 def _symbol(symbol=None):
@@ -50,14 +57,20 @@ def _to_decimal(value):
     return result
 
 
+def _quantized(value):
+    """*value* rounded half-up to the stored money quantum."""
+    return _to_decimal(value).quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+
+
 def _magnitude(number):
-    """Format ``abs(number)`` to 2 decimals with thousands grouping (half-up)."""
-    return format(abs(number).quantize(_CENTS, rounding=ROUND_HALF_UP), ",.2f")
+    """Format ``abs(number)`` with grouping, 2 decimals padded up to 4."""
+    integer, _, fraction = format(abs(number), ",.4f").partition(".")
+    return f"{integer}.{fraction.rstrip('0').ljust(2, '0')}"
 
 
 def _sign_and_magnitude(value):
-    """Return ``(negative, "1,234.56")`` for ``value``."""
-    number = _to_decimal(value)
+    """Return ``(negative, "1,234.56")`` for *value*."""
+    number = _quantized(value)
     return number < 0, _magnitude(number)
 
 
@@ -80,6 +93,6 @@ def money_plain(value, symbol=None):
 @register.filter
 def money_signed(value, symbol=None):
     """Render with an explicit leading sign: ``+$ 5.00`` / ``-$ 5.00``."""
-    number = _to_decimal(value)
+    number = _quantized(value)
     sign = "-" if number < 0 else "+"
     return f"{sign}{_symbol(symbol)} {_magnitude(number)}"

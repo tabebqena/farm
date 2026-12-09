@@ -21,6 +21,7 @@ from apps.app_base.batch import Origin
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
 from apps.app_base.models import BaseModel
+from apps.app_base.money import MONEY_PLACES, QUANTITY_PLACES, quantize_quantity
 from apps.app_operation.models.operation_type import OperationType
 
 
@@ -75,8 +76,8 @@ class ProductTemplate(BaseModel):
     )
     minimum_quantity = models.DecimalField(
         _("minimum quantity"),
-        max_digits=10,
-        decimal_places=2,
+        max_digits=12,
+        decimal_places=QUANTITY_PLACES,
         default=Decimal("1.00"),
         help_text=_(
             "Smallest allowed quantity increment. Used as the `step` attribute on number inputs in forms "
@@ -344,9 +345,11 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
     )
     description = models.TextField(_("description"), blank=True)
     quantity = models.DecimalField(
-        _("quantity"), max_digits=10, decimal_places=2, default=1
+        _("quantity"), max_digits=12, decimal_places=QUANTITY_PLACES, default=1
     )
-    unit_price = models.DecimalField(_("unit price"), max_digits=15, decimal_places=2)
+    unit_price = models.DecimalField(
+        _("unit price"), max_digits=17, decimal_places=MONEY_PLACES
+    )
 
     #: Batch number within the operation: items created in one action share
     #: the number (1, 2, 3, ...).
@@ -780,7 +783,9 @@ class Product(AmountCleanMixin, BaseModel):
         _("unique id"), max_length=50, db_index=True, null=True, blank=True
     )
     quantity = models.PositiveIntegerField(_("quantity"), default=1)
-    unit_price = models.DecimalField(_("unit price"), max_digits=15, decimal_places=2)
+    unit_price = models.DecimalField(
+        _("unit price"), max_digits=17, decimal_places=MONEY_PLACES
+    )
     notes = models.TextField(_("notes"), blank=True)
 
     # --- Per-animal attributes (only meaningful for ANIMAL templates) ---
@@ -1183,8 +1188,8 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
     )
     quantity = models.DecimalField(
         _("quantity"),
-        max_digits=10,
-        decimal_places=2,
+        max_digits=12,
+        decimal_places=QUANTITY_PLACES,
         validators=[MinValueValidator(Decimal("0.01"))],
     )
     date = models.DateField(_("date"), default=today_date.today)
@@ -1338,12 +1343,11 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                 already_moved_qs = already_moved_qs.filter(
                     product__entity=self.product.entity
                 )
-            already_moved = (
+            already_moved = quantize_quantity(
                 already_moved_qs.exclude(pk=self.pk).aggregate(total=Sum("quantity"))[
                     "total"
                 ]
-                or Decimal("0")
-            )
+            ) or Decimal("0")
             if already_moved + self.quantity > self.invoice_item.quantity:
                 raise ValidationError(
                     _(
@@ -1735,16 +1739,16 @@ class ProductCapitalValuation(ImmutableMixin, BaseModel):
     )
     amount = models.DecimalField(
         _("amount"),
-        max_digits=15,
-        decimal_places=2,
+        max_digits=17,
+        decimal_places=MONEY_PLACES,
         help_text=_(
             "Signed capital value: positive for a gain, negative for a loss."
         ),
     )
     valued_quantity = models.DecimalField(
         _("valued quantity"),
-        max_digits=12,
-        decimal_places=2,
+        max_digits=14,
+        decimal_places=QUANTITY_PLACES,
         null=True,
         blank=True,
         help_text=_(

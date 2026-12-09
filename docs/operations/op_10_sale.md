@@ -381,7 +381,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 | Source selection | active **client stakeholders** of the project (`get_related_entities`); picker on step 1 |
 | Destination selection | locked to the **Project** from the URL (`_dest_role="url"`); no picker |
 | Category | hidden (no category) |
-| Amount | derived from invoice-item totals — each line amount (`quantity × unit_price`) is rounded half-up to 2 decimals, summed, and validated by `_validate_item_totals` (1-cent tolerance); user cannot manually diverge from item totals |
+| Amount | derived from invoice-item totals — each line amount (`quantity × unit_price`) is rounded half-up to the money quantum (`0.0001`, four decimals), summed, and validated by `_validate_item_totals` (`INVOICE_ROUNDING_TOLERANCE`, default 5 sub-units); user cannot manually diverge from item totals |
 | POST parsing | `OperationDataValidator` |
 | Invoice / items | `sale_invoice_view` (invoice page), `sale_select_product_view` (existing stock products), `sale_add_item_view` (add/edit), `sale_delete_item_view` (delete) |
 | Initial collection | wizard step 3 — `amount_paid` (0 allowed); goes through `process_payment` |

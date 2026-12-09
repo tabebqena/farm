@@ -116,7 +116,7 @@ class SaleAddItemViewTest(TestCase):
         self.assertEqual(response.context["unit_profit_loss"], Decimal("0.00"))
         self.assertContains(response, 'id="header-cost-price"')
         self.assertContains(response, 'id="header-total-cost"')
-        self.assertContains(response, 'data-cost-price="100.00"')
+        self.assertContains(response, 'data-cost-price="100.0000"')
         self.assertNotContains(response, 'id="header-unit-price"')
         self.assertContains(response, "E£ 100.00")
 

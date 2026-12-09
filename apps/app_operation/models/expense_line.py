@@ -11,6 +11,7 @@ from django.utils.translation import gettext_lazy as _
 from apps.app_base.batch import Origin
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
 from apps.app_base.models import BaseModel
+from apps.app_base.money import MONEY_PLACES
 
 
 class ExpenseLine(ImmutableMixin, AmountCleanMixin, BaseModel):
@@ -32,7 +33,7 @@ class ExpenseLine(ImmutableMixin, AmountCleanMixin, BaseModel):
         on_delete=models.PROTECT,
         related_name="expense_lines",
     )
-    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    amount = models.DecimalField(max_digits=22, decimal_places=MONEY_PLACES)
 
     #: Batch number within the operation: lines created in one action share
     #: the number (1, 2, 3, ...).

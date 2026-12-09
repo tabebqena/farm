@@ -26,6 +26,7 @@ from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.batch import Origin
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
 from apps.app_base.models import BaseModel
+from apps.app_base.money import MONEY_PLACES
 from apps.app_transaction.transaction_type import TransactionType
 
 if typing.TYPE_CHECKING:
@@ -74,7 +75,7 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
     type = models.CharField(
         max_length=50, null=False, blank=False, choices=TransactionType.choices
     )
-    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    amount = models.DecimalField(max_digits=22, decimal_places=MONEY_PLACES)
 
     description = models.TextField(blank=False, null=False)
     note = models.TextField(blank=True)

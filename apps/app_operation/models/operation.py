@@ -27,7 +27,8 @@ from apps.app_base.mixins import (
     OfficerMixin,
 )
 from apps.app_base.models import BaseModel, ReversableModel
-from apps.app_operation.amounts import TOLERANCE, line_total
+from apps.app_base.money import MONEY_PLACES, invoice_tolerance, quantize_quantity
+from apps.app_operation.amounts import line_total
 from apps.app_transaction.transaction_type import TransactionType
 
 from .managers import AllOperationManager, OperationManager
@@ -143,7 +144,7 @@ class InventoryOperationMixin:
             # originals that have since been reversed no longer count).
             active_lines = active_lines_for_item(item)
             agg = active_lines.aggregate(total=Sum("quantity"))
-            moved_qty = agg["total"] or Decimal("0.00")
+            moved_qty = quantize_quantity(agg["total"]) or Decimal("0.00")
             remaining_qty = item.adjusted_quantity - moved_qty
 
             # Active movement lines (non-reversal, not reversed) for quick reference
@@ -531,7 +532,7 @@ class Operation(
         on_delete=models.PROTECT,
         related_name="operations_incoming",
     )
-    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    amount = models.DecimalField(max_digits=22, decimal_places=MONEY_PLACES)
     operation_type = models.CharField(max_length=30, choices=OperationType.choices)
     date = models.DateField(default=today_date.today)
     description = models.TextField(blank=True)
@@ -763,7 +764,7 @@ class Operation(
             (line_total(item["quantity"], item["unit_price"]) for item in items_data),
             Decimal("0.00"),
         )
-        if abs(computed - declared_total) > TOLERANCE:
+        if abs(computed - declared_total) > invoice_tolerance():
             raise ValueError(
                 _("Items total %(items)s does not match declared total %(total)s.")
                 % {"items": computed, "total": declared_total}

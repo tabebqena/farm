@@ -88,7 +88,7 @@
                   </label>
                   <div class="input-group amount-input-group">
                     <span class="input-group-text">{{ currency }}</span>
-                    <input type="number" name="{{ form.new_unit_price.name }}" id="{{ form.new_unit_price.id_for_label }}" class="form-control amount-input" step="0.01" min="0.01" placeholder="0.00" inputmode="decimal">
+                    <input type="number" name="{{ form.new_unit_price.name }}" id="{{ form.new_unit_price.id_for_label }}" class="form-control amount-input" step="0.0001" min="0.0001" placeholder="0.00" inputmode="decimal">
                   </div>
                   {% if form.new_unit_price.errors %}
                     <div class="invalid-feedback d-block small text-danger">

@@ -1,8 +1,9 @@
 """Tests for the purchase invoice hub's totals.
 
-Line amounts are rounded half-up to 2 decimals before summing, so a many-line
-invoice's items total matches its printed/declared total instead of drifting
-by accumulated sub-cent fractions.
+Line amounts are rounded half-up to the money quantum (four decimals) before
+summing, and a declared total may differ from that sum by up to
+``INVOICE_ROUNDING_TOLERANCE`` (five sub-units) because the lines carry more
+precision than a paper invoice.
 """
 
 from datetime import date
@@ -58,8 +59,8 @@ class PurchaseInvoiceViewTest(TestCase):
             "received_qty": "0",
         }
 
-    def test_items_total_sums_rounded_line_totals(self):
-        """Ten lines of 1.50 × 10.01 total 150.20, matching the declared total."""
+    def test_items_total_sums_four_decimal_line_totals(self):
+        """Ten lines of 1.50 × 10.01 total 150.15; 150.20 is inside the tolerance."""
         items = [
             self._item(idx, "1.50", "10.01")
             for idx in range(10)
@@ -69,11 +70,22 @@ class PurchaseInvoiceViewTest(TestCase):
         response = self._get_page()
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["items_total"], Decimal("150.20"))
-        self.assertEqual(response.context["difference"], Decimal("0.00"))
+        self.assertEqual(response.context["items_total"], Decimal("150.15"))
+        self.assertEqual(response.context["difference"], Decimal("0.05"))
         self.assertTrue(response.context["submit_enabled"])
         self.assertNotContains(response, "short of the declared total")
         self.assertNotContains(response, "exceeds the declared total")
+
+    def test_three_decimal_unit_price_matches_total_exactly(self):
+        """2000 × 16.385 is exactly 32,770 — no difference to resolve."""
+        self._set_session([self._item(0, "2000", "16.385")], "32770")
+
+        response = self._get_page()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["items_total"], Decimal("32770.0000"))
+        self.assertEqual(response.context["difference"], Decimal("0.0000"))
+        self.assertTrue(response.context["submit_enabled"])
 
     def test_difference_within_tolerance_is_accepted(self):
         """A one-cent difference stays enabled and is marked as rounding."""
@@ -93,7 +105,7 @@ class PurchaseInvoiceViewTest(TestCase):
 
     def test_difference_beyond_tolerance_blocks_submit(self):
         items = [self._item(0, "5.00", "100.00")]
-        self._set_session(items, "500.02")
+        self._set_session(items, "500.06")
 
         response = self._get_page()
 

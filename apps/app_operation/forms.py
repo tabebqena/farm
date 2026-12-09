@@ -64,12 +64,12 @@ class PurchaseWizardStep2Form(LoggingFormMixin, forms.Form):
     total_amount = forms.DecimalField(
         label=_("Total Invoice Amount"),
         min_value=Decimal("0.01"),
-        decimal_places=2,
-        max_digits=20,
+        decimal_places=4,
+        max_digits=22,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "placeholder": "0.00",
                 "inputmode": "decimal",
             }
@@ -83,13 +83,13 @@ class PurchaseWizardStep3Form(LoggingFormMixin, forms.Form):
     amount_paid = forms.DecimalField(
         label=_("Payment Amount"),
         min_value=Decimal("0"),
-        decimal_places=2,
-        max_digits=20,
+        decimal_places=4,
+        max_digits=22,
         required=False,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "placeholder": "0.00",
                 "inputmode": "decimal",
             }
@@ -117,12 +117,12 @@ class PurchaseItemForm(LoggingFormMixin, forms.Form):
     quantity = forms.DecimalField(
         label=_("Quantity"),
         min_value=Decimal("0.01"),
-        decimal_places=2,
-        max_digits=10,
+        decimal_places=4,
+        max_digits=12,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "inputmode": "decimal",
             }
         ),
@@ -130,13 +130,13 @@ class PurchaseItemForm(LoggingFormMixin, forms.Form):
 
     unit_price = forms.DecimalField(
         label=_("Unit Price"),
-        min_value=Decimal("0.01"),
-        decimal_places=2,
-        max_digits=15,
+        min_value=Decimal("0.0001"),
+        decimal_places=4,
+        max_digits=17,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "inputmode": "decimal",
             }
         ),
@@ -153,15 +153,15 @@ class PurchaseItemForm(LoggingFormMixin, forms.Form):
     received_qty = forms.DecimalField(
         label=_("Received Qty"),
         min_value=Decimal("0"),
-        decimal_places=2,
-        max_digits=10,
+        decimal_places=4,
+        max_digits=12,
         required=False,
         initial=Decimal("0"),
         help_text=_("Quantity physically received (0 = none yet)"),
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "inputmode": "decimal",
             }
         ),
@@ -236,12 +236,12 @@ class SaleWizardStep2Form(LoggingFormMixin, forms.Form):
     total_amount = forms.DecimalField(
         label=_("Total Invoice Amount"),
         min_value=Decimal("0.01"),
-        decimal_places=2,
-        max_digits=20,
+        decimal_places=4,
+        max_digits=22,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "placeholder": "0.00",
                 "inputmode": "decimal",
             }
@@ -255,13 +255,13 @@ class SaleWizardStep3Form(LoggingFormMixin, forms.Form):
     amount_paid = forms.DecimalField(
         label=_("Payment Amount"),
         min_value=Decimal("0"),
-        decimal_places=2,
-        max_digits=20,
+        decimal_places=4,
+        max_digits=22,
         required=False,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "placeholder": "0.00",
                 "inputmode": "decimal",
             }
@@ -291,12 +291,12 @@ class SaleItemForm(LoggingFormMixin, forms.Form):
     quantity = forms.DecimalField(
         label=_("Quantity"),
         min_value=Decimal("0.01"),
-        decimal_places=2,
-        max_digits=10,
+        decimal_places=4,
+        max_digits=12,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "inputmode": "decimal",
             }
         ),
@@ -304,13 +304,13 @@ class SaleItemForm(LoggingFormMixin, forms.Form):
 
     unit_price = forms.DecimalField(
         label=_("Unit Price"),
-        min_value=Decimal("0.01"),
-        decimal_places=2,
-        max_digits=15,
+        min_value=Decimal("0.0001"),
+        decimal_places=4,
+        max_digits=17,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "inputmode": "decimal",
             }
         ),
@@ -392,12 +392,12 @@ class PaymentForm(LoggingFormMixin, forms.Form):
     amount = forms.DecimalField(
         label=_("Payment Amount"),
         min_value=Decimal("0.01"),
-        decimal_places=2,
-        max_digits=20,
+        decimal_places=4,
+        max_digits=22,
         widget=forms.NumberInput(
             attrs={
                 "class": "form-control amount-input",
-                "step": "0.01",
+                "step": "0.0001",
                 "placeholder": "0.00",
                 "inputmode": "decimal",
             }
@@ -427,9 +427,9 @@ class EvaluationForm(forms.Form):
     )
     new_unit_price = forms.DecimalField(
         label=_("New unit price"),
-        min_value=Decimal("0.01"),
-        max_digits=15,
-        decimal_places=2,
+        min_value=Decimal("0.0001"),
+        max_digits=17,
+        decimal_places=4,
     )
     date = forms.DateField(
         label=_("Date"),
@@ -497,15 +497,15 @@ class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
         # Positivity is enforced by the model's AmountCleanMixin — the form
         # passes the raw decimal through so a zero/negative value surfaces as
         # a model validation error (not a form-level min_value rejection).
-        decimal_places=2,
-        max_digits=20,
+        decimal_places=4,
+        max_digits=22,
         widget=forms.NumberInput(
             attrs={
                 "class": (
                     "form-control form-control-sm amount-input "
                     "line-amount-input flex-grow-1"
                 ),
-                "step": "0.01",
+                "step": "0.0001",
                 "placeholder": "0.00",
                 "inputmode": "decimal",
             }

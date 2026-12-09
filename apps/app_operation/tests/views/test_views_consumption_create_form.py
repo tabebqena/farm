@@ -207,10 +207,10 @@ class ConsumptionCreateFormSelectionTests(ConsumptionCreateFormTestBase):
 
         form = response.context["formset"].forms[0]
         html = str(form["selected_product"])
-        self.assertIn('data-available="5.00"', html)
-        self.assertIn('data-step="1.00"', html)
+        self.assertIn('data-available="5.0000"', html)
+        self.assertIn('data-step="1.0000"', html)
         self.assertIn('data-unit="Kg"', html)
-        self.assertIn('data-price="2.00"', html)
+        self.assertIn('data-price="2.0000"', html)
 
     def test_non_consumption_form_keeps_the_plain_picker(self):
         """Only the consumption picker is filtered/labelled."""

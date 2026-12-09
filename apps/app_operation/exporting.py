@@ -19,10 +19,13 @@ EMPTY = "—"
 
 
 def _decimal(value):
-    """Render a decimal for CSV: ungrouped ``1234.50``, empty when missing."""
+    """Render a decimal for CSV: ungrouped ``1234.5000``, empty when missing.
+
+    Four fixed decimal places so the export never rounds a stored amount.
+    """
     if value is None:
         return ""
-    return f"{Decimal(value):.2f}"
+    return f"{Decimal(value):.4f}"
 
 
 def _money(value):

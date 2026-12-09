@@ -23,6 +23,7 @@ from django.utils.translation import gettext_lazy as _
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import ImmutableMixin
 from apps.app_base.models import BaseModel
+from apps.app_base.money import quantize_money
 
 if typing.TYPE_CHECKING:
     from apps.app_operation.models.period import FinancialPeriod
@@ -551,9 +552,11 @@ class Entity(ImmutableMixin, BaseModel):
         else:
             filters["source"] = self  # type: ignore
 
-        return Transaction.objects.filter(**filters).aggregate(total=Sum("amount"))[
-            "total"
-        ] or Decimal("0.00")
+        return quantize_money(
+            Transaction.objects.filter(**filters).aggregate(total=Sum("amount"))[
+                "total"
+            ]
+        ) or Decimal("0.00")
 
     def _tx_sum_excluding_reversed(
         self, direction: str, types: typing.Iterable[str], dt: typing.Any
@@ -580,9 +583,11 @@ class Entity(ImmutableMixin, BaseModel):
         else:
             filters["source"] = self  # type: ignore
 
-        return Transaction.objects.filter(**filters).filter(
-            Q(reversed_by__isnull=True) | Q(reversed_by__date__date__gt=dt)
-        ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        return quantize_money(
+            Transaction.objects.filter(**filters)
+            .filter(Q(reversed_by__isnull=True) | Q(reversed_by__date__date__gt=dt))
+            .aggregate(total=Sum("amount"))["total"]
+        ) or Decimal("0.00")
 
     def payables_at(self, dt) -> Decimal:
         """Amount this entity owes as of *dt* (net, reversal-aware)."""

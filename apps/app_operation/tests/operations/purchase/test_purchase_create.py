@@ -8,6 +8,7 @@ from django.test import TestCase
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
 from apps.app_inventory.models import InventoryMovementLine, Product, ProductTemplate
 from apps.app_inventory.stock import pending_items
+from apps.app_operation.amounts import line_total
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import CorrectionOperation, PurchaseOperation
 from apps.app_operation.tests.base import assert_tx_types
@@ -843,14 +844,14 @@ class PurchaseCreateFromSessionTest(TestCase):
             )
 
     def test_create_from_session_item_totals_slight_mismatch(self):
-        """Mismatch greater than 0.01 tolerance raises ValueError."""
+        """Mismatch greater than the 0.05 tolerance raises ValueError."""
         items = [
             _item_data(self.template.pk, quantity="5.00", unit_price="100.00"),
         ]
-        # 5*100 = 500, declaring 500.02 -> difference of 0.02 > 0.01 tolerance
+        # 5*100 = 500, declaring 500.06 -> difference of 0.06 > 0.05 tolerance
         session = _session_data(
             vendor_id=self.vendor_entity.pk,
-            total_amount=Decimal("500.02"),
+            total_amount=Decimal("500.06"),
             items=items,
         )
 
@@ -881,23 +882,29 @@ class PurchaseCreateFromSessionTest(TestCase):
 
         self.assertIsNotNone(op.pk)
 
-    def test_create_from_session_item_totals_rounded_per_line(self):
-        """Per-line rounding prevents sub-cent drift from blocking the total.
+    def test_create_from_session_item_totals_within_tolerance_accepted(self):
+        """A declared total may sit up to the rounding tolerance from the lines.
 
-        Each line 1.50 × 10.01 = 15.015 rounds to 15.02; ten lines sum to
-        150.20, the declared total. The raw sum (150.15) differs by 0.05 and
-        used to be rejected even though the printed invoice totals match.
+        Each line 1.50 × 10.01 = 15.0150 (four decimals); ten lines sum to
+        150.15 and the declared 150.20 differs by exactly the 0.05 tolerance.
         """
         items = [
             _item_data(self.template.pk, quantity="1.50", unit_price="10.01")
             for _ in range(10)
         ]
-        raw_total = Decimal("15.015") * 10
-        self.assertGreater(abs(raw_total - Decimal("150.20")), Decimal("0.01"))
 
         PurchaseOperation._validate_item_totals(items, Decimal("150.20"))
 
-    def test_create_from_session_item_totals_rounding_keeps_real_mismatch(self):
+    def test_create_from_session_item_totals_exact_three_decimal_price(self):
+        """2000 × 16.385 is exact at four decimals — no difference at all."""
+        items = [_item_data(self.template.pk, quantity="2000", unit_price="16.385")]
+
+        PurchaseOperation._validate_item_totals(items, Decimal("32770.0000"))
+        self.assertEqual(
+            line_total("2000", "16.385"), Decimal("32770.0000")
+        )
+
+    def test_create_from_session_item_totals_keeps_real_mismatch(self):
         """Rounding must not mask a real mismatch beyond the tolerance."""
         items = [
             _item_data(self.template.pk, quantity="1.50", unit_price="10.01")
@@ -905,7 +912,7 @@ class PurchaseCreateFromSessionTest(TestCase):
         ]
 
         with self.assertRaises(ValueError):
-            PurchaseOperation._validate_item_totals(items, Decimal("150.25"))
+            PurchaseOperation._validate_item_totals(items, Decimal("150.30"))
 
     # ------------------------------------------------------------------
     # Validation — missing / invalid vendor

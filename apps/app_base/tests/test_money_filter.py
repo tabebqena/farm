@@ -37,8 +37,17 @@ class MoneyFilterTests(SimpleTestCase):
         self.assertEqual(money(Decimal("NaN")), "E£ 0.00")
         self.assertEqual(money(Decimal("Infinity")), "E£ 0.00")
 
-    def test_more_than_two_decimals_are_rounded(self):
-        self.assertEqual(money(Decimal("1.005")), "E£ 1.01")
+    def test_sub_cent_values_keep_their_digits(self):
+        self.assertEqual(money(Decimal("1.005")), "E£ 1.005")
+        self.assertEqual(money(Decimal("16.385")), "E£ 16.385")
+
+    def test_values_beyond_four_decimals_are_rounded(self):
+        self.assertEqual(money(Decimal("1.23456")), "E£ 1.2346")
+        self.assertEqual(money(Decimal("1.23454")), "E£ 1.2345")
+
+    def test_trailing_zeros_beyond_cents_are_trimmed(self):
+        self.assertEqual(money(Decimal("1.2300")), "E£ 1.23")
+        self.assertEqual(money(Decimal("1234.5000")), "E£ 1,234.50")
 
     def test_symbol_override(self):
         self.assertEqual(money(Decimal("10"), "€"), "€ 10.00")

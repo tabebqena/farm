@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from django.db.models import Case, F, Sum, When
 
+from apps.app_base.money import quantize_money
 from apps.app_inventory.stock import active_lines_queryset, inventory_value
 from apps.app_transaction.models import Transaction
 from apps.app_transaction.transaction_type import TransactionType
@@ -82,19 +83,23 @@ _WITHDRAWAL_TYPES = [
 
 def _signed_sum(qs):
     """Sum amounts, negating reversal rows (mirrors ``Entity.profit_loss``)."""
-    return qs.aggregate(
-        total=Sum(
-            Case(
-                When(reversal_of__isnull=False, then=-F("amount")),
-                default=F("amount"),
+    return quantize_money(
+        qs.aggregate(
+            total=Sum(
+                Case(
+                    When(reversal_of__isnull=False, then=-F("amount")),
+                    default=F("amount"),
+                )
             )
-        )
-    )["total"] or Decimal("0.00")
+        )["total"]
+    ) or Decimal("0.00")
 
 
 def _plain_sum(qs):
     """Sum amounts as recorded (reversals count with their own sign/direction)."""
-    return qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+    return (
+        quantize_money(qs.aggregate(total=Sum("amount"))["total"]) or Decimal("0.00")
+    )
 
 
 def _period_filter(period):

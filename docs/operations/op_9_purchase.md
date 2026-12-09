@@ -391,7 +391,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 | Source selection | locked to the **Project** from the URL (`_source_role="url"`); no picker |
 | Destination selection | active **vendor stakeholders** of the project, **excluding internal entities**, **plus the World** (`get_related_entities`, always available — no "no vendors" block); picker + product templates restricted to the project |
 | Category | hidden (no category) |
-| Amount | derived from invoice-item totals — each line amount (`quantity × unit_price`) is rounded half-up to 2 decimals, summed, and validated by `_validate_item_totals` (1-cent tolerance); user **cannot** manually edit the amount |
+| Amount | derived from invoice-item totals — each line amount (`quantity × unit_price`) is rounded half-up to the money quantum (`0.0001`, four decimals), summed, and validated by `_validate_item_totals` (`INVOICE_ROUNDING_TOLERANCE`, default 5 sub-units); the wizard shows the residual and the operation stores the declared total; user **cannot** manually edit the amount |
 | POST parsing | `OperationDataValidator` |
 | Initial payment | wizard step 3 — `amount_paid` (0 allowed for normal vendors; **must equal the total for a World vendor**, VC19/VP7); goes through `create_payment_transaction` |
 | Record payment (later) | detail-page "Record Payment" → `record_transaction_payment` (URL ); template |
