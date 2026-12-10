@@ -22,5 +22,5 @@ Organized by topic for easy navigation.
 - **[Entities](entities/)** - Entity area specifications (`app_entity`)
 - **[Operations](operations/)** - Operation type specifications
 - **[Features](features/)** - Feature specifications
-  - [Operation export](features/operation_export.md) - CSV/PDF download of a filtered operation list
+  - [Operation export](features/operation_export.md) - CSV/PDF/Markdown download of a filtered operation list
   - [Notes](features/notes.md) - Project/app-wide notes with private/visible access

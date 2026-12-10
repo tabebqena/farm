@@ -115,6 +115,8 @@ class BuildRowsTest(SimpleTestCase):
     def test_entity_scope_direction_and_void_values(self):
         def operation(direction, void=False):
             return SimpleNamespace(
+                pk=11,
+                operation_type="CASH_INJECTION",
                 date=date(2024, 6, 10),
                 description="",
                 source=SimpleNamespace(name="Source"),
@@ -145,6 +147,8 @@ class BuildRowsTest(SimpleTestCase):
         self.assertIsNone(rows[2]["remaining"])
         self.assertEqual(rows[0]["source"], "Source")
         self.assertEqual(rows[0]["status"], "Settled")
+        self.assertEqual(rows[0]["operation_id"], 11)
+        self.assertEqual(rows[0]["type_code"], "CASH_INJECTION")
 
 
 class TotalsTest(SimpleTestCase):

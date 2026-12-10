@@ -15,6 +15,32 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-10 — Entity operation Markdown export for LLM notebooks
+
+### Added
+- New entity-scoped **Export Markdown** download
+  (`/entities/operations/<pk>/export/md/`, URL name
+  `operation_export_markdown_view`) that writes the filtered operation history
+  as one `.md` file for NotebookLM-style tools.
+- The document is self-describing and anti-hallucination oriented: it opens
+  with a reading contract (only listed rows are ground truth, the table is an
+  operation-header log rather than the ledger, filters make it a subset of
+  history, `IN`/`OUT` are not profit/loss, reversals cancel in pairs, `—` is
+  not zero, figures must be quoted exactly and answers must cite the operation
+  ID and date).
+- It also carries the export metadata, totals with their exact meaning, a
+  table with operation IDs/type codes/paid/remaining, a status glossary, a
+  glossary of the operation types present, and an explicit list of questions
+  the file cannot answer.
+- The Markdown builder lives in
+  [`apps/app_operation/markdown_export.py`](apps/app_operation/markdown_export.py);
+  the shared export rows now carry `operation_id` and `type_code` for citation.
+- Added 21 tests across the document builder and the download view, and
+  documented the format in
+  [`docs/features/operation_export.md`](docs/features/operation_export.md).
+
+---
+
 ## 2026-12-09 — Four-decimal money and invoice rounding tolerance
 
 ### Changed

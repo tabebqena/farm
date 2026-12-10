@@ -44,6 +44,7 @@ from .export import (
     AllOperationsExportCsvView,
     AllOperationsExportPdfView,
     OperationExportCsvView,
+    OperationExportMarkdownView,
     OperationExportPdfView,
 )
 from .invoice_items import InvoiceItemsListView
@@ -68,6 +69,7 @@ __all__ = [
     "AllOperationsListView",
     "OperationListView",
     "OperationExportCsvView",
+    "OperationExportMarkdownView",
     "OperationExportPdfView",
     "AllOperationsExportCsvView",
     "AllOperationsExportPdfView",

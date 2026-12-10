@@ -1,9 +1,10 @@
-"""Row, metadata and total builders shared by the operation CSV/PDF exports.
+"""Row, metadata and total builders shared by the operation exports.
 
 The exports present the *same* rows the operation lists render, with the
 applied query recorded at the top of the file. Everything here is
 format-agnostic: :mod:`apps.app_operation.views.export` turns these structures
-into CSV rows or PDF table cells, so both formats stay in lock-step.
+into CSV rows, PDF table cells or a Markdown document, so every format stays in
+lock-step.
 """
 
 from decimal import Decimal
@@ -99,6 +100,8 @@ def build_export_rows(operations, entity=None):
         void = operation.is_reversed or operation.is_reversal
         rows.append(
             {
+                "operation_id": operation.pk,
+                "type_code": operation.operation_type,
                 "date": operation.date,
                 "type": operation.get_operation_type_display(),
                 "direction_code": code,

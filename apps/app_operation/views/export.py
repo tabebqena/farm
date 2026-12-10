@@ -1,10 +1,14 @@
-"""CSV and PDF exports for the operation lists.
+"""CSV, PDF and Markdown exports for the operation lists.
 
-Both exports answer the *same* query as the page they are launched from: the
+All exports answer the *same* query as the page they are launched from: the
 list templates submit their filter form to these views, so the active date
 range and operation-type selection travel with the request. Pagination is
 ignored — an export contains every matching row, and the applied query is
 recorded at the top of the file.
+
+The Markdown format is aimed at LLM notebook tools (NotebookLM and similar):
+it carries a self-contained reading contract next to the operation table so a
+model does not infer rows the export never contained.
 """
 
 import csv
@@ -34,6 +38,7 @@ from apps.app_operation.filtering import (
     cast_operations,
     parse_filters,
 )
+from apps.app_operation.markdown_export import build_markdown_document
 from apps.app_operation.models.operation import Operation
 from apps.app_entity.models import Entity
 from farm.shortcuts import get_object_or_404
@@ -80,7 +85,9 @@ class _OperationExportView(View):
 
         if self.export_format == "csv":
             return self._csv_response(entity, entity_scope, metadata, rows)
-        return self._pdf_response(request, entity, entity_scope, metadata, rows)
+        if self.export_format == "pdf":
+            return self._pdf_response(request, entity, entity_scope, metadata, rows)
+        return self._markdown_response(entity, metadata, rows)
 
     def _csv_response(self, entity, entity_scope, metadata, rows):
         """Render the export as a UTF-8 (BOM) CSV attachment."""
@@ -121,6 +128,17 @@ class _OperationExportView(View):
         )
         return response
 
+    def _markdown_response(self, entity, metadata, rows):
+        """Render the export as a Markdown attachment for LLM notebooks."""
+        document = build_markdown_document(entity, metadata, rows)
+        response = HttpResponse(
+            document, content_type="text/markdown; charset=utf-8"
+        )
+        response["Content-Disposition"] = (
+            f'attachment; filename="{export_filename(entity, "md")}"'
+        )
+        return response
+
 
 class OperationExportCsvView(_OperationExportView):
     """Export an entity's filtered operation history as CSV."""
@@ -132,6 +150,12 @@ class OperationExportPdfView(_OperationExportView):
     """Export an entity's filtered operation history as PDF."""
 
     export_format = "pdf"
+
+
+class OperationExportMarkdownView(_OperationExportView):
+    """Export an entity's filtered operation history as Markdown."""
+
+    export_format = "md"
 
 
 class AllOperationsExportCsvView(_OperationExportView):
