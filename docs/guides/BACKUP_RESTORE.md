@@ -33,17 +33,23 @@ example SQLite → PostgreSQL), and dump **all** models when you do.
 
 `scripts/backup.sh` (host, normally from cron):
 
-1. Runs `scripts/snapshot.py` **inside** the `web` container, which copies the
+1. Runs `python manage.py fingerprint` **inside** the `web` container and
+   compares the result with the newest verified backup. If no business data and
+   no media changed, the run logs `skip`, refreshes `last-run.txt` and stops
+   here — no folder, no upload. See
+   [Unchanged days are skipped](#unchanged-days-are-skipped).
+2. Runs `scripts/snapshot.py` **inside** the `web` container, which copies the
    database with SQLite's online backup API — one consistent view while gunicorn
    keeps writing. It then runs `PRAGMA integrity_check` and
    `PRAGMA foreign_key_check` on the copy and builds `media.tar.gz`.
    Never `cp` a live SQLite file: it can capture a torn database.
-2. Copies the folder out of the container to `~/farm-backups/farm-<stamp>/`,
+3. Copies the folder out of the container to `~/farm-backups/farm-<stamp>/`,
    gzips the database, records git revision/image id in `run.env` and writes
    `SHA256SUMS`.
-3. Uploads the folder with `rclone copy` and verifies it with `rclone check`.
-   `copy` is used on purpose: a failed upload never deletes the remote copy.
-4. Applies the retention policy locally and remotely, then writes `last-run.txt`.
+4. Uploads the folder with `rclone copy` and verifies it with `rclone check`,
+   then records the fingerprint that produced it. `copy` is used on purpose: a
+   failed upload never deletes the remote copy.
+5. Applies the retention policy locally and remotely, then writes `last-run.txt`.
 
 A finished folder looks like this:
 
@@ -55,6 +61,41 @@ farm-20261207T023000/
   run.env           git revision, branch, dirty-file count, image id, host
   SHA256SUMS
 ```
+
+## Unchanged days are skipped
+
+A nightly run with no business change does not create a folder and does not
+upload. It writes `no business change since farm-…` to the log and
+`skip <timestamp> unchanged since farm-…` to `last-run.txt`, runs retention,
+pings the healthcheck and exits 0.
+
+`manage.py fingerprint` produces two SHA-256 values:
+
+- **database** — every row of every business table (all installed apps except
+  `app_audit`, `admin` and `sessions`, including auth users/groups and M2M
+  through tables), plus the applied migrations and the table/column layout.
+  Soft-deleted rows are included.
+- **media** — every file under `MEDIA_ROOT` as `(path, size, mtime_ns)`.
+
+Deliberately ignored, because they change on an ordinary login day:
+`app_audit_*` (`SaveLog`/`ActionTrace`), `django_session`, the admin log, and
+`app_base_user.last_login` / `updated_at` — Django's `update_last_login` saves
+`last_login` and `BaseModel.save()` re-stamps `updated_at` on the same write.
+Everything else on the user row (password, `is_active`, names, groups) still
+counts.
+
+Safety rules:
+
+- the comparison target is `~/farm-backups/.fingerprint`, written **only after**
+  a verified upload; a run whose upload failed leaves the state untouched, so
+  the next run cannot skip over it;
+- the state's folder must still be the newest local folder;
+- a full backup is forced when the newest one is `FARM_BACKUP_FORCE_AFTER_DAYS`
+  days old (default **3**), even if nothing changed;
+- `FARM_BACKUP_SKIP_UNCHANGED=0` disables skipping; `--force` runs a full
+  backup once;
+- if the fingerprint command fails (for example the app or image is broken) the
+  run logs a warning and takes a normal backup — a failure never causes a skip.
 
 ## One-time setup on the host
 
@@ -140,13 +181,18 @@ The newest 3 runs are always kept, and folders whose names are not
 `farm-<YYYYMMDDTHHMMSS>` are never touched. Tune with
 `FARM_BACKUP_KEEP_DAILY`, `FARM_BACKUP_KEEP_WEEKLY`, `FARM_BACKUP_KEEP_MONTHLY`.
 
+A skipped day creates no folder, so retention keeps running on the existing
+ones. The 3-day forced backup (`FARM_BACKUP_FORCE_AFTER_DAYS`) guarantees a
+fresh copy inside the daily window even on an idle farm.
+
 ## Day-to-day commands
 
 ```bash
 cd ~/farm-hisab
 
-./scripts/backup.sh                  # run now (same as cron)
-./scripts/backup.sh --dry-run        # create the local copy, no upload, no deletes
+./scripts/backup.sh                  # run now (same as cron; skips if unchanged)
+./scripts/backup.sh --force          # full backup even if nothing changed
+./scripts/backup.sh --dry-run        # report the decision; no upload, no deletes
 ./scripts/backup.sh --prune-only --dry-run   # preview what retention would delete
 ./scripts/backup.sh --local-only     # no rclone at all (Drive auth broken, offline)
 
@@ -202,6 +248,9 @@ latest="$(ls -d ~/farm-backups/farm-* | tail -n1)"
 
 # The schedule itself: if this prints the file, cron has not run for over a day.
 find ~/farm-backups/last-run.txt -mtime +1 -print
+
+# Skip behaviour: right after a good backup this must print "done (skipped)".
+./scripts/backup.sh
 ```
 
 Expected: `integrity_check: ok`, `foreign_key_check: ok`, and operation/transaction
@@ -213,6 +262,8 @@ newest Drive copy into a scratch checkout and log into it.
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | No new folder for days, no mail | cron not running / wrong `PATH` | `systemctl status cron`, run the script by hand |
+| `last-run.txt` says `skip` for weeks | idle farm — no business writes, nothing to upload | expected; `./scripts/backup.sh --force` for a fresh copy now |
+| `warning: fingerprint failed` in the log | app/image cannot start, missing table | the backup still runs; fix the app and the skip resumes |
 | `web container is not running` | stack down or renamed service | `docker compose ps`, then run again |
 | `rclone copy failed` | expired OAuth token, quota, network | `rclone lsd gdrive:FarmBackups`, `rclone config reconnect gdrive:` |
 | `rclone check failed` | truncated/partial upload | delete the remote folder for that run, re-run; the local copy is still good |
@@ -232,3 +283,6 @@ newest Drive copy into a scratch checkout and log into it.
   rather than producing a broken SQLite copy.
 - Logs live in `~/farm-backups/logs/backup-<stamp>.log` (kept 30 days);
   `~/farm-backups/last-run.txt` is the one-line status of the last attempt.
+- `~/farm-backups/.fingerprint` is the state behind the skip decision: the
+  hashes of the newest verified backup. Deleting it is harmless — the next run
+  simply takes a full backup and writes a new one.

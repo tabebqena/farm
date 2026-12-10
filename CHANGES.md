@@ -15,6 +15,37 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-10 — Backups skip days with no business change
+
+### Added
+- New **`manage.py fingerprint`** command
+  ([`apps/app_base/management/commands/fingerprint.py`](apps/app_base/management/commands/fingerprint.py))
+  that prints a SHA-256 over every row of every business table, the applied
+  migrations, and the media tree metadata. It deliberately ignores
+  `app_audit_*`, sessions, the admin log and
+  `app_base_user.last_login`/`updated_at`, so an ordinary login never looks
+  like a business change; soft-deleted rows and M2M through tables are included.
+- `scripts/backup.sh` now fingerprints before snapshotting and **skips the run**
+  when the fingerprint matches the newest verified backup: it logs
+  `no business change since farm-…`, writes
+  `skip <timestamp> unchanged since farm-…` to `last-run.txt`, runs retention
+  and exits. No snapshot, no `docker cp`, no upload.
+- `~/farm-backups/.fingerprint` stores the algorithm, database/media hashes,
+  folder name and whether the upload was verified. It is written only after
+  `rclone check` passes, so a failed upload can never be skipped over.
+- Safety rails: a full backup is forced when the newest one is older than
+  `FARM_BACKUP_FORCE_AFTER_DAYS` (default 3), `--force` overrides once,
+  `FARM_BACKUP_SKIP_UNCHANGED=0` disables the feature, and a fingerprint
+  failure falls back to a normal backup instead of skipping.
+- 14 tests in
+  [`apps/app_base/tests/test_fingerprint_command.py`](apps/app_base/tests/test_fingerprint_command.py)
+  covering business writes, soft deletes, group membership, migration rows,
+  media changes, and the login/audit churn that must **not** change the hash.
+- Documented the behaviour, environment variables and failure modes in
+  [`docs/guides/BACKUP_RESTORE.md`](docs/guides/BACKUP_RESTORE.md).
+
+---
+
 ## 2026-12-10 — Entity operation Markdown export for LLM notebooks
 
 ### Added

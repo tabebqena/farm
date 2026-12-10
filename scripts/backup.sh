@@ -14,12 +14,22 @@
 # inside the running container with SQLite's online backup API -- never by
 # copying the file, which can capture a torn database while gunicorn writes.
 #
-# Usage:
-#   ./scripts/backup.sh [--dry-run] [--prune-only] [--local-only]
+# A run with no business change since the newest verified backup is skipped:
+# `manage.py fingerprint` hashes the business tables (ignoring audit/session/
+# login churn) and the media metadata, and the result is compared with
+# $FARM_BACKUP_DIR/.fingerprint. No snapshot, no upload -- just a log line and
+# a `skip` status in last-run.txt. A full backup is still forced every
+# FARM_BACKUP_FORCE_AFTER_DAYS days, and any fingerprint problem falls back to
+# a normal backup.
 #
-#   --dry-run     create the local backup but do not upload or delete anything
+# Usage:
+#   ./scripts/backup.sh [--dry-run] [--prune-only] [--local-only] [--force]
+#
+#   --dry-run     report the decision; create the local copy only when changed,
+#                 never upload and never delete
 #   --prune-only  only apply the retention policy (nothing is backed up)
 #   --local-only  never talk to rclone (no upload, no remote prune)
+#   --force       run a full backup even when the fingerprint says unchanged
 #
 # Environment:
 #   FARM_APP_DIR           compose project directory   ($HOME/farm-hisab)
@@ -28,6 +38,8 @@
 #   FARM_BACKUP_KEEP_DAILY daily folders kept          (14)
 #   FARM_BACKUP_KEEP_WEEKLY weekly folders kept        (8)
 #   FARM_BACKUP_KEEP_MONTHLY monthly folders kept      (12)
+#   FARM_BACKUP_SKIP_UNCHANGED  skip unchanged runs    (1; 0 disables)
+#   FARM_BACKUP_FORCE_AFTER_DAYS force a full run after N days (3)
 #   FARM_HEALTHCHECK_URL   optional healthchecks.io ping URL
 #   FARM_COMPOSE_CMD       compose command             (docker compose)
 #
@@ -42,17 +54,23 @@ KEEP_MONTHLY="${FARM_BACKUP_KEEP_MONTHLY:-12}"
 # Never delete the newest runs, whatever the retention rules say.
 KEEP_ALWAYS=3
 MIN_FREE_MB="${FARM_BACKUP_MIN_FREE_MB:-200}"
+SKIP_UNCHANGED="${FARM_BACKUP_SKIP_UNCHANGED:-1}"
+FORCE_AFTER_DAYS="${FARM_BACKUP_FORCE_AFTER_DAYS:-3}"
+# Fingerprint of the newest verified backup; written after a successful run.
+STATE_FILE="$BACKUP_DIR/.fingerprint"
 
 read -r -a COMPOSE <<<"${FARM_COMPOSE_CMD:-docker compose}"
 
 DRY_RUN=0
 PRUNE_ONLY=0
 LOCAL_ONLY=0
+FORCE=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --prune-only) PRUNE_ONLY=1 ;;
     --local-only) LOCAL_ONLY=1 ;;
+    --force) FORCE=1 ;;
     -h | --help)
       awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"
       exit 0
@@ -206,6 +224,46 @@ prune() {
 }
 
 # --------------------------------------------------------------------------- #
+# Unchanged-run detection
+# --------------------------------------------------------------------------- #
+# The state file describes the newest verified backup:
+#   algo=1 / database=sha256:... / media=sha256:... / name=farm-... / uploaded=0|1 / at=...
+# It is written only after the upload was verified, so a skip never hides an
+# un-uploaded or failed run.
+state_get() {
+  [ -f "$STATE_FILE" ] || return 0
+  sed -n "s/^$1=//p" "$STATE_FILE" | head -n1
+}
+
+# Whole days since the backup folder was created; a malformed name is "old".
+name_age_days() {
+  local name="$1" stamp epoch now
+  stamp="${name#farm-}"
+  if ! [[ "$stamp" =~ ^[0-9]{8}T[0-9]{6}$ ]]; then
+    echo 99999
+    return 0
+  fi
+  epoch="$(date -d "${stamp:0:4}-${stamp:4:2}-${stamp:6:2}" +%s 2>/dev/null)" ||
+    { echo 99999; return 0; }
+  now="$(date +%s)"
+  echo $(((now - epoch) / 86400))
+}
+
+write_state() {
+  local algo="$1" database="$2" media="$3" name="$4" uploaded="$5"
+  local tmp="$STATE_FILE.tmp"
+  {
+    printf 'algo=%s\n' "$algo"
+    printf 'database=%s\n' "$database"
+    printf 'media=%s\n' "$media"
+    printf 'name=%s\n' "$name"
+    printf 'uploaded=%s\n' "$uploaded"
+    printf 'at=%s\n' "$(date -Is)"
+  } >"$tmp" || return 1
+  mv -f "$tmp" "$STATE_FILE"
+}
+
+# --------------------------------------------------------------------------- #
 # Checks
 # --------------------------------------------------------------------------- #
 check_space() {
@@ -240,6 +298,47 @@ log "starting backup $NAME (app=$APP_DIR, remote=$REMOTE, dry-run=$DRY_RUN)"
 
 CID="$("${COMPOSE[@]}" ps -q web 2>>"$LOG" || true)"
 [ -n "$CID" ] || fail "the 'web' container is not running in $APP_DIR"
+
+# 0. Fingerprint the business data and skip when nothing changed.
+# The hash is taken *before* the snapshot on purpose: if a write lands between
+# the two, the stored state lags the backup, which can only cause an extra
+# backup next run -- never a skipped one.
+FP_ALGO=""
+FP_DB=""
+FP_MEDIA=""
+if ((SKIP_UNCHANGED)); then
+  if ! FP="$("${COMPOSE[@]}" exec -T web python manage.py fingerprint 2>>"$LOG")"; then
+    log "warning: fingerprint failed; taking a full backup"
+    FP=""
+  fi
+  FP_ALGO="$(sed -n 's/^algo=//p' <<<"$FP" | head -n1)"
+  FP_DB="$(sed -n 's/^db=//p' <<<"$FP" | head -n1)"
+  FP_MEDIA="$(sed -n 's/^media=//p' <<<"$FP" | head -n1)"
+  log "fingerprint algo=${FP_ALGO:-?} db=${FP_DB:0:19} media=${FP_MEDIA:0:19}"
+fi
+
+STATE_NAME="$(state_get name)"
+NEWEST_LOCAL="$(list_local | head -n1)"
+if ((!FORCE)) &&
+  [ -n "$FP_DB" ] &&
+  [ -n "$FP_MEDIA" ] &&
+  [ -f "$STATE_FILE" ] &&
+  [ "$(state_get algo)" = "$FP_ALGO" ] &&
+  [ "$(state_get database)" = "$FP_DB" ] &&
+  [ "$(state_get media)" = "$FP_MEDIA" ] &&
+  [ -n "$STATE_NAME" ] &&
+  [ "$STATE_NAME" = "$NEWEST_LOCAL" ] &&
+  [ -d "$BACKUP_DIR/$STATE_NAME" ] &&
+  { [ "$(state_get uploaded)" = "1" ] || ((LOCAL_ONLY)); } &&
+  [ "$(name_age_days "$STATE_NAME")" -lt "$FORCE_AFTER_DAYS" ]; then
+  log "no business change since $STATE_NAME; skipping snapshot and upload"
+  prune "$(date +%s)"
+  find "$BACKUP_DIR/logs" -type f -name 'backup-*.log' -mtime +30 -delete 2>/dev/null || true
+  printf 'skip %s unchanged since %s\n' "$(date -Is)" "$STATE_NAME" >"$BACKUP_DIR/last-run.txt"
+  log "done (skipped)"
+  ping_health ""
+  exit 0
+fi
 
 # 1. Snapshot inside the container: consistent SQLite copy + media archive.
 CTR_OUT="/data/backups/$NAME"
@@ -291,7 +390,18 @@ else
   log "upload verified"
 fi
 
-# 5. Retention, then a one-line status for the next operator.
+# 5. Remember the fingerprint of this backup so an unchanged run can skip.
+if ((!DRY_RUN)); then
+  if [ -n "$FP_DB" ] && [ -n "$FP_MEDIA" ]; then
+    if ((LOCAL_ONLY)); then STATE_UPLOADED=0; else STATE_UPLOADED=1; fi
+    write_state "$FP_ALGO" "$FP_DB" "$FP_MEDIA" "$NAME" "$STATE_UPLOADED" ||
+      log "warning: could not write $STATE_FILE"
+  elif ((SKIP_UNCHANGED)); then
+    log "warning: no fingerprint for this run; the next run will not skip"
+  fi
+fi
+
+# 6. Retention, then a one-line status for the next operator.
 prune "$(date +%s)"
 
 find "$BACKUP_DIR/logs" -type f -name 'backup-*.log' -mtime +30 -delete 2>/dev/null || true
