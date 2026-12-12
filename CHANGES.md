@@ -15,6 +15,19 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-12 — Workers can inject and withdraw cash
+
+### Changed
+- A person flagged **worker** now sees the **Cash Injection** and **Cash Withdrawal**
+  actions in their entity's "New Operation" menu, alongside shareholders. Project
+  Funding/ReFunding remain shareholder-only, so workers do not gain access to them.
+- The operations already accepted any person at the model layer; this brings the
+  UI gate in line with that contract.
+- Operation specs `op_1_cash_injection.md` and `op_2_cash_withdrawal.md` §8 now
+  record the `is_shareholder` **or** `is_worker` visibility rule.
+
+---
+
 ## 2026-12-12 — Stock Transfer between projects (non-cash)
 
 ### Added

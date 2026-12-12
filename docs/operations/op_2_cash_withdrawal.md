@@ -260,7 +260,7 @@ There is **no standalone pay action** for Cash Withdrawal:
 | Category | hidden (no category) |
 | Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; balance-checked as of the operation/payment date (VC12) |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) |
-| List entry | "Cash Withdrawal" list entry |
+| List entry | "Cash Withdrawal" link in the entity's "New Operation" menu — shown for persons flagged `is_shareholder` **or** `is_worker` |
 | Detail | `operation_detail_view` — shows the operation total + settlement status + reversal action; the individual issuance/payment transactions are hidden (one-shot — two identical amounts would confuse users) |
 | Reverse | `operation_reverse_view` — `POST` requires `reversal_reason`; guards already-reversed / is-reversal (VR1/VR2) |
 

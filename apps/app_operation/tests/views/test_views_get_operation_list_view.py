@@ -447,6 +447,85 @@ class OperationListViewTest(TestCase):
         self.assertContains(response, 'type="checkbox"')
         self.assertContains(response, "Reset filters")
 
+    def _create_operation_link(self, person, op_type):
+        return reverse(
+            "operation_create_view",
+            kwargs={"pk": person.pk, "op_type": op_type},
+        )
+
+    def test_worker_can_start_cash_injection_and_withdrawal(self):
+        """A person flagged is_worker sees the cash injection/withdrawal links."""
+        worker = Entity.create(
+            EntityType.PERSON,
+            name="Worker Person",
+            is_worker=True,
+            start_date=datetime.date(2020, 1, 1),
+        )
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": worker.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self._create_operation_link(worker, "cash-injection"))
+        self.assertContains(response, self._create_operation_link(worker, "cash-withdrawal"))
+
+    def test_worker_does_not_see_shareholder_only_project_funding(self):
+        """Worker access to cash injection/withdrawal does not expose funding links."""
+        worker = Entity.create(
+            EntityType.PERSON,
+            name="Worker Person",
+            is_worker=True,
+            start_date=datetime.date(2020, 1, 1),
+        )
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": worker.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(
+            response, self._create_operation_link(worker, "project-funding")
+        )
+        self.assertNotContains(
+            response, self._create_operation_link(worker, "project-refunding")
+        )
+
+    def test_shareholder_still_sees_all_capital_links(self):
+        """Shareholders keep cash injection/withdrawal and project funding/refunding."""
+        shareholder = Entity.create(
+            EntityType.PERSON,
+            name="Shareholder Person",
+            is_shareholder=True,
+            start_date=datetime.date(2020, 1, 1),
+        )
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": shareholder.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        for op_type in (
+            "cash-injection",
+            "cash-withdrawal",
+            "project-funding",
+            "project-refunding",
+        ):
+            self.assertContains(
+                response, self._create_operation_link(shareholder, op_type)
+            )
+
+    def test_plain_person_does_not_see_capital_links(self):
+        """A person without worker/shareholder flags sees neither capital link."""
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(
+            response, self._create_operation_link(self.person, "cash-injection")
+        )
+        self.assertNotContains(
+            response, self._create_operation_link(self.person, "cash-withdrawal")
+        )
+
     def test_nonexistent_person_returns_404(self):
         """Test that requesting non-existent person returns 404."""
         self.client.login(username="officer_ops", password="testpass")

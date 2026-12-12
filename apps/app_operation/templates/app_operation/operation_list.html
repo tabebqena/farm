@@ -18,7 +18,7 @@
       <button class="btn btn-primary dropdown-toggle" type="button"
         data-bs-toggle="dropdown">{% trans 'New Operation' %}</button>
       <ul class="dropdown-menu">
-        {% if entity_person.is_shareholder %}
+        {% if entity_person.is_shareholder or entity_person.is_worker %}
         <li>
           <a class="dropdown-item"
             href="{% url 'operation_create_view' entity_person.pk 'cash-injection' %}">{% trans 'Cash Injection' %}</a>
@@ -27,6 +27,8 @@
           <a class="dropdown-item"
             href="{% url 'operation_create_view' entity_person.pk 'cash-withdrawal' %}">{% trans 'Cash Withdrawal' %}</a>
         </li>
+        {% endif %}
+        {% if entity_person.is_shareholder %}
         <li>
           <hr class="dropdown-divider" />
         </li>
