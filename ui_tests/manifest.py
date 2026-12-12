@@ -129,6 +129,16 @@ UI_CLAUSE_MANIFEST = [
      "EntitiesUiTests.test_entity_list_shows_entity", "entity visible in list"),
     ("ENT", "detail", "ui_tests.global.test_entities",
      "EntitiesUiTests.test_entity_detail_shows_name_and_balance", "name + balance badge"),
+    # --- mobile / responsive layout (ui_tests/global/test_mobile.py) ---
+    ("GEN", "mobile-layout", "ui_tests.global.test_mobile",
+     "MobileLayoutUiTests.test_authenticated_pages_fit_mobile_viewport",
+     "no horizontal overflow at 390px"),
+    ("GEN", "mobile-nav", "ui_tests.global.test_mobile",
+     "MobileLayoutUiTests.test_mobile_navbar_collapses_and_opens",
+     "hamburger toggles the nav"),
+    ("GEN", "mobile-probe", "ui_tests.global.test_mobile",
+     "MobileLayoutUiTests.test_overflow_probe_detects_offender",
+     "overflow probe sees an over-wide element"),
 ]
 
 

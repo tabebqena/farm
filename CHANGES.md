@@ -15,6 +15,41 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-12 — Mobile-friendly foundation: overflow probe + global shell
+
+First two phases of the mobile-friendly pass: a browser probe that measures
+overflow instead of eyeballing it, and a responsive shell that fixes the
+shared layout all pages inherit.
+
+### Added
+- [`ui_tests/global/test_mobile.py`](ui_tests/global/test_mobile.py): every
+  page pattern is loaded at a 390×844 phone viewport with a *populated* world
+  (operations, loan, stock, stakeholders) and must not scroll sideways. A guard
+  test injects a 600px element and proves the probe actually detects overflow.
+- [`ui_tests/base.py`](ui_tests/base.py): `set_viewport()` (Chrome device
+  emulation pinned to a width, with touch emulation so `(pointer: coarse)`
+  applies), `reset_viewport()`, `layout_metrics()` and
+  `assert_no_horizontal_overflow()`. The probe ignores `body`/`html` clipping
+  and elements inside a horizontally scrolling wrapper. New env knobs:
+  `FARM_UI_VIEWPORT`, `FARM_UI_CHROME_BINARY`, `FARM_UI_CHROME_PROFILE`.
+- [`ai-plans/mobile-friendly-audit.md`](ai-plans/mobile-friendly-audit.md):
+  template inventory, measured baseline, acceptance criteria, and the
+  remaining phases.
+
+### Changed
+- [`static/css/main.css`](static/css/main.css): mobile content padding
+  (`0.75/1.25/2rem` by breakpoint) with nested `.container` gutters removed on
+  the narrowest screens; `.table-responsive` scrolls horizontally below 768px
+  while desktop keeps `overflow: visible`; pagination wraps; inputs render at
+  16px on phones (no iOS focus zoom); coarse pointers get 44px controls,
+  buttons, page links and line-row heights; images are capped at 100%.
+- [Flash messages](templates/base.html) move from inline styles to
+  `.message-container` / `.alert-message` classes and become a full-width
+  sheet on phones; desktop presentation is unchanged.
+- UI clause manifest registers the mobile layout, navbar and probe tests.
+
+---
+
 ## 2026-12-12 — Textareas follow the language you type
 
 ### Added

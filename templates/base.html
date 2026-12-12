@@ -125,12 +125,10 @@
 
       <!-- Flash messages -->
       {% if messages %}
-        <div class="message-container position-fixed p-3"
-             style="top: calc(var(--topnav-height) + 0.5rem); inset-inline-end: 0; z-index: 1080;">
+        <div class="message-container p-3">
           {% for message in messages %}
             <div class="alert alert-message alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} border-0 shadow-lg fade show d-flex align-items-center mb-2"
-                 role="alert"
-                 style="min-width: min(350px, 90vw); border-inline-start: 5px solid rgba(0,0,0,0.15) !important;">
+                 role="alert">
 
               <div class="me-3 fs-4">
                 {% if message.tags == 'success' %}

@@ -44,6 +44,71 @@ SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_TIMEOUT = 15
 
+# Browser viewports for the responsive-layout suite. The desktop size matches
+# the historical default; the mobile size is a common 360-class phone (the
+# narrowest width the project supports).
+DESKTOP_VIEWPORT = (1366, 768)
+MOBILE_VIEWPORT = (390, 844)
+
+# Reports every element that sticks out of the viewport without being clipped
+# by a horizontally scrolling/clipping ancestor (those are intentional: wide
+# tables live inside ``.table-responsive``). Used by
+# :meth:`UiTestCase.assert_no_horizontal_overflow`.
+_LAYOUT_METRICS_JS = """
+const vw = window.innerWidth;
+const de = document.documentElement;
+
+function clipped(el) {
+  let p = el.parentElement;
+  // Stop before <body>/<html>: a site-wide ``body { overflow-x: hidden }`` is
+  // exactly the masking hack this probe must see through.
+  while (p && p !== document.body && p !== document.documentElement) {
+    const s = getComputedStyle(p);
+    if (/(auto|scroll|hidden|clip)/.test(s.overflowX)) {
+      const r = p.getBoundingClientRect();
+      if (r.left >= -1 && r.right <= vw + 1) return true;
+    }
+    p = p.parentElement;
+  }
+  return false;
+}
+
+const offenders = [];
+for (const el of document.querySelectorAll('body *')) {
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) continue;
+  const s = getComputedStyle(el);
+  if (s.position === 'fixed' || s.display === 'none' || s.visibility === 'hidden') continue;
+  if (r.right <= vw + 1 && r.left >= -1) continue;
+  if (clipped(el)) continue;
+  offenders.push({
+    tag: el.tagName.toLowerCase(),
+    id: el.id || null,
+    cls: typeof el.className === 'string' ? el.className.slice(0, 100) : null,
+    left: Math.round(r.left),
+    right: Math.round(r.right),
+  });
+}
+
+return {
+  vw: vw,
+  scrollWidth: de.scrollWidth,
+  offenderCount: offenders.length,
+  offenders: offenders.slice(0, 12),
+};
+"""
+
+
+def _parse_viewport(value, default):
+    """Parse a ``"390x844"`` style viewport string, falling back to ``default``."""
+    if not value:
+        return default
+    try:
+        width, height = value.lower().split("x")
+        return int(width), int(height)
+    except ValueError:
+        return default
+
 
 class _StaticFromDirsHandler(LiveServerTestCase.static_handler):
     """Serve static from STATICFILES_DIRS.
@@ -90,10 +155,21 @@ class UiTestCase(LiveServerTestCase):
             options.add_argument("--no-sandbox")
             options.add_argument("--disable-dev-shm-usage")
             options.add_argument("--disable-gpu")
-            options.add_argument("--window-size=1366,768")
+            # Snap-packaged Chromium and similar sandboxes need their profile
+            # inside the sandbox-visible home; leave them unset by default.
+            if os.environ.get("FARM_UI_CHROME_BINARY"):
+                options.binary_location = os.environ["FARM_UI_CHROME_BINARY"]
+            if os.environ.get("FARM_UI_CHROME_PROFILE"):
+                options.add_argument(
+                    "--user-data-dir=" + os.path.expanduser(os.environ["FARM_UI_CHROME_PROFILE"])
+                )
             cls.driver = webdriver.Chrome(options=options)
         cls.driver.implicitly_wait(DEFAULT_TIMEOUT)
         cls.wait = WebDriverWait(cls.driver, DEFAULT_TIMEOUT)
+        cls.viewport = _parse_viewport(
+            os.environ.get("FARM_UI_VIEWPORT"), DESKTOP_VIEWPORT
+        )
+        cls.driver.set_window_size(*cls.viewport)
 
     @classmethod
     def tearDownClass(cls):
@@ -108,6 +184,91 @@ class UiTestCase(LiveServerTestCase):
         self.officer = make_officer()
         self.project = make_project("UI Test Farm")
         inject_project_fund(self.system, self.project, Decimal("5000.00"), self.officer)
+
+    # ------------------------------------------------------------------
+    # Viewport / responsive-layout helpers
+    # ------------------------------------------------------------------
+
+    def set_viewport(self, width, height, mobile=False):
+        """Resize the browser to ``width`` x ``height`` CSS pixels.
+
+        ``mobile=True`` uses Chrome DevTools device emulation so the layout
+        viewport is pinned to ``width`` and ``(pointer: coarse)`` media queries
+        behave like a real phone. Other browsers fall back to a plain window
+        resize (no touch emulation).
+        """
+        is_chrome = "chrome" in self.driver.capabilities.get("browserName", "").lower()
+        if mobile and is_chrome:
+            # ``mobile: False`` keeps the layout viewport pinned at ``width``.
+            # With ``mobile: True`` Chrome widens the layout viewport to fit
+            # overflowing content, which would hide exactly the overflow this
+            # probe exists to find. Touch emulation still turns on
+            # ``(pointer: coarse)``, so coarse-pointer rules apply.
+            self.driver.execute_cdp_cmd(
+                "Emulation.setDeviceMetricsOverride",
+                {
+                    "width": width,
+                    "height": height,
+                    "deviceScaleFactor": 2,
+                    "mobile": False,
+                    "screenWidth": width,
+                    "screenHeight": height,
+                },
+            )
+            self.driver.execute_cdp_cmd(
+                "Emulation.setTouchEmulationEnabled",
+                {"enabled": True, "maxTouchPoints": 5},
+            )
+            self._mobile_emulation = True
+        else:
+            self.driver.set_window_size(width, height)
+            self._mobile_emulation = False
+        self.viewport = (width, height)
+        return self
+
+    def reset_viewport(self):
+        """Restore the desktop viewport (and drop any device emulation)."""
+        if getattr(self, "_mobile_emulation", False):
+            try:
+                self.driver.execute_cdp_cmd("Emulation.clearDeviceMetricsOverride", {})
+                self.driver.execute_cdp_cmd(
+                    "Emulation.setTouchEmulationEnabled", {"enabled": False}
+                )
+            except Exception:  # never mask the original failure
+                pass
+            self._mobile_emulation = False
+        self.driver.set_window_size(*DESKTOP_VIEWPORT)
+        self.viewport = DESKTOP_VIEWPORT
+        return self
+
+    def layout_metrics(self):
+        """Return ``{vw, scrollWidth, offenderCount, offenders}`` for the page.
+
+        Offenders are elements wider than the viewport that are **not** clipped
+        by a horizontally scrolling/hidden ancestor (e.g. a wide table inside
+        ``.table-responsive`` is intentional and not reported).
+        """
+        return self.driver.execute_script(_LAYOUT_METRICS_JS)
+
+    def assert_no_horizontal_overflow(self):
+        """Fail when the page scrolls sideways or an element sticks out.
+
+        This is the acceptance probe for the mobile-friendly pass: the page
+        itself must fit the viewport, not merely hide the overflow.
+        """
+        metrics = self.layout_metrics()
+        self.assertLessEqual(
+            metrics["scrollWidth"],
+            metrics["vw"] + 1,
+            f"page scrolls horizontally at {metrics['vw']}px: {metrics}",
+        )
+        self.assertEqual(
+            metrics["offenderCount"],
+            0,
+            "elements overflow the viewport at "
+            f"{metrics['vw']}px: {metrics['offenders']}",
+        )
+        return metrics
 
     # ------------------------------------------------------------------
     # Failure artifacts: screenshot + HTML on failure

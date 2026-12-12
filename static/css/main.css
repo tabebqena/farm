@@ -147,12 +147,26 @@ body {
    ================================================================ */
 #main-content {
     min-height: calc(100vh - var(--topnav-height));
-    padding: 1.5rem;
+    padding: 0.75rem;
+}
+
+@media (min-width: 576px) {
+    #main-content {
+        padding: 1.25rem;
+    }
 }
 
 @media (min-width: 768px) {
     #main-content {
         padding: 2rem;
+    }
+}
+
+/* Many templates nest a fixed-width Bootstrap ``.container`` inside the base
+   ``.container-fluid``; on the narrowest phones that doubles the gutter. */
+@media (max-width: 575.98px) {
+    #main-content > .container-fluid > .container {
+        padding-inline: 0;
     }
 }
 
@@ -189,8 +203,27 @@ body {
 /* ================================================================
    Tables
    ================================================================ */
+
+/* Desktop: overflow stays visible so dropdowns/collapse panels inside cards
+   are never clipped. */
 .table-responsive {
     overflow: visible !important;
+}
+
+/* Phones: a table wider than the screen scrolls inside its own wrapper
+   instead of pushing the whole page sideways. Verified: no table in the app
+   contains a dropdown menu, so clipping cannot hide one. */
+@media (max-width: 767.98px) {
+    .table-responsive {
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch;
+    }
+}
+
+/* Pagination can exceed a phone's width when every page number is rendered. */
+.pagination {
+    flex-wrap: wrap;
 }
 
 .dropdown-menu {
@@ -202,6 +235,11 @@ body {
    Flash Messages
    ================================================================ */
 .message-container {
+    position: fixed;
+    top: calc(var(--topnav-height) + 0.5rem);
+    inset-inline-end: 0;
+    z-index: 1080;
+    width: min(420px, 100%);
     pointer-events: none;
 }
 
@@ -209,6 +247,23 @@ body {
     pointer-events: auto;
     backdrop-filter: blur(10px);
     background-color: rgba(255, 255, 255, 0.96);
+}
+
+.alert-message {
+    min-width: min(350px, 90vw);
+    border-inline-start: 5px solid rgba(0, 0, 0, 0.15) !important;
+}
+
+@media (max-width: 575.98px) {
+    .message-container {
+        width: 100%;
+        padding-inline: 0.5rem !important;
+    }
+
+    .alert-message {
+        min-width: 0;
+        width: 100%;
+    }
 }
 
 
@@ -511,6 +566,65 @@ textarea[dir="ltr"] {
     padding-top: 0;
     padding-bottom: 0;
     font-size: 0.875rem;
+}
+
+
+/* ================================================================
+   Phones — typography, inputs and touch targets
+   ================================================================ */
+
+/* iOS Safari zooms the page when a focused input's font-size is below 16px.
+   Inputs drop to 1rem on phones; the app's own desktop density is untouched. */
+@media (max-width: 767.98px) {
+    .form-control,
+    .form-select,
+    textarea,
+    .searchable-select-input,
+    .line-row .amount-input {
+        font-size: 1rem;
+    }
+}
+
+/* Coarse pointers (touch) get Apple/Google-sized targets. Dense line rows
+   grow through their shared control-height variable. */
+@media (pointer: coarse) {
+    .btn,
+    .btn-sm,
+    .dropdown-item,
+    .page-link,
+    .form-control,
+    .form-select,
+    .navbar-toggler {
+        min-height: 2.75rem;
+    }
+
+    .btn-sm {
+        padding-block: 0.45rem;
+    }
+
+    #topnav .nav-link,
+    #topnav .dropdown-item {
+        display: flex;
+        align-items: center;
+        min-height: 2.75rem;
+    }
+
+    .btn-lang,
+    .amount-btn-minus,
+    .amount-btn-plus {
+        min-width: 2.75rem;
+        min-height: 2.75rem;
+    }
+
+    .line-row {
+        --line-control-height: 2.75rem;
+    }
+}
+
+/* Images and embedded media never exceed their container. */
+img {
+    max-width: 100%;
+    height: auto;
 }
 
 
