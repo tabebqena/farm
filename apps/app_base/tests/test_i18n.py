@@ -157,3 +157,22 @@ class I18nAuditCommandTests(SimpleTestCase):
         out = StringIO()
         call_command("i18n_audit", "--strict", stdout=out)
         self.assertIn("Arabic catalog is complete", out.getvalue())
+
+
+class TextareaDirectionTests(SimpleTestCase):
+    """Free-text areas follow their content, not the page language."""
+
+    def test_script_is_loaded_site_wide(self):
+        base = Path(settings.BASE_DIR) / "templates" / "base.html"
+        self.assertIn("js/textarea-direction.js", base.read_text(encoding="utf-8"))
+
+    def test_script_handles_both_directions(self):
+        script = (
+            Path(settings.BASE_DIR) / "static" / "js" / "textarea-direction.js"
+        ).read_text(encoding="utf-8")
+        # Arabic-first flips to RTL, anything else to LTR.
+        self.assertIn("'rtl'", script)
+        self.assertIn("'ltr'", script)
+        # Empty content must fall back to the page direction.
+        self.assertIn("removeAttribute('dir')", script)
+

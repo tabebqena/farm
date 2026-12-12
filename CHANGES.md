@@ -15,6 +15,26 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-12 — Textareas follow the language you type
+
+### Added
+- [`static/js/textarea-direction.js`](static/js/textarea-direction.js): every
+  `<textarea>` adopts its content's direction from the first letter typed —
+  Arabic flips it to RTL, Latin to LTR, and an empty box falls back to the page
+  direction. Leading spaces, digits and punctuation are skipped, so
+  `123 مرحبا` stays RTL. Delegated on `document`, so formset-cloned rows are
+  covered without re-initialisation.
+- Matching `textarea[dir="rtl"|"ltr"]` rules in
+  [`static/css/main.css`](static/css/main.css) align the text with its
+  direction, and the script loads site-wide from `templates/base.html`.
+
+### Changed
+- Arabic pages no longer force English notes right-to-left (and English pages
+  no longer force Arabic notes left-to-right): direction follows the content,
+  per textarea.
+
+---
+
 ## 2026-12-12 — Complete Arabic (ar) support
 
 Completed the Arabic localization: every user-visible string is translatable,

@@ -379,6 +379,21 @@ body {
     white-space: nowrap;
 }
 
+/* Free-text areas follow their content's direction (set by
+   static/js/textarea-direction.js). `unicode-bidi: plaintext` keeps mixed
+   Arabic/Latin lines in the order they were written. */
+textarea[dir="rtl"] {
+    direction: rtl;
+    text-align: right;
+    unicode-bidi: plaintext;
+}
+
+textarea[dir="ltr"] {
+    direction: ltr;
+    text-align: left;
+    unicode-bidi: plaintext;
+}
+
 /* Amount Input Control Buttons (+/-) */
 .amount-input-wrapper {
     width: 100%;
