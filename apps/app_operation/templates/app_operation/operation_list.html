@@ -53,6 +53,10 @@
           <a class="dropdown-item"
             href="{% url 'expense_create_view' entity_person.pk %}">{% trans 'Expense' %}</a>
         </li>
+        <li>
+          <a class="dropdown-item"
+            href="{% url 'operation_create_view' entity_person.pk 'stock-transfer' %}">{% trans 'Stock Transfer' %}</a>
+        </li>
 
         {% comment %} <li>
           <hr class="dropdown-divider" />

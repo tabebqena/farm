@@ -18,7 +18,7 @@
 
 **Auto-creation:** A `FinancialPeriod` is automatically created via a post-save signal when a Person or Project entity is created. The first period's `start_date` comes from the entity's `start_date` (set from the create form's Start Date field, default today); when the entity has no start date it falls back to the creation date. World and System entities do not get periods.
 
-**Operation assignment:** Operations are auto-assigned to the destination entity's open period at creation. Reversals are exempt (can be recorded even in/after a closed period).
+**Operation assignment (home period):** Operations are auto-assigned to a single **home period** — the period of the URL-role project (`Operation.period_entity`): the buyer for a purchase, the seller for a sale, the payer for an internal transfer, the source for a stock transfer. The FK is used for closed-period validation and date-edit rules; it is **not** a complete statement of which projects' periods an operation affects. Period-scoped reporting must derive membership from **source/destination + date**, never from `period.operations` (a multi-party operation would otherwise be missing from the counterparty's period view). The `operations_in_period` helper and a period-operations panel are a deferred reporting-completeness follow-up. Reversals are exempt from closed-period checks (can be recorded even in/after a closed period).
 
 **Computed valuation (`FinancialPeriod`):**
 - `end_assets` = cash balance (`payment_types()` incoming − outgoing) + **movement-based inventory value** ([`inventory_value()`](../../../apps/app_inventory/stock.py)) + outstanding loan credits + outstanding worker advances paid.

@@ -24,6 +24,7 @@ from .proxies import (
     ProjectRefundOperation,
     PurchaseOperation,
     SaleOperation,
+    StockTransferOperation,
     WorkerAdvanceOperation,
     get_operation_class,
 )
@@ -45,6 +46,7 @@ __all__ = [
     "LoanOperation",
     "PurchaseOperation",
     "SaleOperation",
+    "StockTransferOperation",
     "ExpenseOperation",
     "CapitalValuationOperation",
     "WorkerAdvanceOperation",

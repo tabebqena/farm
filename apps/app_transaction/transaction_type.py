@@ -338,6 +338,17 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     CORRECTION_DEBIT_PAYMENT = ("CORRECTION_DEBIT_PAYMENT", "CORRECTION_DEBIT_PAYMENT")
 
+    # --- Stock transfer (non-cash inter-project transfer at cost) ---
+    # Source: Destination Project (receiver/payer)
+    # Target: Source Project (giver/payee)
+    # Flow: Non-cash transfer of stock at cost. The receiver records a payable
+    #       and a cost; the giver records a receivable and an income/credit.
+    #       No fund balance movement (issuance, not payment).
+    STOCK_TRANSFER_ISSUANCE = (
+        "STOCK_TRANSFER_ISSUANCE",
+        "STOCK_TRANSFER_ISSUANCE",
+    )
+
     # --- Internal ---
     # Source: Fund A | Destination: Fund B
     # Flow: Request to move cash between internal project funds.
@@ -446,6 +457,7 @@ class TransactionType(models.TextChoices):
                 cls.PROJECT_FUNDING_ISSUANCE,
                 cls.PROJECT_REFUND_ISSUANCE,
                 cls.LOAN_ISSUANCE,
+                cls.STOCK_TRANSFER_ISSUANCE,
                 cls.INTERNAL_TRANSFER_ISSUANCE,
                 cls.CORRECTION_CREDIT_ISSUANCE,
                 cls.CORRECTION_DEBIT_ISSUANCE,
@@ -530,6 +542,8 @@ def _build_tx_entity_type_map():
         T.CORRECTION_CREDIT_PAYMENT: (is_system, is_person_or_project),
         T.CORRECTION_DEBIT_ISSUANCE: (is_person_or_project, is_system),
         T.CORRECTION_DEBIT_PAYMENT: (is_person_or_project, is_system),
+        # Stock transfer: project -> project (non-cash, at cost)
+        T.STOCK_TRANSFER_ISSUANCE: (is_project, is_project),
         # Internal transfer: any non-virtual entity on both sides
         T.INTERNAL_TRANSFER_ISSUANCE: (not_virtual, not_virtual),
         T.INTERNAL_TRANSFER_PAYMENT: (not_virtual, not_virtual),
@@ -565,6 +579,7 @@ def _build_tx_operation_map():
     CorrCr = frozenset({OT.CORRECTION_CREDIT})
     CorrDb = frozenset({OT.CORRECTION_DEBIT})
     IntTr = frozenset({OT.INTERNAL_TRANSFER})
+    StockTr = frozenset({OT.STOCK_TRANSFER})
     return {
         T.PURCHASE_ISSUANCE: Purchase,
         T.PURCHASE_PAYMENT: Purchase,
@@ -608,6 +623,7 @@ def _build_tx_operation_map():
         T.CORRECTION_DEBIT_PAYMENT: CorrDb,
         T.INTERNAL_TRANSFER_ISSUANCE: IntTr,
         T.INTERNAL_TRANSFER_PAYMENT: IntTr,
+        T.STOCK_TRANSFER_ISSUANCE: StockTr,
     }
 
 

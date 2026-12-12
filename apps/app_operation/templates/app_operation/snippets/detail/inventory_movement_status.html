@@ -118,19 +118,11 @@
                           bg-secondary bg-opacity-10 text-muted text-decoration-line-through
                         {% endif %}">
                         <div>
-                          {# Direction indicator icon #}
-                          {% if ml.reversal_of_id %}
-                            {% if entry.is_inbound %}
-                              <i class="bi bi-box-arrow-up text-warning me-1" title="{% trans 'Return (Outbound)' %}"></i>
-                            {% else %}
-                              <i class="bi bi-box-arrow-in-down text-info me-1" title="{% trans 'Return (Inbound)' %}"></i>
-                            {% endif %}
+                          {# Direction indicator icon (ownership-aware, reversal-aware) #}
+                          {% if ml.direction == 'IN' %}
+                            <i class="bi bi-box-arrow-in-down text-success me-1" title="{% trans 'Receive (Inbound)' %}"></i>
                           {% else %}
-                            {% if entry.is_inbound %}
-                              <i class="bi bi-box-arrow-in-down text-success me-1" title="{% trans 'Receive (Inbound)' %}"></i>
-                            {% else %}
-                              <i class="bi bi-box-arrow-up text-danger me-1" title="{% trans 'Deliver (Outbound)' %}"></i>
-                            {% endif %}
+                            <i class="bi bi-box-arrow-up text-danger me-1" title="{% trans 'Deliver (Outbound)' %}"></i>
                           {% endif %}
                           <span class="text-muted">#{{ ml.pk }}</span>
                           <span class="mx-2">{{ ml.date }}</span>

@@ -24,6 +24,7 @@ from apps.app_operation.models.proxies import (
     ProjectRefundOperation,
     PurchaseOperation,
     SaleOperation,
+    StockTransferOperation,
     WorkerAdvanceOperation,
 )
 
@@ -191,6 +192,7 @@ class AdjustabilityConfigTest(SimpleTestCase):
         ProjectRefundOperation,
         InternalTransferOperation,
         CorrectionOperation,
+        StockTransferOperation,
         WorkerAdvanceOperation,
     )
 
@@ -213,14 +215,17 @@ class AdjustabilityConfigTest(SimpleTestCase):
             self.assertNotIn("is_items_adjustable", cls.__dict__, cls.__name__)
 
     def test_is_items_adjustable_derives_from_has_invoice(self):
-        # Every proxy resolves is_items_adjustable == has_invoice on instances.
+        # Every proxy resolves is_items_adjustable == has_invoice AND
+        # supports_item_adjustments (stock events carry invoice items for the
+        # movement link but are not item-adjustable).
         from apps.app_operation.models.proxies import PROXY_MAP
 
         for cls in {*PROXY_MAP.values()}:
             op = cls()
             self.assertEqual(
                 bool(op.is_items_adjustable),
-                bool(cls.has_invoice),
+                bool(cls.has_invoice)
+                and bool(getattr(cls, "supports_item_adjustments", True)),
                 cls.__name__,
             )
 

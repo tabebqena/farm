@@ -132,6 +132,7 @@
               <div class="card-footer bg-white d-flex flex-wrap align-items-center gap-2">
                 <a href="{% url 'product_detail' p.pk %}" class="btn btn-sm btn-outline-primary">{% trans 'View' %}</a>
                 {% if can_write %}
+                <a href="{% url 'operation_create_view' pk=entity.pk op_type='stock-transfer' %}" class="btn btn-sm btn-outline-secondary" title="{% trans 'Transfer this stock to another project' %}"><i class="bi bi-arrow-left-right"></i> {% trans 'Transfer' %}</a>
                 <a href="{% url 'evaluation_create_view' entity.pk p.pk %}" class="btn btn-sm btn-info" title="{% trans 'Record Evaluation' %}"><i class="bi bi-graph-up"></i> {% trans 'Record Evaluation' %}</a>
 
                 {% if entry.is_animal %}

@@ -14,6 +14,7 @@ ROLE_REPAYMENT_TXN = "REPAYMENT_TXN"
 ROLE_BIRTH_LINE = "BIRTH_LINE"
 ROLE_DEATH_LINE = "DEATH_LINE"
 ROLE_CONSUMPTION_LINE = "CONSUMPTION_LINE"
+ROLE_TRANSFER_LINE = "TRANSFER_LINE"
 ROLE_PRODUCT = "PRODUCT"
 ROLE_MOVEMENT_LINE = "MOVEMENT_LINE"
 ROLE_PERIOD = "PERIOD"
@@ -27,6 +28,7 @@ REASON_AUTO_REPAYMENT = "AUTO_REPAYMENT"
 REASON_AUTO_BIRTH_LINE = "AUTO_BIRTH_LINE"
 REASON_AUTO_DEATH_LINE = "AUTO_DEATH_LINE"
 REASON_AUTO_CONSUMPTION_LINE = "AUTO_CONSUMPTION_LINE"
+REASON_AUTO_TRANSFER_LINE = "AUTO_TRANSFER_LINE"
 REASON_AUTO_PRODUCT = "AUTO_PRODUCT"
 REASON_AUTO_MOVEMENT = "AUTO_MOVEMENT"
 REASON_PERIOD_ASSIGNED = "PERIOD_ASSIGNED"
@@ -59,6 +61,10 @@ REASONS = {
     REASON_AUTO_CONSUMPTION_LINE: (
         "A stock-out movement line is generated automatically to consume the "
         "inventory tied to this operation."
+    ),
+    REASON_AUTO_TRANSFER_LINE: (
+        "Stock-out and stock-in movement lines are generated automatically "
+        "because this operation transfers inventory between two projects."
     ),
     REASON_AUTO_PRODUCT: (
         "A product row is created lazily on first reference, because the movement "

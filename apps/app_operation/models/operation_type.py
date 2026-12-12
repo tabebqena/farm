@@ -29,3 +29,4 @@ class OperationType(models.TextChoices):
     BIRTH = "BIRTH", "Birth"
     DEATH = "DEATH", "Death"
     CONSUMPTION = "CONSUMPTION", "Consumption"
+    STOCK_TRANSFER = "STOCK_TRANSFER", "Stock Transfer"

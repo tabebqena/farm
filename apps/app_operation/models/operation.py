@@ -72,8 +72,10 @@ class InventoryOperationMixin:
             OperationType.DEATH,
             OperationType.CONSUMPTION,
             OperationType.CAPITAL_LOSS,
+            OperationType.STOCK_TRANSFER,
         ):
-            # The project whose assets are written off is the source.
+            # The project whose assets are written off / transferred out is the
+            # source.
             return self.source
         if self.operation_type == OperationType.CAPITAL_GAIN:
             # The project whose assets gain value is the destination.
@@ -96,6 +98,8 @@ class InventoryOperationMixin:
             return self.destination
         if self.operation_type == OperationType.PURCHASE:
             return self.source
+        if self.operation_type == OperationType.STOCK_TRANSFER:
+            return self.destination
         return None
 
     @property
@@ -128,7 +132,7 @@ class InventoryOperationMixin:
         from django.db.models import Sum
 
         from apps.app_inventory.models import InventoryMovementLine
-        from apps.app_inventory.stock import active_lines_for_item
+        from apps.app_inventory.stock import active_lines_for_item, line_direction
 
         from .operation_type import OperationType
 
@@ -138,11 +142,16 @@ class InventoryOperationMixin:
 
         items_data = []
         is_inbound = self.operation_type == OperationType.PURCHASE
+        owner = self.inventory_owner_entity
 
         for item in items:
             # Aggregate total moved quantity (only active, non-reversal lines —
-            # originals that have since been reversed no longer count).
+            # originals that have since been reversed no longer count). For a
+            # bidirectional op (internal SALE / STOCK_TRANSFER) only the owner
+            # side counts, so the destination receipt is not double-counted.
             active_lines = active_lines_for_item(item)
+            if owner is not None:
+                active_lines = active_lines.filter(product__entity=owner)
             agg = active_lines.aggregate(total=Sum("quantity"))
             moved_qty = quantize_quantity(agg["total"]) or Decimal("0.00")
             remaining_qty = item.adjusted_quantity - moved_qty
@@ -161,17 +170,23 @@ class InventoryOperationMixin:
                 key = ml.group_key or ""
                 if key not in groups:
                     groups[key] = {"group_key": ml.group_key, "lines": []}
+                # Ownership-aware direction (SALE buyer receipts, STOCK_TRANSFER
+                # destination receipts, and their reversals).
+                ml.direction = line_direction(ml)
                 groups[key]["lines"].append(ml)
 
-            # Compute net totals per group
+            # Compute net totals per group from the owner's perspective (a
+            # bidirectional SALE / STOCK_TRANSFER has two sides on one item;
+            # counting both would cancel to zero).
             grouped_lines = []
             for key, group in groups.items():
                 net_qty = Decimal("0.00")
                 for ml in group["lines"]:
-                    if ml.reversal_of_id:
-                        net_qty -= ml.quantity
-                    else:
-                        net_qty += ml.quantity
+                    if owner is not None and ml.product.entity_id != owner.id:
+                        continue
+                    net_qty += (
+                        ml.quantity if ml.direction == "IN" else -ml.quantity
+                    )
                 group["total_net_qty"] = net_qty
                 grouped_lines.append(group)
 
@@ -217,6 +232,7 @@ class InventoryOperationMixin:
             OperationType.BIRTH,
             OperationType.DEATH,
             OperationType.CONSUMPTION,
+            OperationType.STOCK_TRANSFER,
         ):
             from apps.app_audit import context as provenance
             from apps.app_audit import reasons
@@ -234,6 +250,10 @@ class InventoryOperationMixin:
                     reasons.ROLE_CONSUMPTION_LINE,
                     reasons.REASON_AUTO_CONSUMPTION_LINE,
                 ),
+                OperationType.STOCK_TRANSFER: (
+                    reasons.ROLE_TRANSFER_LINE,
+                    reasons.REASON_AUTO_TRANSFER_LINE,
+                ),
             }[self.operation_type]
             with provenance.derived(role, reason):
                 self._auto_create_inventory_movements(bound_formset)
@@ -241,6 +261,7 @@ class InventoryOperationMixin:
         if self.operation_type in (
             OperationType.DEATH,
             OperationType.CONSUMPTION,
+            OperationType.STOCK_TRANSFER,
         ):
             # Build product_map: {invoice_item_pk: product} for operations
             # where products are known at creation time
@@ -258,6 +279,7 @@ class InventoryOperationMixin:
                     allow_terminal = self.operation_type in (
                         OperationType.DEATH,
                         OperationType.CONSUMPTION,
+                        OperationType.STOCK_TRANSFER,
                     )
                     selected.validate_active(
                         allow_reversal=is_reversal, allow_adjustment=allow_terminal
@@ -309,6 +331,10 @@ class InventoryOperationMixin:
                 if line is None:
                     continue
                 lines = [line]
+            elif self.operation_type == OperationType.STOCK_TRANSFER:
+                lines = self._build_transfer_lines(item, form, group_key)
+                if not lines:
+                    continue
             else:
                 continue
 
@@ -322,7 +348,11 @@ class InventoryOperationMixin:
         transaction so concurrent DEATH/CONSUMPTION on the same stock cannot
         both pass the availability check (SELECT ... FOR UPDATE; no-op on
         SQLite)."""
-        if self.operation_type in (OperationType.DEATH, OperationType.CONSUMPTION):
+        if self.operation_type in (
+            OperationType.DEATH,
+            OperationType.CONSUMPTION,
+            OperationType.STOCK_TRANSFER,
+        ):
             from apps.app_inventory.models import Product
 
             selected_ids = [
@@ -401,6 +431,110 @@ class InventoryOperationMixin:
             product=selected,
         )
 
+    def _build_transfer_lines(self, item, form, group_key):
+        """Build the two-sided STOCK_TRANSFER movements for one invoice item.
+
+        Creates the source outbound line (the selected existing product) and the
+        destination inbound line(s) after minting the destination copy through
+        ``InvoiceItem.create_products_for_item``. Individual animals keep their
+        tag when it is free in the destination; a conflicting tag must have been
+        resolved by the form (the model layer re-checks it here).
+        """
+        from decimal import Decimal
+
+        from django.utils.translation import gettext as _
+
+        from apps.app_inventory.models import (
+            InventoryMovementLine,
+            InvoiceItem,
+            Product,
+            ProductTemplate,
+        )
+
+        source_product = form.cleaned_data.get("selected_product")
+        if not source_product:
+            return []
+
+        template = item.product_template
+        is_individual = (
+            template.tracking_mode == ProductTemplate.TrackingMode.INDIVIDUAL
+        )
+
+        if is_individual:
+            destination_tag = (
+                form.cleaned_data.get("destination_unique_id")
+                or source_product.unique_id
+                or template.next_tag(self.destination)
+            )
+            # Model-level backstop: the form validates this too, but a crafted
+            # payload or a direct factory call must not trip the DB constraint
+            # with an unfriendly IntegrityError.
+            seen = getattr(self, "_transfer_destination_tags", None)
+            if seen is None:
+                seen = self._transfer_destination_tags = set()
+            if destination_tag in seen:
+                raise ValidationError(
+                    _("Destination tag '%(tag)s' is used on more than one line.")
+                    % {"tag": destination_tag}
+                )
+            seen.add(destination_tag)
+            if Product.objects.filter(
+                entity=self.destination, unique_id=destination_tag
+            ).exists():
+                raise ValidationError(
+                    _(
+                        "Destination tag '%(tag)s' is already used in "
+                        "'%(project)s'. Choose a unique destination tag."
+                    )
+                    % {"tag": destination_tag, "project": self.destination}
+                )
+            destination_products = InvoiceItem.create_products_for_item(
+                invoice_item=item,
+                entity=self.destination,
+                quantity=Decimal("1"),
+                unit_price=item.unit_price,
+                unique_id=destination_tag,
+                gender=source_product.gender,
+                birth_date=source_product.birth_date,
+                mother=source_product.mother,
+                reserved_unique_ids=seen,
+            )
+        else:
+            destination_products = InvoiceItem.create_products_for_item(
+                invoice_item=item,
+                entity=self.destination,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+            )
+
+        lines = [
+            InventoryMovementLine(
+                operation=self,
+                invoice_item=item,
+                product=source_product,
+                quantity=item.quantity,
+                date=self.date,
+                officer=self.officer,
+                group_key=group_key,
+            )
+        ]
+        per_product_qty = (
+            Decimal("1") if len(destination_products) > 1 else item.quantity
+        )
+        for destination_product in destination_products:
+            lines.append(
+                InventoryMovementLine(
+                    operation=self,
+                    invoice_item=item,
+                    product=destination_product,
+                    quantity=per_product_qty,
+                    date=self.date,
+                    officer=self.officer,
+                    group_key=group_key,
+                )
+            )
+        return lines
+
     # ------------------------------------------------------------------
     # Reversal inventory hooks
     # ------------------------------------------------------------------
@@ -431,6 +565,7 @@ class InventoryOperationMixin:
             OperationType.DEATH,
             OperationType.CONSUMPTION,
             OperationType.SALE,
+            OperationType.STOCK_TRANSFER,
         ):
             from apps.app_inventory.models import InventoryMovementLine
 
@@ -451,6 +586,7 @@ class InventoryOperationMixin:
                             OperationType.SALE,
                             OperationType.DEATH,
                             OperationType.CONSUMPTION,
+                            OperationType.STOCK_TRANSFER,
                         ]
                     )
                 )
@@ -470,8 +606,8 @@ class InventoryOperationMixin:
           has already been reversed (its mirror exists) and a reversal (mirror)
           line itself are excluded, so reversing all movements unlocks the
           operation reversal.
-        * BIRTH / DEATH / CONSUMPTION — auto-created movements are tightly
-          coupled to the operation, so each active line is reversed
+        * BIRTH / DEATH / CONSUMPTION / STOCK_TRANSFER — auto-created movements
+          are tightly coupled to the operation, so each active line is reversed
           automatically.
         """
         from django.utils.translation import gettext as _
@@ -492,6 +628,7 @@ class InventoryOperationMixin:
             OperationType.BIRTH,
             OperationType.DEATH,
             OperationType.CONSUMPTION,
+            OperationType.STOCK_TRANSFER,
         ):
             from apps.app_inventory.models import InventoryMovementLine
 
@@ -576,6 +713,10 @@ class Operation(
     theme_icon: str = "bi-box-arrow-up-right"
     creates_assets = False
     is_adjustable = False
+    #: Invoice-item adjustments are meaningful only for the priced
+    #: purchase/sale invoice lines. Stock events carry invoice items for the
+    #: movement link but must not expose item adjustments.
+    supports_item_adjustments = True
 
     # ------------------------------------------------------------------
     # Eligibility helpers
@@ -585,10 +726,11 @@ class Operation(
     def is_items_adjustable(self) -> bool:
         """Whether invoice-item adjustments are allowed on this operation.
 
-        Derived from ``has_invoice`` — only operations that carry invoice
-        items (PURCHASE / SALE) can have their line items adjusted.
+        Derived from ``has_invoice`` **and** ``supports_item_adjustments`` —
+        only operations that carry adjustable priced invoice items
+        (PURCHASE / SALE) can have their line items adjusted.
         """
-        return type(self).has_invoice
+        return type(self).has_invoice and type(self).supports_item_adjustments
 
     @property
     def can_repay(self) -> bool:
@@ -938,13 +1080,28 @@ class Operation(
             formset_kwargs["project"] = project
             formset_kwargs["is_birth"] = operation_type == OperationType.BIRTH
         else:
-            # Select-mode operations (SALE/DEATH/CONSUMPTION/CAPITAL):
+            # Select-mode operations (SALE/DEATH/CONSUMPTION/STOCK_TRANSFER):
             # restrict product selection to the owning entity so stock
             # from another project cannot be moved/written off.
             formset_kwargs["entity"] = op.inventory_owner_entity
+            formset_kwargs["destination"] = op.destination
+            formset_kwargs["operation_type"] = operation_type
+            formset_kwargs["as_of"] = op.date
+            formset_kwargs["enforce_availability"] = operation_type in (
+                OperationType.CONSUMPTION,
+                OperationType.STOCK_TRANSFER,
+            )
 
         bound_formset = formset_cls(**formset_kwargs)
-        bound_formset.is_valid()  # already validated earlier — this is a rebind
+        # Re-validate the rebind: the view validated the same POST earlier, but
+        # direct factory calls must not persist an invalid formset either.
+        if not bound_formset.is_valid():
+            from django.utils.translation import gettext as _
+
+            raise ValidationError(
+                _("Please check the items table for errors: %(errors)s")
+                % {"errors": bound_formset.errors}
+            )
         bound_formset.save()
         op.save_inventory(bound_formset)
 
@@ -1629,3 +1786,4 @@ class StockEventMixin:
     has_category = False
     has_repayment = False
     has_invoice = True
+    supports_item_adjustments = False

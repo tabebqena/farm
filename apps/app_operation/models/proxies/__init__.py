@@ -25,6 +25,7 @@ from .op_project_funding import ProjectFundingOperation
 from .op_project_refund import ProjectRefundOperation
 from .op_purchase import PurchaseOperation
 from .op_sale import SaleOperation
+from .op_stock_transfer import StockTransferOperation
 from .op_worker_advance import WorkerAdvanceOperation
 
 PROXY_MAP: dict[str, type[Operation]] = {
@@ -45,6 +46,7 @@ PROXY_MAP: dict[str, type[Operation]] = {
     OperationType.CORRECTION_DEBIT: CorrectionOperation,
     OperationType.WORKER_ADVANCE: WorkerAdvanceOperation,
     OperationType.CONSUMPTION: ConsumptionOperation,
+    OperationType.STOCK_TRANSFER: StockTransferOperation,
 }
 
 # Reverse lookup: slug → proxy class. A single proxy may register several slugs

@@ -26,6 +26,7 @@ _INCOME_TYPES = [
     TransactionType.PURCHASE_ISSUANCE,  # project as vendor
     TransactionType.SALE_ADJUSTMENT_INCREASE,
     TransactionType.PURCHASE_ADJUSTMENT_INCREASE,
+    TransactionType.STOCK_TRANSFER_ISSUANCE,
 ]
 _INCOME_DECREASE_TYPES = [
     TransactionType.SALE_ADJUSTMENT_DECREASE,
@@ -39,6 +40,7 @@ _COST_TYPES = [
     TransactionType.PURCHASE_ADJUSTMENT_INCREASE,
     TransactionType.SALE_ADJUSTMENT_INCREASE,
     TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
+    TransactionType.STOCK_TRANSFER_ISSUANCE,
 ]
 _COST_DECREASE_TYPES = [
     TransactionType.PURCHASE_ADJUSTMENT_DECREASE,
@@ -277,6 +279,12 @@ def _animal_population(entity, period):
         if op_type == OperationType.SALE:
             # Buyer receipt (internal sale) is inbound; seller dispatch is out.
             if line.product.entity_id == line.operation.source_id:
+                is_inbound = True
+            else:
+                is_outbound = True
+        if op_type == OperationType.STOCK_TRANSFER:
+            # Destination receipt is inbound; source dispatch is out.
+            if line.product.entity_id == line.operation.destination_id:
                 is_inbound = True
             else:
                 is_outbound = True

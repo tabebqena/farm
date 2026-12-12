@@ -105,6 +105,12 @@ def movement_delta(line, product_entity_id) -> Decimal:
         if product_entity_id == line.operation.source_id:
             return line.quantity
         return -line.quantity
+    if op_type == OperationType.STOCK_TRANSFER:
+        if product_entity_id == line.operation.destination_id:
+            return line.quantity
+        if product_entity_id == line.operation.source_id:
+            return -line.quantity
+        return Decimal("0")
     return Decimal("0")
 
 
@@ -115,7 +121,8 @@ def _movement_sign_case():
 
     ``operation.source`` is compared with the movement line's product entity,
     so a SALE counts + for an internal-client buyer receipt and − for the
-    seller dispatch.
+    seller dispatch. A STOCK_TRANSFER counts + for the receiving destination
+    and − for the giving source.
     """
     from django.db.models import Case, DecimalField, F, Q, Value, When
 
@@ -123,11 +130,17 @@ def _movement_sign_case():
         operation__operation_type=OperationType.SALE,
         operation__source_id=F("product__entity_id"),
     )
+    received_on_transfer = Q(
+        operation__operation_type=OperationType.STOCK_TRANSFER,
+        operation__destination_id=F("product__entity_id"),
+    )
     return Case(
         When(operation__operation_type__in=_INBOUND_TYPES, then=F("quantity")),
         When(received_on_sale, then=F("quantity")),
+        When(received_on_transfer, then=F("quantity")),
         When(
-            operation__operation_type__in=_OUTBOUND_TYPES + (OperationType.SALE,),
+            operation__operation_type__in=_OUTBOUND_TYPES
+            + (OperationType.SALE, OperationType.STOCK_TRANSFER),
             then=-F("quantity"),
         ),
         default=Value(Decimal("0.00")),
@@ -514,49 +527,106 @@ def obligated_outbound_qty(entity, as_of=None) -> Decimal:
 # ---------------------------------------------------------------------------
 
 # Forward op types treated as inbound / outbound for the stock-history
-# direction display and filters. SALE is outbound for the seller.
+# direction display and filters. SALE and STOCK_TRANSFER are bidirectional
+# (their direction depends on product ownership), so they are handled
+# explicitly below.
 _HISTORY_INBOUND_TYPES = _INBOUND_TYPES
-_HISTORY_OUTBOUND_TYPES = (
-    OperationType.SALE,
-    OperationType.DEATH,
-    OperationType.CONSUMPTION,
-)
+
+
+def _forward_is_in(line) -> bool:
+    """Direction of a forward (non-reversal) line, ownership-aware."""
+    op = line.operation
+    op_type = op.operation_type
+    if op_type in _INBOUND_TYPES:
+        return True
+    if op_type in (OperationType.DEATH, OperationType.CONSUMPTION):
+        return False
+    if op_type == OperationType.SALE:
+        return line.product.entity_id == op.source_id
+    if op_type == OperationType.STOCK_TRANSFER:
+        return line.product.entity_id == op.destination_id
+    return True
 
 
 def line_direction(line):
     """
     Return ``"IN"`` or ``"OUT"`` for a movement line, reversal-aware.
 
-    A line is OUT when it is a forward outbound op (SALE/DEATH/CONSUMPTION) or
-    a reversal of an inbound op (PURCHASE/BIRTH); otherwise IN.
+    Forward direction is ownership-aware for SALE (buyer receipt vs seller
+    dispatch) and STOCK_TRANSFER (destination receipt vs source dispatch).
+    A reversal line has the opposite direction of the line it reverses.
     """
-    if (
-        line.reversal_of_id is None
-        and line.operation.operation_type in _HISTORY_OUTBOUND_TYPES
-    ) or (
-        line.reversal_of_id is not None
-        and line.reversal_of.operation.operation_type in _HISTORY_INBOUND_TYPES
-    ):
-        return "OUT"
-    return "IN"
+    if line.reversal_of_id is None:
+        return "IN" if _forward_is_in(line) else "OUT"
+    return "OUT" if _forward_is_in(line.reversal_of) else "IN"
 
 
 def history_direction_q(direction):
     """
     Return the ``Q`` that filters an ``InventoryMovementLine`` queryset to the
-    given *direction* ("in"/"out"), matching the forward/outbound op-type
-    classification used by :func:`line_direction`.
+    given *direction* ("in"/"out"), matching the ownership-aware direction used
+    by :func:`line_direction` (including SALE and STOCK_TRANSFER reversals).
     """
-    from django.db.models import Q
+    from django.db.models import F, Q
 
     if direction == "in":
-        return Q(
-            operation__operation_type__in=_HISTORY_INBOUND_TYPES,
-            reversal_of__isnull=True,
-        ) | Q(
-            reversal_of__operation__operation_type__in=_HISTORY_OUTBOUND_TYPES
+        return (
+            Q(
+                operation__operation_type__in=_HISTORY_INBOUND_TYPES,
+                reversal_of__isnull=True,
+            )
+            | Q(
+                operation__operation_type=OperationType.SALE,
+                reversal_of__isnull=True,
+                product__entity=F("operation__source"),
+            )
+            | Q(
+                operation__operation_type=OperationType.STOCK_TRANSFER,
+                reversal_of__isnull=True,
+                product__entity=F("operation__destination"),
+            )
+            | Q(
+                reversal_of__operation__operation_type__in=(
+                    OperationType.DEATH,
+                    OperationType.CONSUMPTION,
+                )
+            )
+            | Q(
+                reversal_of__operation__operation_type=OperationType.SALE,
+                reversal_of__product__entity=F("reversal_of__operation__destination"),
+            )
+            | Q(
+                reversal_of__operation__operation_type=OperationType.STOCK_TRANSFER,
+                reversal_of__product__entity=F("reversal_of__operation__source"),
+            )
         )
-    return Q(
-        operation__operation_type__in=_HISTORY_OUTBOUND_TYPES,
-        reversal_of__isnull=True,
-    ) | Q(reversal_of__operation__operation_type__in=_HISTORY_INBOUND_TYPES)
+    return (
+        Q(
+            operation__operation_type__in=(
+                OperationType.DEATH,
+                OperationType.CONSUMPTION,
+            ),
+            reversal_of__isnull=True,
+        )
+        | Q(
+            operation__operation_type=OperationType.SALE,
+            reversal_of__isnull=True,
+            product__entity=F("operation__destination"),
+        )
+        | Q(
+            operation__operation_type=OperationType.STOCK_TRANSFER,
+            reversal_of__isnull=True,
+            product__entity=F("operation__source"),
+        )
+        | Q(
+            reversal_of__operation__operation_type__in=_INBOUND_TYPES,
+        )
+        | Q(
+            reversal_of__operation__operation_type=OperationType.SALE,
+            reversal_of__product__entity=F("reversal_of__operation__source"),
+        )
+        | Q(
+            reversal_of__operation__operation_type=OperationType.STOCK_TRANSFER,
+            reversal_of__product__entity=F("reversal_of__operation__destination"),
+        )
+    )

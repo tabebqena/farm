@@ -174,15 +174,45 @@ class ProductTemplate(BaseModel):
 
     _ALLOWED_OP_TYPES: dict[str, frozenset] = {
         "ANIMAL": frozenset(
-            {"PURCHASE", "SALE", "BIRTH", "DEATH", "CAPITAL_GAIN", "CAPITAL_LOSS"}
+            {
+                "PURCHASE",
+                "SALE",
+                "BIRTH",
+                "DEATH",
+                "CAPITAL_GAIN",
+                "CAPITAL_LOSS",
+                "STOCK_TRANSFER",
+            }
         ),
         "FEED": frozenset(
-            {"PURCHASE", "SALE", "CONSUMPTION", "CAPITAL_GAIN", "CAPITAL_LOSS"}
+            {
+                "PURCHASE",
+                "SALE",
+                "CONSUMPTION",
+                "CAPITAL_GAIN",
+                "CAPITAL_LOSS",
+                "STOCK_TRANSFER",
+            }
         ),
         "MEDICINE": frozenset(
-            {"PURCHASE", "SALE", "CONSUMPTION", "CAPITAL_GAIN", "CAPITAL_LOSS"}
+            {
+                "PURCHASE",
+                "SALE",
+                "CONSUMPTION",
+                "CAPITAL_GAIN",
+                "CAPITAL_LOSS",
+                "STOCK_TRANSFER",
+            }
         ),
-        "PRODUCT": frozenset({"PURCHASE", "SALE", "CAPITAL_GAIN", "CAPITAL_LOSS"}),
+        "PRODUCT": frozenset(
+            {
+                "PURCHASE",
+                "SALE",
+                "CAPITAL_GAIN",
+                "CAPITAL_LOSS",
+                "STOCK_TRANSFER",
+            }
+        ),
     }
 
     def accepts_operation(self, op_type: str) -> bool:
@@ -764,6 +794,7 @@ class Product(AmountCleanMixin, BaseModel):
         DEAD = "DEAD", _("Dead")
         CONSUMED = "CONSUMED", _("Consumed")
         REMOVED = "REMOVED", _("Removed")
+        TRANSFERRED = "TRANSFERRED", _("Transferred")
 
     entity = models.ForeignKey(
         "app_entity.Entity",
@@ -849,7 +880,8 @@ class Product(AmountCleanMixin, BaseModel):
 
         - net presence > 0  → ACTIVE
         - net presence ≤ 0 with a terminal outbound movement
-          (SALE/DEATH/CONSUMPTION) → SOLD / DEAD / CONSUMED
+          (SALE/DEATH/CONSUMPTION/STOCK_TRANSFER) → SOLD / DEAD / CONSUMED /
+          TRANSFERRED
         - no active movements → falls back to the linked-operation status
           (historical), so registered-but-unmoved products and restored
           (reversed) disposals keep prior semantics.
@@ -884,6 +916,12 @@ class Product(AmountCleanMixin, BaseModel):
                     else:
                         net -= ml.quantity  # seller dispatch
                         last_terminal_type = op_type
+                elif op_type == OperationType.STOCK_TRANSFER:
+                    if self.entity_id == ml.operation.destination_id:
+                        net += ml.quantity  # receiving project
+                    else:
+                        net -= ml.quantity  # giving project
+                        last_terminal_type = op_type
             if net > Decimal("0.00"):
                 return self.Status.ACTIVE
             if last_terminal_type is not None:
@@ -907,16 +945,19 @@ class Product(AmountCleanMixin, BaseModel):
             OperationType.DEATH,
             OperationType.SALE,
             OperationType.CONSUMPTION,
+            OperationType.STOCK_TRANSFER,
         }
         RECEIVER_SIDE = {
             OperationType.PURCHASE: "source",     # the buying project receives
             OperationType.BIRTH: "destination",   # the project receives
             OperationType.SALE: "source",         # the internal client receives
+            OperationType.STOCK_TRANSFER: "destination",  # receiving project
         }
         DISPOSER_SIDE = {
             OperationType.SALE: "destination",    # the seller dispatches
             OperationType.DEATH: "source",        # the project writes off
             OperationType.CONSUMPTION: "source",  # the project consumes
+            OperationType.STOCK_TRANSFER: "source",  # giving project
         }
         TYPE_TO_STATUS = {
             OperationType.PURCHASE: self.Status.ACTIVE,
@@ -924,6 +965,7 @@ class Product(AmountCleanMixin, BaseModel):
             OperationType.DEATH: self.Status.DEAD,
             OperationType.SALE: self.Status.SOLD,
             OperationType.CONSUMPTION: self.Status.CONSUMED,
+            OperationType.STOCK_TRANSFER: self.Status.TRANSFERRED,
         }
 
         last_item = (
@@ -943,6 +985,14 @@ class Product(AmountCleanMixin, BaseModel):
             if self.invoice_items.filter(
                 operation__operation_type=OperationType.BIRTH,
                 operation__reversed_by__isnull=False,
+            ).exists():
+                return self.Status.REMOVED
+            # A destination copy whose transfer receipt was reversed never
+            # really belonged in the destination → REMOVED.
+            if self.invoice_items.filter(
+                operation__operation_type=OperationType.STOCK_TRANSFER,
+                operation__reversed_by__isnull=False,
+                operation__destination=self.entity,
             ).exists():
                 return self.Status.REMOVED
             return self.Status.ACTIVE
@@ -1000,8 +1050,8 @@ class Product(AmountCleanMixin, BaseModel):
         """
         Raise ValidationError if product can't participate in operations.
 
-        SOLD/DEAD/CONSUMED/REMOVED products are forbidden in normal operations,
-        but allowed in:
+        SOLD/DEAD/CONSUMED/REMOVED/TRANSFERRED products are forbidden in normal
+        operations, but allowed in:
         - Reversals (allow_reversal=True): undoing a sale, death or consumption
         - Adjustments (allow_adjustment=True): correcting records
 
@@ -1017,6 +1067,7 @@ class Product(AmountCleanMixin, BaseModel):
             self.Status.DEAD,
             self.Status.CONSUMED,
             self.Status.REMOVED,
+            self.Status.TRANSFERRED,
         ):
             if allow_reversal or allow_adjustment:
                 return
@@ -1144,6 +1195,7 @@ TERMINAL_STATUS_BY_OP = {
     OperationType.DEATH: Product.Status.DEAD,
     OperationType.SALE: Product.Status.SOLD,
     OperationType.CONSUMPTION: Product.Status.CONSUMED,
+    OperationType.STOCK_TRANSFER: Product.Status.TRANSFERRED,
 }
 
 
@@ -1239,17 +1291,24 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
 
         Direction-aware: on a SALE, a movement line whose product is owned by the
         SALE **source** (an internal-client buyer receipt) is inbound — it has no
-        outbound owner, so the ownership/availability guards do not apply.
+        outbound owner. On a STOCK_TRANSFER, a line whose product is owned by the
+        **destination** is the inbound receipt — likewise no outbound owner, so
+        the ownership/availability guards do not apply.
         """
         from apps.app_operation.models.operation_type import OperationType
 
-        if (
-            self.operation_id is not None
-            and self.operation.operation_type == OperationType.SALE
-            and self.product_id is not None
-            and self.product.entity_id == self.operation.source_id
-        ):
-            return None
+        if self.operation_id is not None and self.product_id is not None:
+            op_type = self.operation.operation_type
+            if (
+                op_type == OperationType.SALE
+                and self.product.entity_id == self.operation.source_id
+            ):
+                return None
+            if (
+                op_type == OperationType.STOCK_TRANSFER
+                and self.product.entity_id == self.operation.destination_id
+            ):
+                return None
         return self.operation.inventory_owner_entity
 
     def _validate_availability(self):

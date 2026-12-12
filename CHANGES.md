@@ -15,6 +15,46 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-12 — Stock Transfer between projects (non-cash)
+
+### Added
+- New **Stock Transfer** operation (`OperationType.STOCK_TRANSFER`, slug
+  `stock-transfer`) that moves an existing product — or a quantity of a
+  commodity — from one project to another.
+- A **non-cash** `STOCK_TRANSFER_ISSUANCE` transaction: the receiving project
+  records the cost and an inter-project payable, the giving project records an
+  income/credit and an inter-project receivable. No cash, payment, collection or
+  external funding is created; fund balances do not move.
+- Destination product copy for commodity batches and individually tagged
+  animals. Individual animals keep their tag when it is free in the destination;
+  a conflicting destination tag is rejected with a `next_tag` suggestion and the
+  source tag is recorded for audit.
+- New `Product.Status.TRANSFERRED` for a fully transferred-out product; the
+  destination copy is `ACTIVE`, and a reversed transfer marks it `REMOVED`.
+- Ownership-aware stock direction for transfers in `movement_delta`,
+  `movement_state`, `portfolio`, `inventory_value`, stock-history filters and
+  the animal-population report. Transfers are excluded from pending obligations.
+- Reversal reverses both movement lines and the non-cash issuance implicitly,
+  clearing the P&L and the intercompany balance. A later move of the transferred
+  product blocks the reversal.
+- Generic create page with source project, destination picker, on-hand product
+  picker, quantity cap, carried-price rule and per-animal destination tag.
+  “Stock Transfer” link in the operation menu and the stock card “Transfer”
+  button.
+- Stock events no longer expose invoice-item adjustments
+  (`supports_item_adjustments = False`); the “Adjust Items” action is hidden and
+  the view guard rejects them.
+- Spec `docs/operations/op_16_stock_transfer.md`, plus `stock.md` and
+  `financial_period.md` updates.
+
+### Deferred (reporting completeness)
+- Full-accrual income statement/COGS at consumption, equity `other_changes`
+  presentation, the period-operations panel (`operations_in_period`), an
+  optional `STOCK_TRANSFER_SETTLEMENT`, and mother-lineage remapping when the
+  mother is transferred in the same operation.
+
+---
+
 ## 2026-12-10 — Backups skip days with no business change
 
 ### Added

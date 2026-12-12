@@ -656,6 +656,46 @@ class SoldAnimalProfitabilityReportingTest(SoldAnimalFixtureMixin, ReportBaseTes
 
         self.assertEqual(stmt["expenses"], Decimal("0.00"))
 
+    def test_stock_transfer_receiver_counts_as_population(self):
+        from apps.app_operation.models.proxies import StockTransferOperation
+
+        receiver = Entity.create(
+            EntityType.PROJECT, name="Transfer Receiver", is_internal=True
+        )
+        animal = self.animals[2]
+        animal.unique_id = "TR-1"
+        animal.save()
+
+        StockTransferOperation.create(
+            operation_type=OperationType.STOCK_TRANSFER,
+            source=self.project,
+            destination=receiver,
+            amount=Decimal("100.00"),
+            date=date.today(),
+            description="Transfer animal",
+            officer=self.officer,
+            amount_paid=Decimal("0.00"),
+            raw_post={
+                "items-TOTAL_FORMS": "1",
+                "items-INITIAL_FORMS": "0",
+                "items-MIN_NUM_FORMS": "0",
+                "items-MAX_NUM_FORMS": "1000",
+                "items-0-id": "",
+                "items-0-quantity": "1",
+                "items-0-unit_price": "100",
+                "items-0-description": "",
+                "items-0-selected_product": str(animal.pk),
+                "items-0-destination_unique_id": "TR-1",
+                "items-0-DELETE": "",
+            },
+            project=self.project,
+        )
+
+        stmt = reporting.sold_animal_profitability(receiver)
+        self.assertEqual(stmt["population"], Decimal("1.00"))
+        self.assertEqual(stmt["sold_heads"], Decimal("0.00"))
+        self.assertEqual(stmt["retained_heads"], Decimal("1.00"))
+
     def test_internal_sale_buyer_receipt_counts_as_population(self):
         buyer = make_project_entity("Internal Buyer", is_client=True)
         seller = make_project_entity("Internal Seller")

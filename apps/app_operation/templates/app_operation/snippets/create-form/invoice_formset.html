@@ -40,6 +40,18 @@
                   </div>
                 {% endif %}
               {% endif %}
+              {% if op_type == 'STOCK_TRANSFER' %}
+                <div class="destination-tag-wrapper mt-1" style="display:none">
+                  <label class="form-label small text-muted mb-1">{% trans 'Destination Tag' %}</label>
+                  {{ item_form.destination_unique_id }}
+                  {% if item_form.destination_unique_id.errors %}
+                    <div class="invalid-feedback d-block small text-danger">
+                      {% for e in item_form.destination_unique_id.errors %}{{ e }}{% endfor %}
+                    </div>
+                  {% endif %}
+                  <small class="text-muted">{% trans 'Must be unique in the destination project.' %}</small>
+                </div>
+              {% endif %}
               {% if item_form.description %}
                 <div class="mt-1">{{ item_form.description }}</div>
               {% endif %}
@@ -314,6 +326,60 @@
           // operation-formset.js appends the clone synchronously; re-sync the
           // options/max after it has done so.
           window.setTimeout(function () { refreshRows(body) }, 0)
+        })
+      }
+    })
+  })()
+</script>
+
+{# ------------------------------------------------------------------ #}
+{# Stock transfer: show/prefill the destination tag for individual     #}
+{# products. The server validates uniqueness in the destination.       #}
+{# ------------------------------------------------------------------ #}
+<script>
+  ;(function () {
+    function syncDestinationTag(row) {
+      var wrapper = row.querySelector('.destination-tag-wrapper')
+      if (!wrapper) return
+      var select = row.querySelector('select[name$="-selected_product"]')
+      var input = wrapper.querySelector('input[name$="-destination_unique_id"]')
+      if (!select || !input) return
+      if (!input.dataset.listenerAttached) {
+        input.dataset.listenerAttached = '1'
+        input.addEventListener('input', function () {
+          // The officer typed a tag; stop auto-overwriting it on product changes.
+          input.dataset.autoTag = ''
+        })
+      }
+      var option = select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null
+      var tag = option ? (option.dataset.tag || '') : ''
+      var isIndividual = option ? option.dataset.individual === 'true' : false
+      wrapper.style.display = isIndividual ? '' : 'none'
+      if (tag && (!input.value || input.dataset.autoTag === '1')) {
+        input.value = tag
+        input.dataset.autoTag = '1'
+      }
+      if (!isIndividual) {
+        input.value = ''
+        input.dataset.autoTag = ''
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      var body = document.getElementById('item-formset-body')
+      if (!body) return
+      body.querySelectorAll('.item-row').forEach(syncDestinationTag)
+      body.addEventListener('change', function (e) {
+        if (!e.target.matches('select[name$="-selected_product"]')) return
+        var row = e.target.closest('.item-row')
+        if (row) syncDestinationTag(row)
+      })
+      var addBtn = document.getElementById('add-item-row')
+      if (addBtn) {
+        addBtn.addEventListener('click', function () {
+          window.setTimeout(function () {
+            body.querySelectorAll('.item-row').forEach(syncDestinationTag)
+          }, 0)
         })
       }
     })

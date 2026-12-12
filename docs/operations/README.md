@@ -28,6 +28,7 @@
 - [Op 12: Birth](op_12_birth.md)
 - [Op 13: Death](op_13_death.md)
 - [Op 14: Consumption](op_14_consumption.md)
+- [Op 16: Stock Transfer](op_16_stock_transfer.md)
 
 ## Valuation
 - [Op 15: Capital Valuation (Gain & Loss)](op_15_capital_valuation.md)

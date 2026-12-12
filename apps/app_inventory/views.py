@@ -266,6 +266,7 @@ class StockHistoryView(View):
             (OperationType.SALE.value, OperationType.SALE.label),
             (OperationType.DEATH.value, OperationType.DEATH.label),
             (OperationType.CONSUMPTION.value, OperationType.CONSUMPTION.label),
+            (OperationType.STOCK_TRANSFER.value, OperationType.STOCK_TRANSFER.label),
         ]
 
     def get(self, request, *args, **kwargs):

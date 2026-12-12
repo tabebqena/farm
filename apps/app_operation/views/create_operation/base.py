@@ -43,6 +43,7 @@ def _build_formset(
     data=None,
     instance=None,
     project=None,
+    destination=None,
     is_birth=False,
     operation_type=None,
     as_of=None,
@@ -60,11 +61,14 @@ def _build_formset(
         )
     formset_kwargs = {
         "entity": project,
+        "destination": destination,
         "operation_type": operation_type,
         "as_of": as_of,
-        # Only the consumption picker is stock-aware: it lists the project's
-        # consumable on-hand products and caps each line at the available qty.
-        "enforce_availability": operation_type == OperationType.CONSUMPTION,
+        # The consumption and transfer pickers are stock-aware: they list the
+        # project's on-hand products and cap each line at the available qty.
+        # Consumption additionally restricts the natures to consumables.
+        "enforce_availability": operation_type
+        in (OperationType.CONSUMPTION, OperationType.STOCK_TRANSFER),
     }
     return (
         InvoiceItemSelectFormSet(data, instance=instance, **formset_kwargs)
@@ -388,6 +392,7 @@ class OperationCreateView(View):
             data=data,
             instance=instance or self.proxy_cls(),
             project=self.project,
+            destination=self.data.get("dest_entity"),
             is_birth=self.canonical_op_type == OperationType.BIRTH,
             operation_type=self.canonical_op_type,
             as_of=as_of,

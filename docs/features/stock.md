@@ -40,7 +40,7 @@ How this spec is kept true:
 | Field | Value | Defined in |
 |-------|-------|-----------|
 | Subsystem | Stock — physical inventory (quantity + carried value) | |
-| Operation types that write it | `PURCHASE`, `BIRTH` (inbound) · `SALE` (bidirectional) · `DEATH`, `CONSUMPTION` (outbound) · value-only `CAPITAL_GAIN` / `CAPITAL_LOSS` (no movement line — see §4) | [`OperationType`](../../../apps/app_operation/models/operation_type.py) |
+| Operation types that write it | `PURCHASE`, `BIRTH` (inbound) · `SALE` (bidirectional) · `DEATH`, `CONSUMPTION` (outbound) · `STOCK_TRANSFER` (bidirectional: source out, destination in) · value-only `CAPITAL_GAIN` / `CAPITAL_LOSS` (no movement line — see §4) | [`OperationType`](../../../apps/app_operation/models/operation_type.py) |
 | Query module (single source of truth) | [`stock.py`](../../../apps/app_inventory/stock.py) | |
 | Core model (the physical event) | `InventoryMovementLine` | [`models.py`](../../../apps/app_inventory/models.py:966) |
 | Supporting models | `Product`, `InvoiceItem`, `ProductTemplate`, `ProductCapitalValuation` | [`models.py`](../../../apps/app_inventory/models.py:538) |
@@ -56,6 +56,7 @@ How this spec is kept true:
 | `_ALLOWED_OP_TYPES` | per nature frozenset | which operation types the template accepts (e.g. ANIMAL can never be consumed) |
 | `_INBOUND_TYPES` | `(PURCHASE, BIRTH)` | movement sign + (`+)` in `movement_delta` |
 | `_OUTBOUND_TYPES` | `(DEATH, CONSUMPTION)` | movement sign − in `movement_delta` |
+| `STOCK_TRANSFER` | bidirectional | destination-owned line +, source-owned line − (same pattern as `SALE` but inverted by role) |
 | `_ISSUE_SIGN` | `+1` inbound, `-1` outbound (SALE `-1`) | issued-quantity sign for pending/obligation maths |
 | `can_die` / `can_be_consumed` | bool | flag-level gating on top of the nature allow-list |
 | `minimum_quantity` | `1` Head / `0.01` Kg | unit increment enforced on invoice + movement quantities |
@@ -163,6 +164,12 @@ The tables below **register every file that implements the stock subsystem**. Th
 | 4 | `SALE` (buyer receipt) | inbound | `+quantity` | carried cost |
 | 5 | `DEATH` | outbound | `-quantity` | carried cost |
 | 6 | `CONSUMPTION` | outbound | `-quantity` | carried cost |
+| 7 | `STOCK_TRANSFER` (source dispatch) | outbound | `-quantity` | carried cost |
+| 8 | `STOCK_TRANSFER` (destination receipt) | inbound | `+quantity` | transfer value (= carried cost) |
+
+> `STOCK_TRANSFER` also creates a **non-cash** `STOCK_TRANSFER_ISSUANCE`
+> (destination cost/payable, source income/receivable). It does not appear in
+> `pending_items` (the movement lines are auto-created with the operation).
 
 > There is **no separate ledger table**. Every query is computed on demand from `InventoryMovementLine` (the physical events) plus `InvoiceItem` (contract obligations and capital value). This replaces the removed `ProductLedgerEntry` table.
 
@@ -388,7 +395,7 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 - **Owner of stock:** the `Product.entity` — the project whose inventory it belongs to. Movement lines may only move a product **out of** the entity that owns it (DC4/DC5) — `_outbound_owner_entity()` delegates to `Operation.inventory_owner_entity` so the ownership mapping lives in one place.
 - **Direction-aware SALE:** a movement line is inbound when the product is owned by the SALE **source** (internal-client receipt), outbound when owned by the SALE **destination** (seller dispatch). This mirrors `movement_delta` and the stock-detail classification.
 - **Availability:** outbound moves (SALE dispatch, DEATH, CONSUMPTION) never exceed `movement_state(product, as_of=date)["quantity"]`. SALE products created at sale time (never received) are **exempt** — the sale itself is what records them. DEATH/CONSUMPTION **always** enforce availability.
-- **Status lifecycle:** a product's `status` is derived from its active movement lines — `ACTIVE` while net presence > 0, terminal (`SOLD`/`DEAD`/`CONSUMED`) after a full outbound dispatch/write-off, falling back to linked operations when no active moves remain (e.g. restored by reversal). Obligated-only products (registered but not moved) are blocked from downstream operations (`validate_active`).
+- **Status lifecycle:** a product's `status` is derived from its active movement lines — `ACTIVE` while net presence > 0, terminal (`SOLD`/`DEAD`/`CONSUMED`/`TRANSFERRED`) after a full outbound dispatch/write-off/transfer, falling back to linked operations when no active moves remain (e.g. restored by reversal). A reversed transfer leaves the destination copy `REMOVED`. Obligated-only products (registered but not moved) are blocked from downstream operations (`validate_active`).
 - **Concurrency:** `Product.lock_ids` acquires row locks (`SELECT … FOR UPDATE`) around availability checks and movement inserts so concurrent movements on the same stock serialize (no-op on SQLite).
 
 ---

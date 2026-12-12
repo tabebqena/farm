@@ -47,6 +47,7 @@ def _profit_loss_income_types():
             TransactionType.PURCHASE_ISSUANCE,  # project as vendor
             TransactionType.SALE_ADJUSTMENT_INCREASE,
             TransactionType.PURCHASE_ADJUSTMENT_INCREASE,  # project as vendor
+            TransactionType.STOCK_TRANSFER_ISSUANCE,  # giver = payee
         ],
         [
             TransactionType.SALE_ADJUSTMENT_DECREASE,
@@ -73,6 +74,7 @@ def _profit_loss_cost_types():
             TransactionType.PURCHASE_ADJUSTMENT_INCREASE,
             TransactionType.SALE_ADJUSTMENT_INCREASE,  # project as client
             TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
+            TransactionType.STOCK_TRANSFER_ISSUANCE,  # receiver = payer
         ],
         [
             TransactionType.PURCHASE_ADJUSTMENT_DECREASE,
@@ -601,6 +603,7 @@ class Entity(ImmutableMixin, BaseModel):
             T.EXPENSE_ISSUANCE,
             T.EXPENSE_ADJUSTMENT_INCREASE,
             T.PROJECT_REFUND_ISSUANCE,
+            T.STOCK_TRANSFER_ISSUANCE,
         ]
         decrease_as_source = [
             T.PURCHASE_PAYMENT,
@@ -641,6 +644,7 @@ class Entity(ImmutableMixin, BaseModel):
             T.EXPENSE_ISSUANCE,
             T.EXPENSE_ADJUSTMENT_INCREASE,
             T.PROJECT_REFUND_ISSUANCE,
+            T.STOCK_TRANSFER_ISSUANCE,
         ]
         decrease_as_target = [
             T.PURCHASE_PAYMENT,

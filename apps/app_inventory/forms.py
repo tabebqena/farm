@@ -415,6 +415,8 @@ class ProductSelect(forms.Select):
                         "data-unit": limits["unit"],
                         "data-step": limits["step"],
                         "data-price": limits["price"],
+                        "data-tag": limits.get("tag", ""),
+                        "data-individual": limits.get("individual", "false"),
                     }
                 )
         return option
@@ -442,6 +444,19 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
         empty_label="— select —",
         widget=ProductSelect(
             attrs={"class": "form-select form-select-sm product-select"}
+        ),
+    )
+    # STOCK_TRANSFER + INDIVIDUAL only: the tag the animal will carry in the
+    # destination project. Prefilled from the source tag; must be unique in the
+    # destination (the (entity, unique_id) constraint is the DB backstop).
+    destination_unique_id = forms.CharField(
+        required=False,
+        label="Destination Tag",
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control form-control-sm",
+                "placeholder": "Destination tag",
+            }
         ),
     )
 
@@ -475,6 +490,7 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
         self,
         *args,
         entity=None,
+        destination=None,
         operation_type=None,
         as_of=None,
         enforce_availability=False,
@@ -483,13 +499,17 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
     ):
         super().__init__(*args, **kwargs)
         self.entity = entity
+        self.destination = destination
         self.operation_type = operation_type
         self.as_of = as_of or date.today()
-        # Consumption-only: filter the picker to consumable on-hand products
-        # and validate quantity against what is physically present.
+        # Availability enforcement: consumption is restricted to consumable
+        # on-hand products; a transfer may move any on-hand product.
         self.enforce_availability = bool(
-            enforce_availability and operation_type == OperationType.CONSUMPTION
+            enforce_availability
+            and operation_type
+            in (OperationType.CONSUMPTION, OperationType.STOCK_TRANSFER)
         )
+        self.restrict_consumable = operation_type == OperationType.CONSUMPTION
         self.availability = dict(availability or {})
         self.product_limits = {}
         self._configure_product_field()
@@ -503,15 +523,10 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
             qs = qs.filter(entity=self.entity)
 
         if self.enforce_availability:
-            # Consumable natures mirror ProductTemplate.accepts_operation:
-            # FEED/MEDICINE are the only natures CONSUMPTION is allowed for,
-            # and can_be_consumed gates it further. Only physically present
-            # products (movement-based on-hand > 0) are selectable.
-            consumable_natures = [
-                nature
-                for nature, allowed in ProductTemplate._ALLOWED_OP_TYPES.items()
-                if OperationType.CONSUMPTION in allowed
-            ]
+            # Only physically present products (movement-based on-hand > 0) are
+            # selectable. Consumption additionally restricts the natures to
+            # consumables (FEED/MEDICINE + can_be_consumed); a transfer may move
+            # any on-hand product (animals included).
             if not self.availability:
                 from apps.app_inventory.stock import portfolio_queryset
 
@@ -519,11 +534,18 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
                     product.pk: product.stock_quantity
                     for product in portfolio_queryset(self.entity, as_of=self.as_of)
                 }
-            qs = qs.filter(
-                product_template__nature__in=consumable_natures,
-                product_template__can_be_consumed=True,
-                pk__in=list(self.availability),
-            ).order_by("product_template__name", "unique_id")
+            qs = qs.filter(pk__in=list(self.availability))
+            if self.restrict_consumable:
+                consumable_natures = [
+                    nature
+                    for nature, allowed in ProductTemplate._ALLOWED_OP_TYPES.items()
+                    if OperationType.CONSUMPTION in allowed
+                ]
+                qs = qs.filter(
+                    product_template__nature__in=consumable_natures,
+                    product_template__can_be_consumed=True,
+                )
+            qs = qs.order_by("product_template__name", "unique_id")
 
         field.queryset = qs
 
@@ -540,6 +562,13 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
                     "unit": template.default_unit,
                     "step": f"{step:.4f}",
                     "price": f"{product.unit_price:.4f}",
+                    "tag": product.unique_id or "",
+                    "individual": (
+                        "true"
+                        if template.tracking_mode
+                        == ProductTemplate.TrackingMode.INDIVIDUAL
+                        else "false"
+                    ),
                 }
             field.widget.product_limits = self.product_limits
             field.label_from_instance = self._consumption_label
@@ -580,11 +609,65 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
             # Derive the required ProductTemplate FK from the selected Product
             self.instance.product_template = product.product_template
             if self.enforce_availability:
-                self._validate_consumption_quantity(product, cleaned)
+                self._validate_availability_quantity(product, cleaned)
+            if self.operation_type == OperationType.STOCK_TRANSFER:
+                self._validate_transfer_line(product, cleaned)
         return cleaned
 
-    def _validate_consumption_quantity(self, product, cleaned):
-        """Reject a line that over-consumes or breaks the quantity increment."""
+    def _validate_transfer_line(self, product, cleaned):
+        """Enforce the transfer-only rules: one animal per line, a unique
+        destination tag, and a value-neutral (carried-price) transfer value."""
+        template = product.product_template
+        quantity = cleaned.get("quantity")
+
+        if template.tracking_mode == ProductTemplate.TrackingMode.INDIVIDUAL:
+            if quantity is not None and quantity != Decimal("1"):
+                self.add_error(
+                    "quantity",
+                    _(
+                        "Each animal must be transferred on its own line with "
+                        "quantity 1."
+                    ),
+                )
+            destination_tag = (cleaned.get("destination_unique_id") or "").strip()
+            if not destination_tag:
+                destination_tag = product.unique_id or ""
+            if not destination_tag:
+                self.add_error(
+                    "destination_unique_id",
+                    _("A destination tag is required for each transferred animal."),
+                )
+            else:
+                if self.destination is not None and Product.objects.filter(
+                    entity=self.destination, unique_id=destination_tag
+                ).exists():
+                    suggestion = template.next_tag(self.destination)
+                    self.add_error(
+                        "destination_unique_id",
+                        _(
+                            "Tag '%(tag)s' is already used in the destination "
+                            "project. Choose a unique tag (suggestion: "
+                            "'%(suggestion)s')."
+                        )
+                        % {"tag": destination_tag, "suggestion": suggestion},
+                    )
+                cleaned["destination_unique_id"] = destination_tag
+
+        unit_price = cleaned.get("unit_price")
+        if unit_price is not None and unit_price != product.unit_price:
+            self.add_error(
+                "unit_price",
+                _(
+                    "The transfer value must equal the carried value "
+                    "(%(carried)s). Record a Capital Gain/Loss first to revalue "
+                    "the stock."
+                )
+                % {"carried": product.unit_price},
+            )
+
+    def _validate_availability_quantity(self, product, cleaned):
+        """Reject a line that over-consumes/over-transfers or breaks the
+        quantity increment."""
         quantity = cleaned.get("quantity")
         if quantity is None:
             return
@@ -621,16 +704,20 @@ class BaseInvoiceItemSelectFormSet(
         self,
         *args,
         entity=None,
+        destination=None,
         operation_type=None,
         as_of=None,
         enforce_availability=False,
         **kwargs,
     ):
         self.entity = entity
+        self.destination = destination
         self.operation_type = operation_type
         self.as_of = as_of or date.today()
         self.enforce_availability = bool(
-            enforce_availability and operation_type == OperationType.CONSUMPTION
+            enforce_availability
+            and operation_type
+            in (OperationType.CONSUMPTION, OperationType.STOCK_TRANSFER)
         )
         self.availability = {}
         if self.enforce_availability and entity is not None:
@@ -646,6 +733,7 @@ class BaseInvoiceItemSelectFormSet(
         kwargs = super().get_form_kwargs(index)
         kwargs.update(
             entity=self.entity,
+            destination=self.destination,
             operation_type=self.operation_type,
             as_of=self.as_of,
             enforce_availability=self.enforce_availability,
@@ -657,9 +745,11 @@ class BaseInvoiceItemSelectFormSet(
         super().clean()
         if not self.enforce_availability:
             return
-        # One product per operation: consuming the same product on two lines is
-        # ambiguous for the stock movement and makes the cap harder to read.
+        # One product per operation: consuming/transferring the same product on
+        # two lines is ambiguous for the stock movement and makes the cap harder
+        # to read.
         seen = set()
+        seen_tags = set()
         for form in self.forms:
             cleaned = getattr(form, "cleaned_data", None)
             if not cleaned or cleaned.get("DELETE"):
@@ -673,6 +763,16 @@ class BaseInvoiceItemSelectFormSet(
                     _("'%(p)s' is already selected on another line.") % {"p": product},
                 )
             seen.add(product.pk)
+            if self.operation_type == OperationType.STOCK_TRANSFER:
+                tag = (cleaned.get("destination_unique_id") or "").strip()
+                if tag:
+                    if tag in seen_tags:
+                        form.add_error(
+                            "destination_unique_id",
+                            _("Tag '%(tag)s' is used on more than one line.")
+                            % {"tag": tag},
+                        )
+                    seen_tags.add(tag)
 
 
 InvoiceItemSelectFormSet = forms.inlineformset_factory(
