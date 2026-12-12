@@ -7,6 +7,7 @@ outstanding balance through repayments via the repayable-transaction mixin.
 from typing import List
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_entity.models import EntityType
 from apps.app_operation.models.operation import Operation, RepayableTransactionMixin
@@ -26,7 +27,7 @@ class LoanOperation(RepayableTransactionMixin, Operation):
     is_repayable = True
 
     url_str = "loan"
-    label = "Debt Issuance"
+    label = _("Debt Issuance")
     _source_role = "url"
     _dest_role = "post"
     can_pay = True
@@ -37,12 +38,12 @@ class LoanOperation(RepayableTransactionMixin, Operation):
     has_category = False
     _is_one_shot_operation = False
     has_repayment = True
-    repayment_label = "Loan Recovery"
+    repayment_label = _("Loan Recovery")
     max_payment_transaction_count = -1
 
     class Meta:
         proxy = True
-        verbose_name = "Loan"
+        verbose_name = _("Loan")
 
     @property
     def payment_source_fund(self):
@@ -68,14 +69,14 @@ class LoanOperation(RepayableTransactionMixin, Operation):
         """Require the loan source (creditor) to be a Person or Project."""
         if not (self.source.is_person or self.source.is_project):
             raise ValidationError(
-                "Loan source (creditor) must be a Person or Project entity."
+                _("Loan source (creditor) must be a Person or Project entity.")
             )
 
     def clean_destination(self):
         """Require the loan destination (debtor) to be a Person or Project."""
         if not (self.destination.is_person or self.destination.is_project):
             raise ValidationError(
-                "Loan destination (debtor) must be a Person or Project entity."
+                _("Loan destination (debtor) must be a Person or Project entity.")
             )
 
     def clean(self):
@@ -87,7 +88,10 @@ class LoanOperation(RepayableTransactionMixin, Operation):
             and self.source_id == self.destination_id
         ):
             raise ValidationError(
-                "Loan source (creditor) and destination (debtor) must be different entities."
+                _(
+                    "Loan source (creditor) and destination (debtor) "
+                    "must be different entities."
+                )
             )
         return super().clean()
 

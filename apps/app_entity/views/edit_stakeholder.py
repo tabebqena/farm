@@ -6,6 +6,7 @@ stakeholder relation.
 
 from django.contrib import messages
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -22,7 +23,9 @@ class EditStakeholderView(View):
         stakeholder = get_object_or_404(
             Stakeholder,
             pk=pk,
-            error_message="Stakeholder relationship not found or has been deleted."
+            error_message=_(
+                "Stakeholder relationship not found or has been deleted."
+            ),
         )
         parent = stakeholder.parent
         logger.debug(
@@ -75,7 +78,8 @@ class EditStakeholderView(View):
 
             messages.success(
                 request,
-                f"Stakeholder: Updated details for {stakeholder.target.get_display_name()}",
+                _("Stakeholder: Updated details for %(target)s")
+                % {"target": stakeholder.target.get_display_name()},
             )
             return redirect("entity_detail", pk=parent.id)
         except Exception as e:
@@ -97,7 +101,9 @@ class EditStakeholderView(View):
                 f"stakeholder_update_failed | Stakeholder:{stakeholder.id} | "
                 f"user={request.user.username} | error={error_details}"
             )
-            messages.error(request, f"Update Error: {str(e)}")
+            messages.error(
+                request, _("Update Error: %(error)s") % {"error": str(e)}
+            )
 
         context = {"stakeholder": stakeholder, "parent": parent, "is_edit": True}
         return render(request, "app_entity/stakeholder_form.html", context)

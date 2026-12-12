@@ -103,7 +103,7 @@
 
           {% endif %}">
           {% if operation.is_fully_settled %}
-            <span class="badge bg-success fs-6 px-3 py-2">Remaining: {{ 0|money }}</span>
+            <span class="badge bg-success fs-6 px-3 py-2">{% trans 'Remaining:' %} {{ 0|money }}</span>
           {% else %}
             {{ operation.amount_remaining_to_settle|money }}
           {% endif %}

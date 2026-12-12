@@ -7,6 +7,7 @@ tabular inline.
 """
 
 from django.contrib import admin
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
 
@@ -81,11 +82,11 @@ class ProductTemplateAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
             },
         ),
         (
-            "Tagging",
+            _("Tagging"),
             {"fields": ("has_tag", "tag_prefix", "minimum_quantity")},
         ),
         (
-            "Animal attributes",
+            _("Animal attributes"),
             {
                 "fields": (
                     "animal_type",
@@ -98,7 +99,7 @@ class ProductTemplateAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
                 "classes": ("wide",),
             },
         ),
-        ("Entities", {"fields": ("entities",)}),
+        (_("Entities"), {"fields": ("entities",)}),
     )
 
 

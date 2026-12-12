@@ -57,7 +57,10 @@ class AuditViewTests(TestCase):
             reverse("audit_record_history", args=["app_operation", "operation", "7"])
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Auto issuance")
+        self.assertContains(
+            response,
+            "An obligation (issuance) transaction is created automatically",
+        )
 
     def test_login_required(self):
         self.client.logout()

@@ -5,6 +5,7 @@ one-shot issuance transaction.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_operation.models.operation import OneShotTransactionMixin, Operation
 from apps.app_transaction.transaction_type import TransactionType
@@ -21,7 +22,7 @@ class CashInjectionOperation(OneShotTransactionMixin, Operation):
     _payment_transaction_type = TransactionType.CASH_INJECTION_PAYMENT
 
     url_str = "cash-injection"
-    label = "Cash Injection"
+    label = _("Cash Injection")
     _source_role = "world"
     _dest_role = "url"
     theme_color = "success"
@@ -29,7 +30,7 @@ class CashInjectionOperation(OneShotTransactionMixin, Operation):
 
     class Meta:
         proxy = True
-        verbose_name = "Cash Injection"
+        verbose_name = _("Cash Injection")
 
     @property
     def payment_source_fund(self):
@@ -44,9 +45,9 @@ class CashInjectionOperation(OneShotTransactionMixin, Operation):
     def clean_source(self):
         """Require the injection source to be the World entity."""
         if not self.source.is_world:
-            raise ValidationError("Cash Injection source must be the World entity.")
+            raise ValidationError(_("Cash Injection source must be the World entity."))
 
     def clean_destination(self):
         """Require the injection destination to be a Person entity."""
         if not self.destination.is_person:
-            raise ValidationError("Cash Injection must target a Person entity.")
+            raise ValidationError(_("Cash Injection must target a Person entity."))

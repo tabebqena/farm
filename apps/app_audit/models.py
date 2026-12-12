@@ -20,6 +20,8 @@ from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_audit.reasons import reason_display as _reason_display
+
 
 class SaveKind(models.TextChoices):
     """How a tracked row was written."""
@@ -90,7 +92,11 @@ class ActionTrace(models.Model):
 
     def __str__(self):
         who = self.actor.username if self.actor else _("anonymous")
-        return f"{self.action or self.path} by {who} @ {self.created_at:%Y-%m-%d %H:%M:%S}"
+        return _("%(action)s by %(who)s @ %(when)s") % {
+            "action": self.action or self.path,
+            "who": who,
+            "when": f"{self.created_at:%Y-%m-%d %H:%M:%S}",
+        }
 
     @property
     def derived_saves(self):
@@ -156,3 +162,8 @@ class SaveLog(models.Model):
     def __str__(self):
         tag = f" [{self.role}]" if self.is_derived else ""
         return f"{self.app_label}.{self.model}:{self.object_id} ({self.kind}){tag}"
+
+    @property
+    def reason_display(self):
+        """Translated explanation for known codes; stored text otherwise."""
+        return _reason_display(self.reason_code) or self.reason_text

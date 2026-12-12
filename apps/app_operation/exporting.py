@@ -39,7 +39,7 @@ def _money(value):
 def _type_labels(values):
     """Map operation-type values to their display labels, preserving order."""
     labels = dict(OperationType.choices)
-    return [labels.get(value, value) for value in values]
+    return [str(labels.get(value, value)) for value in values]
 
 
 def status_label(item):

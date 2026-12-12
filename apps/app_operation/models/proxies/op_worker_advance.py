@@ -5,6 +5,7 @@ the outstanding balance through repayments against the worker's wages.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_operation.models.operation import (
     LinkedRePaymentTransactionMixin,
@@ -29,16 +30,16 @@ class WorkerAdvanceOperation(
     is_repayable = True
 
     url_str = "worker-advance"
-    label = "Worker Advance Issuance"
+    label = _("Worker Advance Issuance")
     _source_role = "url"
     _dest_role = "post"
     # One-shot issuance + payment at creation, plus repayments (non-default).
     has_repayment = True
-    repayment_label = "Advance Repayment"
+    repayment_label = _("Advance Repayment")
 
     class Meta:
         proxy = True
-        verbose_name = "Worker Advance"
+        verbose_name = _("Worker Advance")
 
     @property
     def payment_source_fund(self):
@@ -53,7 +54,7 @@ class WorkerAdvanceOperation(
     def clean_source(self):
         """Require the advance source to be a Project entity."""
         if not self.source.is_project:
-            raise ValidationError("Worker advance source should be a project.")
+            raise ValidationError(_("Worker advance source should be a project."))
 
     @classmethod
     def get_related_entities(cls, url_entity, config):
@@ -72,7 +73,9 @@ class WorkerAdvanceOperation(
     def clean_destination(self):
         """Require an active worker of the source project."""
         if not self.destination.is_person:
-            raise ValidationError("Worker Advance destination must be a person entity.")
+            raise ValidationError(
+                _("Worker Advance destination must be a person entity.")
+            )
         from apps.app_entity.models import Stakeholder, StakeholderRole
 
         if not Stakeholder.objects.filter(
@@ -82,7 +85,10 @@ class WorkerAdvanceOperation(
             active=True,
         ).exists():
             raise ValidationError(
-                "Worker Advance destination must be an active worker in the selected project."
+                _(
+                    "Worker Advance destination must be an active worker in the "
+                    "selected project."
+                )
             )
 
     def clean_on_create(self):
@@ -96,9 +102,16 @@ class WorkerAdvanceOperation(
                 self.amount, as_of=self.date
             ):
                 raise ValidationError(
-                    f"Insufficient funds: project fund balance "
-                    f"({self.source.balance_at(self.date)}) as of {self.date} "
-                    f"is less than the advance amount ({self.amount})."
+                    _(
+                        "Insufficient funds: project fund balance "
+                        "(%(balance)s) as of %(date)s is less than the advance "
+                        "amount (%(amount)s)."
+                    )
+                    % {
+                        "balance": self.source.balance_at(self.date),
+                        "date": self.date,
+                        "amount": self.amount,
+                    }
                 )
 
     def _requires_transaction_reversal(self, all_txs) -> bool:

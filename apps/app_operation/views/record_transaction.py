@@ -41,7 +41,7 @@ class _TransactionRecordView(View):
         )
 
     def _process_transaction(
-        self, operation, create_transaction, label, use_form_error
+        self, operation, create_transaction, label, use_form_error, label_display=None
     ):
         """
         Bind and validate the ``PaymentForm``, create the transaction via
@@ -49,7 +49,8 @@ class _TransactionRecordView(View):
 
         Returns ``(response, form)`` — *response* is a redirect on success, otherwise
         ``None`` and *form* carries any errors for re-rendering. ``label`` drives the
-        log/audit wording ("payment" / "repayment"); ``use_form_error`` selects
+        log/audit wording ("payment" / "repayment"); *label_display* is the
+        translated label shown to the user; ``use_form_error`` selects
         ``form.add_error`` (repayment) vs ``messages.error`` (payment) on failure.
         """
         request = self.request
@@ -85,7 +86,12 @@ class _TransactionRecordView(View):
                     )
                 messages.success(
                     request,
-                    f"{label.capitalize()} of {amount} recorded for Operation #{operation.pk}.",
+                    _("%(label)s of %(amount)s recorded for operation #%(pk)s.")
+                    % {
+                        "label": label_display or label,
+                        "amount": amount,
+                        "pk": operation.pk,
+                    },
                 )
                 return redirect("operation_detail_view", pk=operation.pk), form
             except Exception as e:
@@ -106,7 +112,7 @@ class _TransactionRecordView(View):
                 if use_form_error:
                     form.add_error("amount", str(e))
                 else:
-                    messages.error(request, f"Error: {str(e)}")
+                    messages.error(request, _("Error: %(error)s") % {"error": str(e)})
         else:
             error_details = {"form_errors": str(form.errors)}
             logger.warning(f"{label} form validation failed | {error_details}")
@@ -184,6 +190,7 @@ class RecordTransactionPaymentView(_TransactionRecordView):
             operation,
             create_transaction=operation.create_payment_transaction,
             label="payment",
+            label_display=_("Payment"),
             use_form_error=False,
         )
         if response is not None:
@@ -288,6 +295,7 @@ class RecordTransactionRepaymentView(_TransactionRecordView):
             operation,
             create_transaction=operation.create_repayment_transaction,
             label="repayment",
+            label_display=_("Repayment"),
             use_form_error=True,
         )
         if response is not None:

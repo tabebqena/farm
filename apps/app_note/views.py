@@ -125,7 +125,7 @@ class ProjectNoteCreateView(LoginRequiredMixin, View):
             error_message=_("Project not found or has been deleted."),
         )
         if project.entity_type != EntityType.PROJECT:
-            raise Http404("This entity is not a project.")
+            raise Http404(_("This entity is not a project."))
 
         form = ProjectNoteForm(request.POST)
         if form.is_valid():
@@ -164,7 +164,7 @@ class NoteUpdateView(LoginRequiredMixin, View):
         )
         if not (self.request.user == note.author or self.request.user.is_staff):
             # 404 rather than 403 so a private note's existence stays hidden.
-            raise Http404("Note not found.")
+            raise Http404(_("Note not found."))
         return note
 
     def get(self, request, *args, **kwargs):

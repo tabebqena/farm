@@ -15,6 +15,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import (
@@ -226,8 +227,6 @@ class InventoryOperationMixin:
 
         Products are created lazily at movement time, not at contract time.
         """
-        from django.utils.translation import gettext as _
-
         if self.operation_type in (
             OperationType.BIRTH,
             OperationType.DEATH,
@@ -442,8 +441,6 @@ class InventoryOperationMixin:
         """
         from decimal import Decimal
 
-        from django.utils.translation import gettext as _
-
         from apps.app_inventory.models import (
             InventoryMovementLine,
             InvoiceItem,
@@ -558,8 +555,6 @@ class InventoryOperationMixin:
         fully written-off product is terminal), so the DEATH case is defensive
         (see docs/specs/operations/op_18_death.md §5.2.1 VR4).
         """
-        from django.utils.translation import gettext as _
-
         if type(self).has_invoice and self.operation_type in (
             OperationType.BIRTH,
             OperationType.DEATH,
@@ -610,8 +605,6 @@ class InventoryOperationMixin:
           are tightly coupled to the operation, so each active line is reversed
           automatically.
         """
-        from django.utils.translation import gettext as _
-
         if self.operation_type in (OperationType.PURCHASE, OperationType.SALE):
             moved = self.movement_lines.filter(
                 reversal_of__isnull=True,
@@ -791,8 +784,8 @@ class Operation(
         return False
 
     class Meta:
-        verbose_name = "Operation"
-        verbose_name_plural = "Operations"
+        verbose_name = _("Operation")
+        verbose_name_plural = _("Operations")
         ordering = ["-date", "-created_at"]
 
     # ------------------------------------------------------------------
@@ -820,7 +813,9 @@ class Operation(
 
         cfg = cls._type_config(operation_type)
         url_entity = get_object_or_404(
-            Entity, pk=url_pk, error_message="Entity not found or has been deleted."
+            Entity,
+            pk=url_pk,
+            error_message=_("Entity not found or has been deleted."),
         )
         source_role = cfg.get("_source_role", cls._source_role)
         dest_role = cfg.get("_dest_role", cls._dest_role)
@@ -837,7 +832,9 @@ class Operation(
             get_object_or_404(
                 Entity,
                 pk=secondary_pk,
-                error_message="Secondary entity not found or has been deleted.",
+                error_message=_(
+                    "Secondary entity not found or has been deleted."
+                ),
             )
             if secondary_pk
             else None
@@ -900,8 +897,6 @@ class Operation(
 
         Raises ``ValueError`` on mismatch.
         """
-        from django.utils.translation import gettext as _
-
         computed = sum(
             (line_total(item["quantity"], item["unit_price"]) for item in items_data),
             Decimal("0.00"),
@@ -930,8 +925,6 @@ class Operation(
         Raises ``ValidationError`` if a referenced product template does
         not exist.
         """
-        from django.utils.translation import gettext as _
-
         from apps.app_base.batch import Origin
         from apps.app_inventory.models import InvoiceItem, ProductTemplate
 
@@ -970,8 +963,6 @@ class Operation(
         Purchase → vendor). Raises a translated ``ValidationError`` when the
         selected counterparty has been deleted since the wizard opened.
         """
-        from django.utils.translation import gettext as _
-
         from apps.app_entity.models import Entity
 
         try:
@@ -1096,9 +1087,7 @@ class Operation(
         # Re-validate the rebind: the view validated the same POST earlier, but
         # direct factory calls must not persist an invalid formset either.
         if not bound_formset.is_valid():
-            from django.utils.translation import gettext as _
-
-            raise ValidationError(
+                raise ValidationError(
                 _("Please check the items table for errors: %(errors)s")
                 % {"errors": bound_formset.errors}
             )
@@ -1202,8 +1191,6 @@ class Operation(
             f"is_new={self.pk is None} | pk={self.pk} | date={self.date}"
         )
 
-        from django.utils.translation import gettext as _
-
         # Explicit entity-active check — independent of the fund-active mixins, so the
         # guarantee survives if a future operation's fund mapping ever diverges from its
         # source/destination entity. System/World entities are always active, so the
@@ -1232,7 +1219,10 @@ class Operation(
                         f"date={self.date} | entity={entity}"
                     )
                     raise ValidationError(
-                        "Cannot create an operation whose date falls within a closed financial period."
+                        _(
+                            "Cannot create an operation whose date falls within "
+                            "a closed financial period."
+                        )
                     )
         # Date edits on existing operations: the period is immutable, so the
         # new date must stay inside the assigned period, and no date edit is
@@ -1248,7 +1238,10 @@ class Operation(
                         f"operation_id={self.pk} | date={self.date} | period={self.period}"
                     )
                     raise ValidationError(
-                        "Cannot edit an operation whose financial period is closed."
+                        _(
+                            "Cannot edit an operation whose financial period is "
+                            "closed."
+                        )
                     )
                 if self.date < self.period.start_date or (
                     self.period.end_date and self.date >= self.period.end_date
@@ -1258,7 +1251,7 @@ class Operation(
                         f"operation_id={self.pk} | date={self.date} | period={self.period}"
                     )
                     raise ValidationError(
-                        "Operation date must stay within its financial period."
+                        _("Operation date must stay within its financial period.")
                     )
         # Category enforcement — only applies when the proxy opts in via the
         # class-level config (e.g. ExpenseOperation: has_category=True). When a
@@ -1297,7 +1290,7 @@ class Operation(
         unchanged.
         """
         if self.is_reversed:
-            raise ValidationError("Cannot edit a reversed operation.")
+            raise ValidationError(_("Cannot edit a reversed operation."))
 
         update_fields = []
         if description is not None:
@@ -1335,7 +1328,10 @@ class Operation(
                 )
                 if self.period is None:
                     raise ValidationError(
-                        "Cannot create an operation: no financial period covers this operation's date."
+                        _(
+                            "Cannot create an operation: no financial period "
+                            "covers this operation's date."
+                        )
                     )
 
         def _validate_invoice_items(op):
@@ -1430,29 +1426,29 @@ class Operation(
 
         if not self.is_delete_window_open():
             raise ValidationError(
-                "The hard-delete window for this operation has expired."
+                _("The hard-delete window for this operation has expired.")
             )
         if officer is None or not officer.is_staff:
-            raise ValidationError("Only staff officers may delete operations.")
+            raise ValidationError(_("Only staff officers may delete operations."))
         if self.officer_id != officer.pk:
             raise ValidationError(
-                "Only the officer who created the operation may delete it."
+                _("Only the officer who created the operation may delete it.")
             )
         if self.is_reversed or self.is_reversal:
             raise ValidationError(
-                "Cannot delete an operation that is reversed or is a reversal."
+                _("Cannot delete an operation that is reversed or is a reversal.")
             )
         if self.adjustments.exists():
             raise ValidationError(
-                "Cannot delete: the operation has accounting adjustments."
+                _("Cannot delete: the operation has accounting adjustments.")
             )
         if self.item_adjustments.exists():
             raise ValidationError(
-                "Cannot delete: the operation has invoice item adjustments."
+                _("Cannot delete: the operation has invoice item adjustments.")
             )
         if self.capital_valuations.exists():
             raise ValidationError(
-                "Cannot delete: the operation has capital valuations."
+                _("Cannot delete: the operation has capital valuations.")
             )
 
         # Payments written by the creation event (``origin=AUTO``) are part of
@@ -1465,14 +1461,14 @@ class Operation(
         payments = getattr(self, "payment_transactions", None)
         if payments is not None and payments.exclude(origin=Origin.AUTO).exists():
             raise ValidationError(
-                "Cannot delete: the operation has payment activity."
+                _("Cannot delete: the operation has payment activity.")
             )
         if (
             hasattr(self, "repayment_transactions")
             and self.repayment_transactions.count()
         ):
             raise ValidationError(
-                "Cannot delete: the operation has repayment activity."
+                _("Cannot delete: the operation has repayment activity.")
             )
 
         # The deletion collector raises ``ProtectedError`` whenever a PROTECT
@@ -1500,7 +1496,7 @@ class Operation(
                     f"operation_id={self.pk} | error={exc}"
                 )
                 raise ValidationError(
-                    "Cannot delete: the operation still has protected dependents."
+                    _("Cannot delete: the operation still has protected dependents.")
                 ) from exc
             audit_logger.info(
                 f"operation_hard_deleted | Operation:{self.pk} | "
@@ -1533,8 +1529,6 @@ class Operation(
         unset (``MANUAL``).
         """
         from decimal import Decimal
-
-        from django.utils.translation import gettext as _
 
         if not type(self).can_pay:
             return
@@ -1678,8 +1672,6 @@ class Operation(
     def reverse(self, officer, date=None, reason=None):
         """Reverse an operation with full audit trail."""
         import uuid
-
-        from django.utils.translation import gettext as _
 
         txn_id = f"reverse_op_{self.pk}_{uuid.uuid4().hex[:8]}"
         audit_logger.info(

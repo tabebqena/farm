@@ -1,8 +1,9 @@
+{% load i18n %}
 <div class="col-md-6">
   {% if has_invoice or is_expense_lines %}
-    <label class="form-label fw-bold text-muted">Total Amount</label>
+    <label class="form-label fw-bold text-muted">{% trans "Total Amount" %}</label>
   {% else %}
-    <label class="form-label fw-bold">Total Amount</label>
+    <label class="form-label fw-bold">{% trans "Total Amount" %}</label>
   {% endif %}
   <div class="input-group amount-input-group {% if has_invoice or is_expense_lines %}text-muted{% endif %}">
     <span class="input-group-text bg-{{ theme_color }} text-white border-{{ theme_color }}">{{ currency }}</span>

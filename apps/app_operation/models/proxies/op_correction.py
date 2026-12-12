@@ -5,6 +5,7 @@ a previously recorded operation's financial effect.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_operation.models.operation import OneShotTransactionMixin, Operation
 from apps.app_operation.models.operation_type import OperationType
@@ -31,25 +32,25 @@ class CorrectionOperation(OneShotTransactionMixin, Operation):
     _VARIANT_CONFIG = {
         OperationType.CORRECTION_CREDIT: {
             "url_str": "correction-credit",
-            "label": "Correction Credit",
+            "label": _("Correction Credit"),
             "_source_role": "system",
             "_dest_role": "url",
             "_issuance_transaction_type": TransactionType.CORRECTION_CREDIT_ISSUANCE,
             "_payment_transaction_type": TransactionType.CORRECTION_CREDIT_PAYMENT,
             "theme_color": "success",
             "theme_icon": "bi-patch-plus",
-            "verbose_name": "Correction Credit",
+            "verbose_name": _("Correction Credit"),
         },
         OperationType.CORRECTION_DEBIT: {
             "url_str": "correction-debit",
-            "label": "Correction Debit",
+            "label": _("Correction Debit"),
             "_source_role": "url",
             "_dest_role": "system",
             "_issuance_transaction_type": TransactionType.CORRECTION_DEBIT_ISSUANCE,
             "_payment_transaction_type": TransactionType.CORRECTION_DEBIT_PAYMENT,
             "theme_color": "danger",
             "theme_icon": "bi-patch-minus",
-            "verbose_name": "Correction Debit",
+            "verbose_name": _("Correction Debit"),
         },
     }
 
@@ -58,7 +59,7 @@ class CorrectionOperation(OneShotTransactionMixin, Operation):
 
     class Meta:
         proxy = True
-        verbose_name = "Correction"
+        verbose_name = _("Correction")
 
     # ------------------------------------------------------------------
     # Class-level helpers (registry / create-view resolution)
@@ -135,12 +136,12 @@ class CorrectionOperation(OneShotTransactionMixin, Operation):
         if self.operation_type == OperationType.CORRECTION_CREDIT:
             if not self.source.is_system:
                 raise ValidationError(
-                    "Correction Credit source must be the System entity."
+                    _("Correction Credit source must be the System entity.")
                 )
         else:
             if not (self.source.is_person or self.source.is_project):
                 raise ValidationError(
-                    "Correction Debit source must be a Person or Project entity."
+                    _("Correction Debit source must be a Person or Project entity.")
                 )
 
     def clean_destination(self):
@@ -148,10 +149,13 @@ class CorrectionOperation(OneShotTransactionMixin, Operation):
         if self.operation_type == OperationType.CORRECTION_CREDIT:
             if not (self.destination.is_person or self.destination.is_project):
                 raise ValidationError(
-                    "Correction Credit destination must be a Person or Project entity."
+                    _(
+                        "Correction Credit destination must be a Person or Project "
+                        "entity."
+                    )
                 )
         else:
             if not self.destination.is_system:
                 raise ValidationError(
-                    "Correction Debit destination must be the System entity."
+                    _("Correction Debit destination must be the System entity.")
                 )

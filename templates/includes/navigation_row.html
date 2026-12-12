@@ -1,7 +1,7 @@
 {% load i18n %}
 
 {% if show_navigation %}
-  <nav class="navbar navbar-expand-lg bg-light border-bottom mb-4" aria-label="Views navigation">
+  <nav class="navbar navbar-expand-lg bg-light border-bottom mb-4" aria-label="{% trans 'Views navigation' %}">
     <div class="container-fluid px-0 ms-2 me-2">
       <!-- JavaScript-managed back button -->
       <button type="button" class="btn btn-lg btn-outline-secondary back-nav-btn me-2" onclick="window.history.back()" title="{% trans 'Go back to the previous page' %}">

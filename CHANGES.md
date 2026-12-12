@@ -15,6 +15,62 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-12 — Complete Arabic (ar) support
+
+Completed the Arabic localization: every user-visible string is translatable,
+RTL layout and typography are consistent, and locale formats follow the
+project's Western-digit money convention.
+
+### Added
+- [`farm/formats/ar/formats.py`](farm/formats/ar/formats.py) plus
+  `FORMAT_MODULE_PATH`: Arabic keeps Western digits with `1,234.56` grouping
+  (matching the money filter and IMask inputs), uses Arabic month names, and
+  accepts day-first dates in addition to ISO.
+- Per-language currency symbol (`E£` / `ج.م`) through
+  `apps.app_base.money.display_currency_symbol` and `settings.CURRENCY_SYMBOLS`.
+- Self-hosted Cairo Arabic webfont ([`static/fonts/`](static/fonts/)) and an
+  RTL font stack; numeric cells keep their monospace LTR treatment.
+- [`docs/guides/I18N.md`](docs/guides/I18N.md): gettext workflow, code rules,
+  formats and an Arabic accounting glossary.
+- [`apps/app_base/tests/test_i18n.py`](apps/app_base/tests/test_i18n.py):
+  catalog completeness, placeholder parity, Arabic formats, currency symbol and
+  navigation-translation tests.
+
+### Changed
+- Navigation titles, breadcrumbs and related links are translatable. Per-view
+  overrides are keyed by stable navigation keys instead of English labels, so
+  they keep working in Arabic.
+- `OperationType` labels are translated and readable (`Expense`, `Capital Gain`,
+  ... instead of code-like strings).
+- `TransactionType` labels replace the raw codes with readable
+  `… — obligation / payment / collection / repayment / adjustment` labels,
+  translated into Arabic.
+- Wrapped the remaining user-facing Python strings (messages, validation
+  errors, form labels/help texts, verbose names, report headings, audit
+  reasons) and the remaining template text across all apps.
+- The audit UI translates `reason_code`, `kind` and `status` at display time;
+  the stored `reason_text` and the Markdown export stay English (evidence and
+  machine contract).
+- Error pages and the PDF export derive direction from
+  `{% get_current_language_bidi %}` instead of hardcoding `ar`.
+- JavaScript user text is passed from translated template attributes
+  (`data-no-results`, quantity messages, note toggles).
+
+### Fixed
+- Export metadata crashed when joining lazy operation-type labels; labels are
+  coerced with `str()` before joining.
+- `{% trans %}` strings containing escaped quotes are now extractable, and the
+  multi-line profitability note uses `blocktrans trimmed` so its msgid is
+  stable.
+
+### Verification
+- Arabic catalog: **1,786 entries, 0 untranslated, 0 fuzzy**; `.po` and
+  `.mo` committed together.
+- `manage.py check` clean; app test suite passes (the Selenium UI suite is
+  separate and was not run).
+
+---
+
 ## 2026-12-12 — Workers can inject and withdraw cash
 
 ### Changed

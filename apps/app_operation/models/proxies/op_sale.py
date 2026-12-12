@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
 from apps.app_operation.models.operation import AdjustableTransactionMixin, Operation
@@ -28,7 +28,7 @@ class SaleOperation(AdjustableTransactionMixin, Operation):
     _payment_transaction_type = TransactionType.SALE_COLLECTION
 
     url_str = "sale"
-    label = "Sale Issuance"
+    label = _("Sale Issuance")
     _source_role = "post"
     _dest_role = "url"
     can_pay = True
@@ -46,7 +46,7 @@ class SaleOperation(AdjustableTransactionMixin, Operation):
 
     class Meta:
         proxy = True
-        verbose_name = "Sale"
+        verbose_name = _("Sale")
 
     @property
     def payment_source_fund(self):
@@ -73,7 +73,7 @@ class SaleOperation(AdjustableTransactionMixin, Operation):
     def clean_source(self):
         """Require an active client of the destination project."""
         if not self.source.is_client:
-            raise ValidationError("Sale source must be a Client entity.")
+            raise ValidationError(_("Sale source must be a Client entity."))
         from apps.app_entity.models import Stakeholder, StakeholderRole
 
         if not Stakeholder.objects.filter(
@@ -83,7 +83,10 @@ class SaleOperation(AdjustableTransactionMixin, Operation):
             active=True,
         ).exists():
             raise ValidationError(
-                "Sale source must be an active client of the destination project."
+                _(
+                    "Sale source must be an active client of the destination "
+                    "project."
+                )
             )
 
     @classmethod
@@ -103,7 +106,7 @@ class SaleOperation(AdjustableTransactionMixin, Operation):
     def clean_destination(self):
         """Require the sale destination to be a Project entity."""
         if not self.destination.is_project:
-            raise ValidationError("Sale destination must be a Project entity.")
+            raise ValidationError(_("Sale destination must be a Project entity."))
 
     # ------------------------------------------------------------------
     # Factory — consolidate wizard submit logic

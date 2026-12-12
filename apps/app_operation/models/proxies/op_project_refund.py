@@ -5,6 +5,7 @@ external source as a one-shot transaction.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.money import quantize_money
 from apps.app_entity.models import EntityType
@@ -23,7 +24,7 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
     _payment_transaction_type = TransactionType.PROJECT_REFUND_PAYMENT
 
     url_str = "project-refunding"
-    label = "Project Refund"
+    label = _("Project Refund")
     _source_role = "post"
     _dest_role = "url"
     theme_color = "success"
@@ -31,7 +32,7 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
 
     class Meta:
         proxy = True
-        verbose_name = "Project Refund"
+        verbose_name = _("Project Refund")
 
     @property
     def payment_source_fund(self):
@@ -72,12 +73,14 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
     def clean_source(self):
         """Require the refund source to be a Project entity."""
         if not self.source.is_project:
-            raise ValidationError("Project Refund source must be a Project entity.")
+            raise ValidationError(_("Project Refund source must be a Project entity."))
 
     def clean_destination(self):
         """Require the refund destination to be a Person entity."""
         if not self.destination.is_person:
-            raise ValidationError("Project Refund destination must be a Person entity.")
+            raise ValidationError(
+                _("Project Refund destination must be a Person entity.")
+            )
 
     def clean(self):
         """Require the refundee to be a shareholder; check balance/investment on create."""
@@ -93,7 +96,10 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
                     active=True,
                 ).exists():
                     raise ValidationError(
-                        "The refund destination must be a registered shareholder of the project."
+                        _(
+                            "The refund destination must be a registered "
+                            "shareholder of the project."
+                        )
                     )
         except ValidationError:
             raise
@@ -110,9 +116,15 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
             return
         if not fund.can_pay(self.amount, as_of=self.date):
             raise ValidationError(
-                f"Insufficient project funds: balance is "
-                f"{fund.balance_at(self.date)} as of {self.date}, "
-                f"cannot refund {self.amount}."
+                _(
+                    "Insufficient project funds: balance is %(balance)s as "
+                    "of %(date)s, cannot refund %(amount)s."
+                )
+                % {
+                    "balance": fund.balance_at(self.date),
+                    "date": self.date,
+                    "amount": self.amount,
+                }
             )
         # Refund must not exceed the net amount the shareholder has funded this project
         try:
@@ -149,8 +161,11 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
                 net_refundable = total_funded - total_refunded
                 if self.amount > net_refundable:
                     raise ValidationError(
-                        f"Refund amount {self.amount} exceeds the net amount funded "
-                        f"({net_refundable}) by this shareholder."
+                        _(
+                            "Refund amount %(amount)s exceeds the net amount "
+                            "funded (%(net)s) by this shareholder."
+                        )
+                        % {"amount": self.amount, "net": net_refundable}
                     )
         except ValidationError:
             raise

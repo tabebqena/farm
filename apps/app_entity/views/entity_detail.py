@@ -9,6 +9,7 @@ from datetime import date
 from django.conf import settings
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import logger
@@ -31,7 +32,7 @@ class EntityDetailView(View):
         entity = get_object_or_404(
             Entity,
             pk=pk,
-            error_message="Entity not found or has been deleted."
+            error_message=_("Entity not found or has been deleted."),
         )
         logger.debug(
             f"Entity loaded | entity_id={entity.id} | entity_type={entity.entity_type} | "

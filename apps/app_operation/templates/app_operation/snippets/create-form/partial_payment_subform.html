@@ -1,3 +1,4 @@
+{% load i18n %}
 {% if config.is_partially_payable %}
   <div class="col-12">
     <div class="card border-warning bg-light mb-3 shadow-sm">
@@ -5,16 +6,16 @@
         <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
           <label class="form-label fw-bold text-dark mb-0">
             <i class="bi bi-pie-chart-fill text-warning me-2"></i>
-            Payment Terms
+            {% trans "Payment Terms" %}
           </label>
           <div class="d-flex align-items-center gap-3">
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" id="enable-complete" name="is_complete" />
-              <label class="form-check-label small fw-bold" for="enable-complete">Complete Payment</label>
+              <label class="form-check-label small fw-bold" for="enable-complete">{% trans "Complete Payment" %}</label>
             </div>
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" id="enable-partial" name="is_partial" />
-              <label class="form-check-label small fw-bold" for="enable-partial">Partial Payment</label>
+              <label class="form-check-label small fw-bold" for="enable-partial">{% trans "Partial Payment" %}</label>
             </div>
           </div>
         </div>
@@ -23,13 +24,13 @@
             <div class="row g-2 align-items-center">
               <div class="col-md-6">
                 <div class="input-group amount-input-group">
-                  <span class="input-group-text bg-warning text-white border-warning">Paid Now {{ currency }}</span>
+                  <span class="input-group-text bg-warning text-white border-warning">{% blocktrans with currency=currency %}Paid Now {{ currency }}{% endblocktrans %}</span>
                   <input type="number" step="0.0001" name="amount_paid" id="id_amount_paid" class="form-control border-warning amount-input" placeholder="0.00" inputmode="decimal" />
                 </div>
               </div>
               <div class="col-md-6">
                 <div class="ps-2">
-                  <small class="text-muted d-block">Remaining Balance:</small>
+                  <small class="text-muted d-block">{% trans "Remaining Balance:" %}</small>
                   <span id="remaining-balance-text" class="amount-total font-monospace">{{ currency }} 0.00</span>
                 </div>
               </div>
@@ -41,7 +42,7 @@
           </div>
           <div id="full-payment-notice" class="small text-muted d-none">
             <i class="bi bi-check-circle-fill text-success me-1"></i>
-            Recording as full payment of the total amount.
+            {% trans "Recording as full payment of the total amount." %}
           </div>
         </div>
       </div>

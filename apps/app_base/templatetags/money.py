@@ -1,9 +1,10 @@
 """Reusable money-display template filters.
 
-Single source of truth for rendering monetary amounts. The output is
-deliberately locale-independent (Western digits, ``,`` grouping, ``.`` decimal)
-so it matches the ``amount-input`` fields (IMask, en-US) in both the English and
-Arabic (RTL) layouts.
+Single source of truth for rendering monetary amounts. Digits and separators
+are locale-independent (Western digits, ``,`` grouping, ``.`` decimal) so the
+output matches the ``amount-input`` fields (IMask, en-US) in both the English
+and Arabic (RTL) layouts; only the currency symbol follows the active language
+(``E£`` in English, ``ج.م`` in Arabic).
 
 Amounts are stored with :data:`apps.app_base.money.MONEY_PLACES` decimals. They
 render with a minimum of two and a maximum of four: whole cents stay readable
@@ -25,20 +26,17 @@ Usage::
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django import template
-from django.conf import settings
 
-from apps.app_base.money import MONEY_QUANTUM
+from apps.app_base.money import MONEY_QUANTUM, display_currency_symbol
 
 register = template.Library()
 
-DEFAULT_SYMBOL = "E£"
-
 
 def _symbol(symbol=None):
-    """Resolve the currency symbol: explicit non-empty arg > ``settings.CURRENCY_SYMBOL``."""
+    """Resolve the currency symbol: explicit non-empty arg > active language."""
     if symbol:
         return symbol
-    return getattr(settings, "CURRENCY_SYMBOL", DEFAULT_SYMBOL) or DEFAULT_SYMBOL
+    return display_currency_symbol()
 
 
 def _to_decimal(value):

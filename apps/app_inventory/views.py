@@ -135,7 +135,7 @@ class StockDetailView(View):
         """Render the physical stock portfolio for an entity."""
         entity_pk = kwargs["entity_pk"]
         entity = get_object_or_404(
-            Entity, pk=entity_pk, error_message="Entity not found or has been deleted."
+            Entity, pk=entity_pk, error_message=_("Entity not found or has been deleted.")
         )
 
         search_query = request.GET.get("q", "").strip()
@@ -275,7 +275,7 @@ class StockHistoryView(View):
 
         entity_pk = kwargs["entity_pk"]
         entity = get_object_or_404(
-            Entity, pk=entity_pk, error_message="Entity not found or has been deleted."
+            Entity, pk=entity_pk, error_message=_("Entity not found or has been deleted.")
         )
 
         (
@@ -433,13 +433,13 @@ class QuickConsumeView(View):
             )
 
         entity = get_object_or_404(
-            Entity, pk=entity_pk, error_message="Entity not found or has been deleted."
+            Entity, pk=entity_pk, error_message=_("Entity not found or has been deleted.")
         )
 
         product = get_object_or_404(
             Product.objects.select_related("product_template"),
             pk=request.POST.get("product_id"),
-            error_message="Product not found or has been deleted.",
+            error_message=_("Product not found or has been deleted."),
         )
 
         # Ownership guard: the product must belong to this entity's stock.
@@ -510,7 +510,7 @@ class ProductDetailView(View):
                 "movement_lines",
             ),
             pk=pk,
-            error_message="Product not found or has been deleted.",
+            error_message=_("Product not found or has been deleted."),
         )
 
         # Physical presence = movement-based stock state (no ledger table).
@@ -536,13 +536,13 @@ class ProjectProductTemplatesSetupView(View):
         """Load the target entity and check officer permission."""
         try:
             target_entity = get_object_or_404(
-                Entity, pk=entity_pk, error_message="Entity not found or has been deleted."
+                Entity, pk=entity_pk, error_message=_("Entity not found or has been deleted.")
             )
         except Http404 as e:
-            messages.error(self.request, "Target entity not found")
+            messages.error(self.request, _("Target entity not found"))
             raise
         if not self.request.user.is_staff:
-            messages.error(self.request, "The current user is not an officer")
+            messages.error(self.request, _("The current user is not an officer"))
         return target_entity
 
     def get(self, request, *args, **kwargs):
@@ -619,7 +619,7 @@ class ProductTemplateDetailView(View):
                 "invoice_items__operation",
             ),
             pk=pk,
-            error_message="Product template not found or has been deleted.",
+            error_message=_("Product template not found or has been deleted."),
         )
 
         context = {"template": template}
@@ -630,7 +630,7 @@ class ProductTemplateDetailView(View):
             from_entity = get_object_or_404(
                 Entity,
                 pk=from_entity_id,
-                error_message="Entity not found or has been deleted.",
+                error_message=_("Entity not found or has been deleted."),
             )
             context["from_entity"] = from_entity
 
@@ -644,7 +644,7 @@ class EntityProductTemplatesListView(View):
         """Render the list of product templates assigned to an entity."""
         entity_pk = kwargs["entity_pk"]
         entity = get_object_or_404(
-            Entity, pk=entity_pk, error_message="Entity not found or has been deleted."
+            Entity, pk=entity_pk, error_message=_("Entity not found or has been deleted.")
         )
         templates = (
             entity.product_templates.all()
@@ -671,7 +671,7 @@ class CreateProductTemplateView(View):
     def get(self, request, *args, **kwargs):
         """Render an empty product-template creation form."""
         if not request.user.is_staff:
-            raise Http404("Not an officer")
+            raise Http404(_("Not an officer"))
 
         form = ProductTemplateForm()
         return render(
@@ -687,7 +687,7 @@ class CreateProductTemplateView(View):
     def post(self, request, *args, **kwargs):
         """Create a product template from a valid form submission."""
         if not request.user.is_staff:
-            raise Http404("Not an officer")
+            raise Http404(_("Not an officer"))
 
         form = ProductTemplateForm(request.POST)
         if form.is_valid():
@@ -856,7 +856,7 @@ class _InventoryMovementCreateView(View):
         operation = get_object_or_404(
             Operation,
             pk=operation_pk,
-            error_message="Operation not found or has been deleted.",
+            error_message=_("Operation not found or has been deleted."),
         )
         # Cast so proxy attributes (e.g. period_entity for the closed-period
         # guard) are resolved from the concrete operation type.
@@ -946,7 +946,7 @@ class CreateInventoryMovementRedirectView(View):
         operation = get_object_or_404(
             Operation,
             pk=operation_pk,
-            error_message="Operation not found or has been deleted.",
+            error_message=_("Operation not found or has been deleted."),
         )
         operation = Operation.objects.cast(operation)
         if operation.operation_type == OperationType.SALE:
@@ -974,7 +974,7 @@ class ReverseInventoryMovementLineView(View):
         return get_object_or_404(
             InventoryMovementLine,
             pk=pk,
-            error_message="Movement line not found or has been deleted.",
+            error_message=_("Movement line not found or has been deleted."),
         )
 
     def _already_reversed(self, line):
@@ -1144,7 +1144,7 @@ class RegisterDeferredMovementsView(View):
         operation = get_object_or_404(
             Operation,
             pk=operation_pk,
-            error_message="Operation not found or has been deleted.",
+            error_message=_("Operation not found or has been deleted."),
         )
         operation = Operation.objects.cast(operation)
 

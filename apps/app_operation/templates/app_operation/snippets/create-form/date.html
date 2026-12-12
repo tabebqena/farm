@@ -1,4 +1,5 @@
+{% load i18n %}
 <div class="col-md-6">
-  <label class="form-label fw-bold">Date</label>
+  <label class="form-label fw-bold">{% trans "Date" %}</label>
   <input type="date" name="date" class="form-control" value="{{ date|date:'Y-m-d' }}" required />
 </div>

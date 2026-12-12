@@ -5,6 +5,7 @@ external source as a one-shot transaction.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_entity.models import EntityType
 from apps.app_operation.models.operation import OneShotTransactionMixin, Operation
@@ -22,13 +23,13 @@ class ProjectFundingOperation(OneShotTransactionMixin, Operation):
     _payment_transaction_type = TransactionType.PROJECT_FUNDING_PAYMENT
 
     url_str = "project-funding"
-    label = "Project Funding"
+    label = _("Project Funding")
     _source_role = "url"
     _dest_role = "post"
 
     class Meta:
         proxy = True
-        verbose_name = "Project Funding"
+        verbose_name = _("Project Funding")
 
     @property
     def payment_source_fund(self):
@@ -69,13 +70,13 @@ class ProjectFundingOperation(OneShotTransactionMixin, Operation):
     def clean_source(self):
         """Require the funding source to be a Person entity."""
         if not self.source.is_person:
-            raise ValidationError("Project Funding source must be a Person entity.")
+            raise ValidationError(_("Project Funding source must be a Person entity."))
 
     def clean_destination(self):
         """Require the funding destination to be a Project entity."""
         if not self.destination.is_project:
             raise ValidationError(
-                "Project Funding destination must be a Project entity."
+                _("Project Funding destination must be a Project entity.")
             )
 
     def clean(self):
@@ -92,7 +93,10 @@ class ProjectFundingOperation(OneShotTransactionMixin, Operation):
                     active=True,
                 ).exists():
                     raise ValidationError(
-                        "The funding source must be a registered shareholder of the project."
+                        _(
+                            "The funding source must be a registered shareholder "
+                            "of the project."
+                        )
                     )
         except ValidationError:
             raise
@@ -108,6 +112,13 @@ class ProjectFundingOperation(OneShotTransactionMixin, Operation):
             return
         if not fund.can_pay(self.amount, as_of=self.date):
             raise ValidationError(
-                f"Insufficient funds: balance is {fund.balance_at(self.date)} "
-                f"as of {self.date}, cannot fund {self.amount}."
+                _(
+                    "Insufficient funds: balance is %(balance)s as of "
+                    "%(date)s, cannot fund %(amount)s."
+                )
+                % {
+                    "balance": fund.balance_at(self.date),
+                    "date": self.date,
+                    "amount": self.amount,
+                }
             )

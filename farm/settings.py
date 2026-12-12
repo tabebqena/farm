@@ -289,6 +289,12 @@ LOCALE_PATHS = [
     BASE_DIR / "locale",
 ]
 
+# Project-level format overrides (see farm/formats/ar/formats.py): Arabic keeps
+# Western digits with 1,234.56 grouping to match the money filter and IMask.
+FORMAT_MODULE_PATH = [
+    "farm.formats",
+]
+
 TIME_ZONE = "UTC"
 
 USE_I18N = True
@@ -397,6 +403,11 @@ MESSAGE_TAGS = {
 }
 
 CURRENCY_SYMBOL = "E£"
+#: Currency symbol per language; falls back to CURRENCY_SYMBOL.
+CURRENCY_SYMBOLS = {
+    "en": "E£",
+    "ar": "ج.م",
+}
 
 # Accepted gap between a declared invoice total and the sum of its line totals.
 # The lines carry the full precision (4 dp), a paper total is usually 2 dp, so a

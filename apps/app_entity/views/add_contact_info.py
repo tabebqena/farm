@@ -24,7 +24,7 @@ class AddContactInfoView(View):
         entity = get_object_or_404(
             Entity,
             pk=entity_id,
-            error_message="Entity not found or has been deleted."
+            error_message=_("Entity not found or has been deleted."),
         )
         logger.debug(
             f"Entity loaded | entity_id={entity.id} | entity_name={entity.name}"

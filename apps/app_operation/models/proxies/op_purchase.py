@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
 from apps.app_operation.models.operation import AdjustableTransactionMixin, Operation
@@ -28,7 +28,7 @@ class PurchaseOperation(AdjustableTransactionMixin, Operation):
     _payment_transaction_type = TransactionType.PURCHASE_PAYMENT
 
     url_str = "purchase"
-    label = "Purchase Issuance"
+    label = _("Purchase Issuance")
     _source_role = "url"
     _dest_role = "post"
     can_pay = True
@@ -47,7 +47,7 @@ class PurchaseOperation(AdjustableTransactionMixin, Operation):
 
     class Meta:
         proxy = True
-        verbose_name = "Purchase"
+        verbose_name = _("Purchase")
 
     @property
     def payment_source_fund(self):
@@ -72,7 +72,7 @@ class PurchaseOperation(AdjustableTransactionMixin, Operation):
     def clean_source(self):
         """Require the purchase source to be a Project entity."""
         if not self.source.is_project:
-            raise ValidationError("Purchase source must be a Project entity.")
+            raise ValidationError(_("Purchase source must be a Project entity."))
 
     @classmethod
     def get_related_entities(cls, url_entity, config):
@@ -114,13 +114,16 @@ class PurchaseOperation(AdjustableTransactionMixin, Operation):
         if self.destination.is_world:
             return
         if not self.destination.is_vendor:
-            raise ValidationError("Purchase destination must be a Vendor entity.")
+            raise ValidationError(_("Purchase destination must be a Vendor entity."))
         # Internal entities cannot be vendors — purchases are external-only and
         # intra-farm stock transfers happen through a SALE.
         if self.destination.is_internal:
             raise ValidationError(
-                "Internal entities cannot be vendors to each other. To transfer goods between "
-                "internal entities, record a sale from the other side."
+                _(
+                    "Internal entities cannot be vendors to each other. To "
+                    "transfer goods between internal entities, record a sale "
+                    "from the other side."
+                )
             )
         from apps.app_entity.models import Stakeholder, StakeholderRole
 
@@ -131,7 +134,10 @@ class PurchaseOperation(AdjustableTransactionMixin, Operation):
             active=True,
         ).exists():
             raise ValidationError(
-                "Purchase destination must be an active vendor of the source project."
+                _(
+                    "Purchase destination must be an active vendor of the "
+                    "source project."
+                )
             )
 
     @property

@@ -10,6 +10,7 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -107,7 +108,7 @@ class OperationUpdateView(View):
                     try:
                         new_date = datetime.strptime(date_str, "%Y-%m-%d").date()
                     except ValueError:
-                        raise ValidationError("Invalid date format.")
+                        raise ValidationError(_("Invalid date format."))
                 operation.update_metadata(description=new_description, date=new_date)
 
                 logger.debug(
@@ -124,7 +125,7 @@ class OperationUpdateView(View):
                     f"date_changed={old_date != operation.date}"
                 )
 
-            messages.success(request, "Update saved successfully.")
+            messages.success(request, _("Update saved successfully."))
             return redirect("operation_detail_view", pk=operation.pk)
         except Exception as e:
             error_details = build_error_details(
@@ -142,7 +143,7 @@ class OperationUpdateView(View):
             error_text = (
                 " ".join(e.messages) if isinstance(e, ValidationError) else str(e)
             )
-            messages.error(request, f"Update Error: {error_text}")
+            messages.error(request, _("Update Error: %(error)s") % {"error": error_text})
 
         return render(
             request,

@@ -5,6 +5,7 @@ valuation difference, updating inventory value through stock events.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
 from apps.app_base.money import MONEY_QUANTUM
@@ -32,17 +33,17 @@ class CapitalValuationOperation(StockEventMixin, Operation):
     _VARIANT_CONFIG = {
         OperationType.CAPITAL_GAIN: {
             "url_str": "capital-gain",
-            "label": "Capital Gain Issuance",
+            "label": _("Capital Gain Issuance"),
             "_source_role": "system",
             "_dest_role": "url",
-            "verbose_name": "Capital Gain",
+            "verbose_name": _("Capital Gain"),
         },
         OperationType.CAPITAL_LOSS: {
             "url_str": "capital-loss",
-            "label": "Capital Loss Issuance",
+            "label": _("Capital Loss Issuance"),
             "_source_role": "url",
             "_dest_role": "system",
-            "verbose_name": "Capital Loss",
+            "verbose_name": _("Capital Loss"),
         },
     }
 
@@ -51,7 +52,7 @@ class CapitalValuationOperation(StockEventMixin, Operation):
 
     class Meta:
         proxy = True
-        verbose_name = "Capital Valuation"
+        verbose_name = _("Capital Valuation")
 
     # ------------------------------------------------------------------
     # Class-level helpers (registry / create-view resolution)
@@ -98,12 +99,12 @@ class CapitalValuationOperation(StockEventMixin, Operation):
         if self.operation_type == OperationType.CAPITAL_GAIN:
             if not self.source.is_system:
                 raise ValidationError(
-                    "Capital Gain source must be the System entity."
+                    _("Capital Gain source must be the System entity.")
                 )
         else:
             if not self.source.is_project:
                 raise ValidationError(
-                    "Capital Loss source must be a Project entity."
+                    _("Capital Loss source must be a Project entity.")
                 )
 
     def clean_destination(self):
@@ -111,12 +112,12 @@ class CapitalValuationOperation(StockEventMixin, Operation):
         if self.operation_type == OperationType.CAPITAL_GAIN:
             if not self.destination.is_project:
                 raise ValidationError(
-                    "Capital Gain destination must be a Project entity."
+                    _("Capital Gain destination must be a Project entity.")
                 )
         else:
             if not self.destination.is_system:
                 raise ValidationError(
-                    "Capital Loss destination must be the System entity."
+                    _("Capital Loss destination must be the System entity.")
                 )
 
     def add_valuation(self, product, amount, officer=None, notes="", origin=None):
@@ -175,7 +176,6 @@ class CapitalValuationOperation(StockEventMixin, Operation):
         from decimal import Decimal
 
         from django.db import transaction
-        from django.utils.translation import gettext as _
 
         from apps.app_entity.models import Entity, EntityType
 

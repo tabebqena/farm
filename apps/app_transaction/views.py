@@ -12,6 +12,7 @@ from django.contrib import messages
 from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, logger
@@ -120,7 +121,7 @@ class EntityPaymentTransactionsView(View):
         entity = get_object_or_404(
             Entity,
             pk=entity_pk,
-            error_message="Entity not found or has been deleted.",
+            error_message=_("Entity not found or has been deleted."),
         )
         logger.debug(
             f"Entity loaded | entity_id={entity.id} | entity_type={entity.entity_type} | "
@@ -205,7 +206,7 @@ class _ObligationListView(View):
         entity = get_object_or_404(
             Entity,
             pk=entity_pk,
-            error_message="Entity not found or has been deleted.",
+            error_message=_("Entity not found or has been deleted."),
         )
         logger.debug(
             f"Entity loaded | entity_id={entity.id} | entity_type={entity.entity_type} | "
@@ -346,7 +347,7 @@ class TransactionDetailView(View):
             Transaction,
             pk=transaction_pk,
             deleted_at__isnull=True,
-            error_message="Transaction not found or has been deleted.",
+            error_message=_("Transaction not found or has been deleted."),
         )
         logger.debug(
             f"Transaction loaded | transaction_pk={transaction.pk} | type={transaction.type} | "
@@ -394,7 +395,7 @@ class TransactionReverseView(View):
         transaction = Transaction.objects.filter(pk=pk).first()
         if not transaction:
             logger.error(f"Transaction not found | transaction_pk={pk}")
-            messages.error(request, "Transaction not found.")
+            messages.error(request, _("Transaction not found."))
             return redirect("home")
 
         logger.debug(
@@ -427,7 +428,7 @@ class TransactionReverseView(View):
         # Allowing manual transaction reversal would break consistency for these.
         operation = transaction.document
         if operation and getattr(operation, "_is_one_shot_operation", False):
-            error_msg = (
+            error_msg = _(
                 "This transaction belongs to a one-shot operation and cannot be "
                 "reversed individually. Reverse the entire operation instead."
             )
@@ -446,7 +447,7 @@ class TransactionReverseView(View):
         # A World-counterparty payment (Purchase from the World) must not be
         # reversed on its own — the user reverses the whole operation instead.
         if _is_world_counterparty_payment(transaction):
-            error_msg = (
+            error_msg = _(
                 "This payment involves the World and cannot be reversed alone. "
                 "Reverse the entire operation instead."
             )
@@ -485,9 +486,11 @@ class TransactionReverseView(View):
                     f"user={request.user.username} | error={error_details}"
                 ),
                 success_message=lambda request, obj, reason: (
-                    f"Transaction #{obj.pk} reversed successfully."
+                    _("Transaction #%(pk)s reversed successfully.")
+                    % {"pk": obj.pk}
                 ),
-                error_message=lambda error: f"Reversal failed: {str(error)}",
+                error_message=lambda error: _("Reversal failed: %(error)s")
+                % {"error": str(error)},
                 redirect_to=lambda obj: redirect(
                     "operation_detail_view", pk=obj.object_id
                 ),

@@ -188,8 +188,8 @@
               {% else %}bg-danger-subtle text-danger-emphasis{% endif %}">
               {% if row.tx.is_reversed %}{% trans 'Voided' %}
               {% elif row.tx.is_reversal %}{% trans 'Reversal' %}
-              {% elif row.direction == 'credit' %}IN
-              {% else %}OUT{% endif %}
+              {% elif row.direction == 'credit' %}{% trans 'IN' %}
+              {% else %}{% trans 'OUT' %}{% endif %}
             </span>
           </div>
 

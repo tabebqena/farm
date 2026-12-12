@@ -9,7 +9,7 @@
 {% block content %}
   <div class="container-fluid px-2 px-sm-4 mt-4">
     {# ─── Back navigation ─────────────────────────────────────────── #}
-    <nav aria-label="breadcrumb" class="mb-3">
+    <nav aria-label="{% trans 'Breadcrumb' %}" class="mb-3">
       <ol class="breadcrumb">
         <li class="breadcrumb-item">
           <a href="{% url 'operation_detail_view' operation.pk %}"><i class="bi bi-arrow-left me-1"></i>{% trans 'Back to Operation' %}</a>

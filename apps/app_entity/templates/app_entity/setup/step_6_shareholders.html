@@ -23,7 +23,7 @@
                     <span class="badge bg-success">{% trans "Selected" %}</span>
                     {% endif %}
                 </div>
-                <small class="text-muted d-block">Person #{{ entity.id }}</small>
+                <small class="text-muted d-block">{% blocktrans with id=entity.id %}Person #{{ id }}{% endblocktrans %}</small>
             </div>
         </label>
         {% endfor %}

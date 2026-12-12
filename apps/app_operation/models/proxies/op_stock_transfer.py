@@ -8,6 +8,7 @@ No cash, payment, collection or external funding is created.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.mixins import LinkedIssuanceTransactionMixin
 from apps.app_operation.models.operation import Operation, StockEventMixin
@@ -26,7 +27,7 @@ class StockTransferOperation(
     """
 
     url_str = "stock-transfer"
-    label = "Stock Transfer"
+    label = _("Stock Transfer")
     _source_role = "url"
     _dest_role = "post"
     theme_color = "secondary"
@@ -45,7 +46,7 @@ class StockTransferOperation(
 
     class Meta:
         proxy = True
-        verbose_name = "Stock Transfer"
+        verbose_name = _("Stock Transfer")
 
     @property
     def payment_source_fund(self):
@@ -60,13 +61,13 @@ class StockTransferOperation(
     def clean(self):
         """Require a destination before the fund mixins validate it."""
         if self.destination_id is None:
-            raise ValidationError("Stock Transfer destination is required.")
+            raise ValidationError(_("Stock Transfer destination is required."))
         return super().clean()
 
     def clean_source(self):
         """Require the transfer source to be a Project entity."""
         if not self.source.is_project:
-            raise ValidationError("Stock Transfer source must be a Project entity.")
+            raise ValidationError(_("Stock Transfer source must be a Project entity."))
 
     def clean_destination(self):
         """Require an internal Project destination different from the source."""
@@ -74,15 +75,15 @@ class StockTransferOperation(
             return
         if not self.destination.is_project:
             raise ValidationError(
-                "Stock Transfer destination must be a Project entity."
+                _("Stock Transfer destination must be a Project entity.")
             )
         if not self.destination.is_internal:
             raise ValidationError(
-                "Stock Transfer destination must be an internal project."
+                _("Stock Transfer destination must be an internal project.")
             )
         if self.source_id == self.destination_id:
             raise ValidationError(
-                "Stock Transfer source and destination projects must differ."
+                _("Stock Transfer source and destination projects must differ.")
             )
 
     @classmethod

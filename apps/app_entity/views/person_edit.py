@@ -7,6 +7,7 @@ updates it through :class:`~apps.app_entity.forms.PersonForm`.
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -24,7 +25,7 @@ class PersonEditView(View):
         entity = get_object_or_404(
             Entity,
             pk=pk,
-            error_message="Person not found or has been deleted."
+            error_message=_("Person not found or has been deleted."),
         )
         logger.debug(
             f"Entity loaded | entity_id={entity.id} | entity_name={entity.name} | "
@@ -39,7 +40,7 @@ class PersonEditView(View):
                 f"user={self.request.user.username} | actual_type={entity.entity_type} | "
                 f"expected_type=PERSON"
             )
-            messages.error(self.request, "This entity is not a Person.")
+            messages.error(self.request, _("This entity is not a Person."))
             return None, redirect("entity_list")
 
         self.entity = entity
@@ -89,7 +90,9 @@ class PersonEditView(View):
                         f"user={request.user.username} | name={entity.name}"
                     )
                     messages.success(
-                        request, f"Identity for {entity.name} updated successfully."
+                        request,
+                        _("Identity for %(name)s updated successfully.")
+                        % {"name": entity.name},
                     )
                     return redirect("entity_detail", pk=entity.pk)
             except Exception as e:
@@ -108,7 +111,9 @@ class PersonEditView(View):
                     f"person_update_failed | Entity:{entity.id} | "
                     f"user={request.user.username} | error={error_details}"
                 )
-                messages.error(request, f"Update failed: {str(e)}")
+                messages.error(
+                    request, _("Update failed: %(error)s") % {"error": str(e)}
+                )
         else:
             error_details = {
                 "field_errors": {f: list(msgs) for f, msgs in form.errors.items()},

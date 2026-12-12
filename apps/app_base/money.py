@@ -28,6 +28,7 @@ compared, displayed, or saved.
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
+from django.utils.translation import get_language
 
 #: Decimal places used by every monetary column.
 MONEY_PLACES = 4
@@ -65,3 +66,14 @@ def invoice_tolerance():
     return getattr(
         settings, "INVOICE_ROUNDING_TOLERANCE", DEFAULT_INVOICE_TOLERANCE
     )
+
+
+def display_currency_symbol():
+    """Return the currency symbol for the active language.
+
+    ``settings.CURRENCY_SYMBOLS`` maps language codes to symbols; the legacy
+    single ``settings.CURRENCY_SYMBOL`` remains the fallback.
+    """
+    default = getattr(settings, "CURRENCY_SYMBOL", "E£") or "E£"
+    symbols = getattr(settings, "CURRENCY_SYMBOLS", None) or {}
+    return symbols.get(get_language(), default)

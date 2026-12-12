@@ -5,6 +5,7 @@ to the same owner, posting a one-shot transaction between their funds.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_entity.models import EntityType
 from apps.app_operation.models.operation import OneShotTransactionMixin, Operation
@@ -22,13 +23,13 @@ class InternalTransferOperation(OneShotTransactionMixin, Operation):
     _payment_transaction_type = TransactionType.INTERNAL_TRANSFER_PAYMENT
 
     url_str = "internal-transfer"
-    label = "Internal Transfer"
+    label = _("Internal Transfer")
     _source_role = "url"
     _dest_role = "post"
 
     class Meta:
         proxy = True
-        verbose_name = "Internal Transfer"
+        verbose_name = _("Internal Transfer")
 
     @property
     def payment_source_fund(self):
@@ -55,19 +56,22 @@ class InternalTransferOperation(OneShotTransactionMixin, Operation):
         """Require internal, non-system/world entities and sufficient source funds."""
         if not self.source.is_internal:
             raise ValidationError(
-                "Internal Transfer source must be an internal entity."
+                _("Internal Transfer source must be an internal entity.")
             )
         if not self.destination.is_internal:
             raise ValidationError(
-                "Internal Transfer destination must be an internal entity."
+                _("Internal Transfer destination must be an internal entity.")
             )
         if self.source.is_system or self.source.is_world:
             raise ValidationError(
-                "Internal Transfer source cannot be a system or world entity."
+                _("Internal Transfer source cannot be a system or world entity.")
             )
         if self.destination.is_system or self.destination.is_world:
             raise ValidationError(
-                "Internal Transfer destination cannot be a system or world entity."
+                _(
+                    "Internal Transfer destination cannot be a system or world "
+                    "entity."
+                )
             )
         return super().clean()
 
@@ -80,7 +84,14 @@ class InternalTransferOperation(OneShotTransactionMixin, Operation):
         # operation date so a backdated transfer cannot spend later inflows.
         if not source_fund.can_pay(self.amount, as_of=self.date):
             raise ValidationError(
-                f"Insufficient funds: source fund balance "
-                f"({source_fund.balance_at(self.date)}) as of {self.date} "
-                f"is less than transfer amount ({self.amount})."
+                _(
+                    "Insufficient funds: source fund balance "
+                    "(%(balance)s) as of %(date)s "
+                    "is less than transfer amount (%(amount)s)."
+                )
+                % {
+                    "balance": source_fund.balance_at(self.date),
+                    "date": self.date,
+                    "amount": self.amount,
+                }
             )

@@ -33,7 +33,7 @@
           {% for save in saves %}
             <tr>
               <td class="text-nowrap small">{{ save.created_at|date:"Y-m-d H:i:s" }}</td>
-              <td><span class="badge text-bg-light border">{{ save.kind }}</span></td>
+              <td><span class="badge text-bg-light border">{{ save.get_kind_display }}</span></td>
               <td>
                 {% if save.is_derived %}
                   <span class="badge text-bg-info">{{ save.role }}</span>
@@ -41,7 +41,7 @@
                   <span class="text-muted small">—</span>
                 {% endif %}
               </td>
-              <td class="small">{{ save.reason_text|default:"—" }}</td>
+              <td class="small">{{ save.reason_display|default:"—" }}</td>
               <td class="small">
                 {% if save.trace %}
                   <a href="{% url 'audit_trace_detail' save.trace.pk %}" class="text-decoration-none">

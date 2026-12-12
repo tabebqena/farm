@@ -3,7 +3,7 @@
 
 {% block content %}
   <div class="container py-4">
-    <nav aria-label="breadcrumb" class="mb-4">
+    <nav aria-label="{% trans 'Breadcrumb' %}" class="mb-4">
       <ol class="breadcrumb">
         <li class="breadcrumb-item">
           <a href="{% url 'entity_list' %}" class="text-decoration-none">{% trans 'Entities' %}</a>
@@ -56,7 +56,7 @@
                   <label class="form-label fw-bold">{% trans 'Transaction Type' %}</label>
                   <div class="form-control form-control-lg bg-light text-muted d-flex align-items-center">
                     <i class="bi bi-lock-fill me-2 small"></i>
-                    Expense
+                    {% trans 'Expense' %}
                   </div>
                 </div>
 

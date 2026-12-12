@@ -1,4 +1,5 @@
+{% load i18n %}
 <div class="col-12">
-  <label class="form-label fw-bold">Description / Memo</label>
-  <textarea name="description" class="form-control" rows="3" placeholder="Additional details...">{{ description }}</textarea>
+  <label class="form-label fw-bold">{% trans "Description / Memo" %}</label>
+  <textarea name="description" class="form-control" rows="3" placeholder="{% trans 'Additional details...' %}">{{ description }}</textarea>
 </div>

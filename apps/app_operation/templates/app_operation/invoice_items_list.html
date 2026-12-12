@@ -9,7 +9,7 @@
 {% block content %}
   <div class="container-fluid px-2 px-sm-4 mt-4">
     {# ─── Back navigation ─────────────────────────────────────────── #}
-    <nav aria-label="breadcrumb" class="mb-3">
+    <nav aria-label="{% trans 'Breadcrumb' %}" class="mb-3">
       <ol class="breadcrumb">
         <li class="breadcrumb-item">
           <a href="{% url 'operation_detail_view' operation.pk %}"><i class="bi bi-arrow-left me-1"></i>{% trans 'Back to Operation' %}</a>
@@ -230,8 +230,7 @@
                       <div class="mt-2">
                         <span class="badge bg-warning bg-opacity-10 text-warning"><i class="bi bi-sliders me-1"></i>{% trans 'Adjusted' %}</span>
                         <small class="text-muted ms-2">
-                          {% with formatted_delta=item.adjustment_value_delta|money %}{% blocktrans with val_delta=formatted_delta %}Value change: {{ val_delta }}
-                          {% endblocktrans %}{% endwith %}
+                          {% with formatted_delta=item.adjustment_value_delta|money %}{% blocktrans trimmed with val_delta=formatted_delta %}Value change: {{ val_delta }}{% endblocktrans %}{% endwith %}
                         </small>
                       </div>
                     {% endif %}

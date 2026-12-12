@@ -168,14 +168,14 @@
       <!-- Pagination Controls -->
       {% if page_obj.has_other_pages %}
         <div class="card-footer">
-          <nav aria-label="Page navigation" class="mt-2">
+          <nav aria-label="{% trans 'Page navigation' %}" class="mt-2">
             <ul class="pagination justify-content-center mb-0">
               {% if page_obj.has_previous %}
                 <li class="page-item">
-                  <a class="page-link" href="?page=1{% if active_direction != 'all' %}&direction={{ active_direction }}{% endif %}{% if active_op_type %}&op_type={{ active_op_type }}{% endif %}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if from_date %}&from={{ from_date }}{% endif %}{% if to_date %}&to={{ to_date }}{% endif %}" aria-label="First page"><span aria-hidden="true">&laquo;&laquo;</span></a>
+                  <a class="page-link" href="?page=1{% if active_direction != 'all' %}&direction={{ active_direction }}{% endif %}{% if active_op_type %}&op_type={{ active_op_type }}{% endif %}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if from_date %}&from={{ from_date }}{% endif %}{% if to_date %}&to={{ to_date }}{% endif %}" aria-label="{% trans 'First page' %}"><span aria-hidden="true">&laquo;&laquo;</span></a>
                 </li>
                 <li class="page-item">
-                  <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if active_direction != 'all' %}&direction={{ active_direction }}{% endif %}{% if active_op_type %}&op_type={{ active_op_type }}{% endif %}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if from_date %}&from={{ from_date }}{% endif %}{% if to_date %}&to={{ to_date }}{% endif %}" aria-label="Previous page"><span aria-hidden="true">&laquo;</span></a>
+                  <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if active_direction != 'all' %}&direction={{ active_direction }}{% endif %}{% if active_op_type %}&op_type={{ active_op_type }}{% endif %}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if from_date %}&from={{ from_date }}{% endif %}{% if to_date %}&to={{ to_date }}{% endif %}" aria-label="{% trans 'Previous page' %}"><span aria-hidden="true">&laquo;</span></a>
                 </li>
               {% else %}
                 <li class="page-item disabled">
@@ -191,7 +191,7 @@
                   <li class="page-item active" aria-current="page">
                     <span class="page-link">
                       {{ num }}
-                      <span class="visually-hidden">(current)</span>
+                      <span class="visually-hidden">{% trans '(current)' %}</span>
                     </span>
                   </li>
                 {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
@@ -203,10 +203,10 @@
 
               {% if page_obj.has_next %}
                 <li class="page-item">
-                  <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if active_direction != 'all' %}&direction={{ active_direction }}{% endif %}{% if active_op_type %}&op_type={{ active_op_type }}{% endif %}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if from_date %}&from={{ from_date }}{% endif %}{% if to_date %}&to={{ to_date }}{% endif %}" aria-label="Next page"><span aria-hidden="true">&raquo;</span></a>
+                  <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if active_direction != 'all' %}&direction={{ active_direction }}{% endif %}{% if active_op_type %}&op_type={{ active_op_type }}{% endif %}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if from_date %}&from={{ from_date }}{% endif %}{% if to_date %}&to={{ to_date }}{% endif %}" aria-label="{% trans 'Next page' %}"><span aria-hidden="true">&raquo;</span></a>
                 </li>
                 <li class="page-item">
-                  <a class="page-link" href="?page={{ paginator.num_pages }}{% if active_direction != 'all' %}&direction={{ active_direction }}{% endif %}{% if active_op_type %}&op_type={{ active_op_type }}{% endif %}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if from_date %}&from={{ from_date }}{% endif %}{% if to_date %}&to={{ to_date }}{% endif %}" aria-label="Last page"><span aria-hidden="true">&raquo;&raquo;</span></a>
+                  <a class="page-link" href="?page={{ paginator.num_pages }}{% if active_direction != 'all' %}&direction={{ active_direction }}{% endif %}{% if active_op_type %}&op_type={{ active_op_type }}{% endif %}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if from_date %}&from={{ from_date }}{% endif %}{% if to_date %}&to={{ to_date }}{% endif %}" aria-label="{% trans 'Last page' %}"><span aria-hidden="true">&raquo;&raquo;</span></a>
                 </li>
               {% else %}
                 <li class="page-item disabled">

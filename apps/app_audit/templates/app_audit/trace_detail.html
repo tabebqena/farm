@@ -80,8 +80,8 @@
             <span class="small text-muted">{{ group.list.0.reason_code }}</span>
           </div>
           <div class="card-body">
-            {% if group.list.0.reason_text %}
-              <p class="text-muted mb-2">{{ group.list.0.reason_text }}</p>
+            {% if group.list.0.reason_display %}
+              <p class="text-muted mb-2">{{ group.list.0.reason_display }}</p>
             {% endif %}
             <ul class="list-unstyled mb-0">
               {% for save in group.list %}
@@ -90,7 +90,7 @@
                     {{ save.app_label }}.{{ save.model }} #{{ save.object_id }}
                   </a>
                   <span class="text-muted small">— {{ save.object_repr }}</span>
-                  <span class="badge text-bg-light border ms-2">{{ save.kind }}</span>
+                  <span class="badge text-bg-light border ms-2">{{ save.get_kind_display }}</span>
                 </li>
               {% endfor %}
             </ul>
@@ -129,7 +129,7 @@
                   </a>
                   <div class="small text-muted">{{ save.object_repr }}</div>
                 </td>
-                <td><span class="badge text-bg-light border">{{ save.kind }}</span></td>
+                <td><span class="badge text-bg-light border">{{ save.get_kind_display }}</span></td>
                 <td>
                   {% if save.is_derived %}
                     <span class="badge text-bg-info">{{ save.role|default:_("auto") }}</span>

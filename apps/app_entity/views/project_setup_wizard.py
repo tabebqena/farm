@@ -18,7 +18,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect, render
-from django.utils.translation import gettext
+from django.utils.translation import gettext, gettext_lazy as _
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
 from apps.app_entity.models import (
@@ -36,13 +36,20 @@ from apps.app_inventory.models import ProductTemplate
 SESSION_KEY = "project_setup_wizard"
 
 STEPS = {
-    1: {"name": "Project Info", "title": gettext("Initialize Project")},
-    2: {"name": "Categories", "title": gettext("Financial Categories")},
-    3: {"name": "Templates", "title": gettext("Product Templates")},
-    4: {"name": "Workers", "title": gettext("Worker Stakeholders")},
-    5: {"name": "Vendors", "title": gettext("Vendor Stakeholders")},
-    6: {"name": "Shareholders", "title": gettext("Shareholder Stakeholders")},
-    7: {"name": "Summary", "title": gettext("Review & Create")},
+    1: {"name": _("Project Info"), "title": _("Initialize Project")},
+    2: {"name": _("Categories"), "title": _("Financial Categories")},
+    3: {"name": _("Templates"), "title": _("Product Templates")},
+    4: {"name": _("Workers"), "title": _("Worker Stakeholders")},
+    5: {"name": _("Vendors"), "title": _("Vendor Stakeholders")},
+    6: {"name": _("Shareholders"), "title": _("Shareholder Stakeholders")},
+    7: {"name": _("Summary"), "title": _("Review & Create")},
+}
+
+# Translated stakeholder role labels used in wizard messages.
+_ROLE_LABELS = {
+    "worker": _("Worker"),
+    "vendor": _("Vendor"),
+    "shareholder": _("Shareholder"),
 }
 
 # Step numbers where each selection slice lives in the session draft.
@@ -378,12 +385,13 @@ def _handle_stakeholder_post(request, role_type, draft_key, next_step):
         messages.success(
             request,
             gettext("%(role)s selection saved.")
-            % {"role": role_type.capitalize()},
+            % {"role": _ROLE_LABELS.get(role_type, role_type)},
         )
     else:
         messages.info(
             request,
-            gettext("No %(role)s selected — step skipped.") % {"role": role_type},
+            gettext("No %(role)s selected — step skipped.")
+            % {"role": _ROLE_LABELS.get(role_type, role_type)},
         )
     return redirect("project_setup", step=next_step)
 

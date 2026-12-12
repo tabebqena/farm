@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.models import BaseModel
 from apps.app_base.money import MONEY_PLACES
@@ -38,7 +39,7 @@ class FinancialCategory(BaseModel):
     )
 
     class Meta:
-        verbose_name_plural = "Financial Categories"
+        verbose_name_plural = _("financial categories")
         # Uniqueness is scoped to live rows only, so a soft-deleted category no
         # longer keeps its name "taken" forever (the old ``unique=True`` applied
         # to every row, tombstones included).
@@ -83,7 +84,7 @@ class FinancialCategoriesEntitiesRelations(BaseModel):
     is_active = models.BooleanField(default=True)
 
     class Meta:
-        verbose_name_plural = "Financial Categories Entities Relations"
+        verbose_name_plural = _("financial categories entities relations")
         # Scoped to live rows: soft-deleting a relation frees the (entity,
         # category) pair so it can be re-linked later. The old
         # ``unique_together`` applied to tombstones as well.

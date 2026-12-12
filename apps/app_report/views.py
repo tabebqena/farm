@@ -12,6 +12,7 @@ from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import logger
@@ -34,7 +35,7 @@ class _ReportBaseView(LoginRequiredMixin, View):
         entity = get_object_or_404(
             Entity,
             pk=entity_pk,
-            error_message="Entity not found or has been deleted.",
+            error_message=_("Entity not found or has been deleted."),
         )
         periods = list(entity.financial_periods.all().order_by("-start_date"))
         period_pk = self.request.GET.get("period")
@@ -43,7 +44,7 @@ class _ReportBaseView(LoginRequiredMixin, View):
                 FinancialPeriod,
                 pk=period_pk,
                 entity=entity,
-                error_message="Financial period not found for this entity.",
+                error_message=_("Financial period not found for this entity."),
             )
         else:
             period = next((p for p in periods if p.end_date is None), None) or (
@@ -85,7 +86,7 @@ class IncomeStatementView(_ReportBaseView):
         entity, periods, period = self._resolve(kwargs["entity_pk"])
         if not entity.is_project:
             raise PermissionDenied(
-                "The Income Statement is only available for project entities."
+                _("The Income Statement is only available for project entities.")
             )
         context = self._base_context(entity, periods, period)
         context["statement"] = reporting.income_statement(period) if period else None
@@ -102,7 +103,10 @@ class CurrentResultView(_ReportBaseView):
         entity, periods, period = self._resolve(kwargs["entity_pk"])
         if not entity.is_project:
             raise PermissionDenied(
-                "The Current Profit & Loss report is only available for project entities."
+                _(
+                    "The Current Profit & Loss report is only available for "
+                    "project entities."
+                )
             )
         context = self._base_context(entity, periods, period)
         context["current"] = reporting.current_result(period) if period else None
@@ -121,7 +125,10 @@ class SoldAnimalProfitabilityView(_ReportBaseView):
         entity, periods, period = self._resolve(kwargs["entity_pk"])
         if not entity.is_project:
             raise PermissionDenied(
-                "Sold-animal profitability is only available for project entities."
+                _(
+                    "Sold-animal profitability is only available for project "
+                    "entities."
+                )
             )
 
         scope_param = request.GET.get("scope")
@@ -132,7 +139,7 @@ class SoldAnimalProfitabilityView(_ReportBaseView):
                 FinancialPeriod,
                 pk=scope_param,
                 entity=entity,
-                error_message="Financial period not found for this entity.",
+                error_message=_("Financial period not found for this entity."),
             )
         else:
             scope = period
@@ -154,7 +161,7 @@ class BalanceSheetView(_ReportBaseView):
         entity, periods, period = self._resolve(kwargs["entity_pk"])
         if not entity.is_project:
             raise PermissionDenied(
-                "The Balance Sheet is only available for project entities."
+                _("The Balance Sheet is only available for project entities.")
             )
         context = self._base_context(entity, periods, period)
         context["statement"] = reporting.balance_sheet(period) if period else None

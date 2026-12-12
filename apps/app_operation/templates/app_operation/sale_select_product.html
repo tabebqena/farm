@@ -5,7 +5,7 @@
 {% block content %}
 <div class="container-fluid mt-4">
     <!-- Breadcrumb -->
-    <nav aria-label="breadcrumb">
+    <nav aria-label="{% trans 'Breadcrumb' %}">
         <ol class="breadcrumb">
             <li class="breadcrumb-item">
                 <a href="{% url 'operation_list_view' person_pk=project.pk %}">{{ project.name }}</a>

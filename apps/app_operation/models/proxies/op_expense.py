@@ -11,6 +11,7 @@ lines.
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_operation.models.operation import AdjustableTransactionMixin, Operation
 from apps.app_transaction.transaction_type import TransactionType
@@ -27,7 +28,7 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
     _payment_transaction_type = TransactionType.EXPENSE_PAYMENT
 
     url_str = "expense"
-    label = "Expense Issuance"
+    label = _("Expense Issuance")
     _source_role = "url"
     _dest_role = "world"
     can_pay = True
@@ -46,7 +47,7 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
 
     class Meta:
         proxy = True
-        verbose_name = "Expense"
+        verbose_name = _("Expense")
 
     @property
     def payment_source_fund(self):
@@ -66,12 +67,12 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
     def clean_source(self):
         """Require the expense source to be a Project entity."""
         if not self.source.is_project:
-            raise ValidationError("Expense source must be a Project entity.")
+            raise ValidationError(_("Expense source must be a Project entity."))
 
     def clean_destination(self):
         """Require the expense destination to be the World entity."""
         if not self.destination.is_world:
-            raise ValidationError("Expense destination must be the World entity.")
+            raise ValidationError(_("Expense destination must be the World entity."))
 
     @classmethod
     def create(cls, *, operation_type, source, destination, amount, date,
@@ -124,21 +125,23 @@ class ExpenseOperation(AdjustableTransactionMixin, Operation):
             prefix=EXPENSE_LINES_PREFIX,
         )
         if not formset.is_valid():
-            raise ValidationError("Please check the expense lines for errors.")
+            raise ValidationError(_("Please check the expense lines for errors."))
         lines = [
             form
             for form in formset
             if form.cleaned_data and not form.cleaned_data.get("DELETE")
         ]
         if not lines:
-            raise ValidationError("At least one expense line is required.")
+            raise ValidationError(_("At least one expense line is required."))
         total = sum(
             (form.cleaned_data["amount"] for form in lines), Decimal("0.00")
         )
         if total != op.amount:
             raise ValidationError(
-                "Expense lines total (%(total)s) does not match the "
-                "operation amount (%(amount)s)."
+                _(
+                    "Expense lines total (%(total)s) does not match the "
+                    "operation amount (%(amount)s)."
+                )
                 % {"total": total, "amount": op.amount}
             )
         # One shared batch for the whole creation event, origin AUTO.

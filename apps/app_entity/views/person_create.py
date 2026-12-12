@@ -7,6 +7,7 @@ creates the Person entity (with its fund) inside an atomic transaction.
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -58,7 +59,8 @@ class PersonCreateView(View):
                     )
                     messages.success(
                         request,
-                        f"Person {entity.name} created with Fund ID #{entity.id}",
+                        _("Person %(name)s created with Fund ID #%(id)s")
+                        % {"name": entity.name, "id": entity.id},
                     )
                     return redirect("entity_detail", pk=entity.pk)
 
@@ -74,7 +76,9 @@ class PersonCreateView(View):
                     f"person_creation_failed | Entity:None | "
                     f"user={request.user.username} | error={error_details}"
                 )
-                messages.error(request, f"System Error: {str(e)}")
+                messages.error(
+                    request, _("System Error: %(error)s") % {"error": str(e)}
+                )
         else:
             error_details = {
                 "field_errors": {f: list(msgs) for f, msgs in form.errors.items()},

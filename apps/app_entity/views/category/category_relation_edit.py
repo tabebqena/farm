@@ -9,6 +9,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext, gettext_lazy as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -26,9 +27,9 @@ _RELATION_ACTION_VERBS = {
 }
 
 _RELATION_ACTION_MESSAGES = {
-    "remove": "Category '{name}' removed from project.",
-    "activate": "Category '{name}' activated successfully.",
-    "save": "Category '{name}' updated successfully.",
+    "remove": _("Category '%(name)s' removed from project."),
+    "activate": _("Category '%(name)s' activated successfully."),
+    "save": _("Category '%(name)s' updated successfully."),
 }
 
 
@@ -44,7 +45,7 @@ class CategoryRelationEditView(View):
         relation = get_object_or_404(
             FinancialCategoriesEntitiesRelations,
             pk=pk,
-            error_message="Category assignment not found or has been deleted."
+            error_message=_("Category assignment not found or has been deleted."),
         )
         category = relation.category
         parent = relation.entity
@@ -83,9 +84,10 @@ class CategoryRelationEditView(View):
 
     def _relation_success_message(self, action, category):
         """Return the success message for a category-relation action."""
-        return _RELATION_ACTION_MESSAGES.get(
-            action, "Category '{name}' updated successfully."
-        ).format(name=category.name)
+        template = _RELATION_ACTION_MESSAGES.get(
+            action, _("Category '%(name)s' updated successfully.")
+        )
+        return template % {"name": category.name}
 
     def _apply_relation_action(self, request, relation, category, parent, action):
         """Apply a category-relation POST action (remove/activate/save) inside an
@@ -160,7 +162,9 @@ class CategoryRelationEditView(View):
             f"category_relation_update_failed | FinancialCategory:{category.pk} | "
             f"user={request.user.username} | error={error_details}"
         )
-        messages.error(request, f"Update failed: {str(e)}")
+        messages.error(
+            request, gettext("Update failed: %(error)s") % {"error": str(e)}
+        )
         return render(
             request,
             "app_entity/category/category_relation_edit_form.html",

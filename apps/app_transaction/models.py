@@ -160,7 +160,7 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
                 f"Source and target are the same | source={self.source} | "
                 f"target={self.target}"
             )
-            raise ValidationError("Source and target funds must be different.")
+            raise ValidationError(_("Source and target funds must be different."))
         logger.debug("Transaction validation passed")
         return super().clean()
 
@@ -244,7 +244,11 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
                 f"Entity type violation | type={tx_type} | violation={violation}"
             )
             raise ValidationError(
-                f"Transaction type '{tx_type}' has invalid entity types: {violation}."
+                _(
+                    "Transaction type '%(type)s' has invalid entity types: "
+                    "%(violation)s."
+                )
+                % {"type": tx_type, "violation": violation}
             )
         logger.debug("Entity types valid")
 
@@ -255,7 +259,11 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
                 f"operation_type={type(document).__name__}"
             )
             raise ValidationError(
-                f"Transaction type '{tx_type}' is not allowed for operation '{type(document).__name__}'."
+                _(
+                    "Transaction type '%(type)s' is not allowed for operation "
+                    "'%(operation)s'."
+                )
+                % {"type": tx_type, "operation": type(document).__name__}
             )
         logger.debug("Operation type valid")
 
@@ -277,7 +285,9 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
             document=document,
             amount=Decimal(str(amount)) if not isinstance(amount, Decimal) else amount,
             officer=officer or document.officer,
-            description=description or f"Transaction for {document.description}",
+            description=description
+            or _("Transaction for %(description)s")
+            % {"description": document.description},
             note=note,
             date=resolved_date,
             origin=origin,
@@ -319,7 +329,7 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
                     f"reversal_of_pk={self.reversal_of_id}"
                 )
                 raise ValidationError(
-                    "Cannot reverse a transaction that is already a reversal."
+                    _("Cannot reverse a transaction that is already a reversal.")
                 )
 
             if hasattr(self, "reversed_by") and self.reversed_by:  # type: ignore
@@ -327,7 +337,9 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
                     f"Transaction already reversed | transaction_pk={self.pk} | "
                     f"reversed_by_pk={self.reversed_by.pk}"
                 )
-                raise ValidationError("This transaction has already been reversed.")
+                raise ValidationError(
+                    _("This transaction has already been reversed.")
+                )
         except Exception as e:
             audit_logger.error(
                 f"transaction_reversal_failed | Transaction:{self.pk} | user={officer} | "
@@ -353,7 +365,8 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
             type=self.type,
             officer=officer,
             reversal_of=self,
-            description=f"REVERSAL of ID {self.id}: {reason}",
+            description=_("REVERSAL of ID %(id)s: %(reason)s")
+            % {"id": self.id, "reason": reason},
             content_type=self.content_type,
             object_id=self.object_id,
             document=self.document,

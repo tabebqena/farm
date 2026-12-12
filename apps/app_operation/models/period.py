@@ -13,6 +13,7 @@ from typing import Optional
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, Sum
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.mixins import ImmutableMixin
 from apps.app_base.models import BaseModel
@@ -74,8 +75,8 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
     end_date = models.DateField(null=True, blank=True)
 
     class Meta:
-        verbose_name = "Financial Period"
-        verbose_name_plural = "Financial Periods"
+        verbose_name = _("Financial Period")
+        verbose_name_plural = _("Financial Periods")
         ordering = ["entity", "-start_date"]
 
     # ------------------------------------------------------------------
@@ -109,8 +110,6 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
         Build a list of warning messages about outstanding balances that
         should be reviewed before closing this period.
         """
-        from django.utils.translation import gettext as _
-
         warnings: list[str] = []
         if self.receivables > 0:
             warnings.append(
@@ -430,13 +429,14 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
         end_date must be > start_date.
         """
         if self.end_date is not None:
-            raise ValidationError("This period is already closed.")
+            raise ValidationError(_("This period is already closed."))
         if end_date is None:
             end_date = date_type.today() + timedelta(days=1)
 
         if end_date < self.start_date:
             raise ValidationError(
-                f"end_date must be strictly after start_date ({self.start_date})."
+                _("end_date must be strictly after start_date (%(start)s).")
+                % {"start": self.start_date}
             )
 
         self.end_date = end_date
@@ -454,13 +454,15 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
     def clean_end_date(self):
         """Require ``end_date`` to be strictly after ``start_date``."""
         if self.end_date and self.end_date <= self.start_date:
-            raise ValidationError("end_date must be strictly greater than start_date.")
+            raise ValidationError(
+                _("end_date must be strictly greater than start_date.")
+            )
 
     def clean(self):
         """Reject periods for inactive entities or with overlapping date ranges."""
         if self.pk is None and self.entity_id and not self.entity.active:
             raise ValidationError(
-                "Cannot create a financial period for an inactive entity."
+                _("Cannot create a financial period for an inactive entity.")
             )
         if self.entity_id and self.start_date:
             self._validate_no_overlap()
@@ -488,7 +490,10 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
 
         if qs.exists():
             raise ValidationError(
-                "This period overlaps with an existing financial period for this entity."
+                _(
+                    "This period overlaps with an existing financial period for "
+                    "this entity."
+                )
             )
 
     def __str__(self):

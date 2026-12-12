@@ -52,7 +52,7 @@ class MoneyFilterTests(SimpleTestCase):
     def test_symbol_override(self):
         self.assertEqual(money(Decimal("10"), "€"), "€ 10.00")
 
-    @override_settings(CURRENCY_SYMBOL="£")
+    @override_settings(CURRENCY_SYMBOL="£", CURRENCY_SYMBOLS={"en": "£"})
     def test_symbol_from_settings(self):
         self.assertEqual(money(Decimal("10")), "£ 10.00")
 

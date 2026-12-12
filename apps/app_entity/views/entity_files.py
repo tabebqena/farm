@@ -29,7 +29,7 @@ class EntityFileUploadView(View):
         entity = get_object_or_404(
             Entity,
             pk=kwargs["pk"],
-            error_message="Entity not found or has been deleted.",
+            error_message=_("Entity not found or has been deleted."),
         )
 
         title = request.POST.get("title", "").strip()
@@ -76,7 +76,7 @@ class EntityFileDownloadView(View):
         entity_file = get_object_or_404(
             EntityFile,
             pk=kwargs["pk"],
-            error_message="File not found or has been deleted.",
+            error_message=_("File not found or has been deleted."),
         )
         as_attachment = request.GET.get("download") == "1"
         response = FileResponse(

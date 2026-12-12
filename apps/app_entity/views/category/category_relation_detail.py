@@ -5,6 +5,7 @@ assignment, including its usage percentage against ``max_limit``.
 """
 
 from django.shortcuts import render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import logger
@@ -24,7 +25,7 @@ class CategoryRelationDetailView(View):
         relation = get_object_or_404(
             FinancialCategoriesEntitiesRelations,
             pk=pk,
-            error_message="Category assignment not found or has been deleted.",
+            error_message=_("Category assignment not found or has been deleted."),
         )
         category = relation.category
         parent = relation.entity

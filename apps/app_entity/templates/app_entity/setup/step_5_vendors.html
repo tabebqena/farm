@@ -25,9 +25,9 @@
                 </div>
                 <small class="text-muted d-block">
                     {% if entity.is_person %}
-                        Person
+                        {% trans "Person" %}
                     {% else %}
-                        Project
+                        {% trans "Project" %}
                     {% endif %}
                     #{{ entity.id }}
                 </small>

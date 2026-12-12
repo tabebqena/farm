@@ -5,6 +5,7 @@ event it also drives the corresponding inventory movement.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_operation.models.operation import Operation, StockEventMixin
 
@@ -21,20 +22,20 @@ class DeathOperation(StockEventMixin, Operation):
     """
 
     url_str = "death"
-    label = "Death"
+    label = _("Death")
     _source_role = "url"
     _dest_role = "system"
 
     class Meta:
         proxy = True
-        verbose_name = "Death"
+        verbose_name = _("Death")
 
     def clean_source(self):
         """Require the death source to be a Project entity."""
         if not self.source.is_project:
-            raise ValidationError("Death source must be a Project entity.")
+            raise ValidationError(_("Death source must be a Project entity."))
 
     def clean_destination(self):
         """Require the death destination to be the System entity."""
         if not self.destination.is_system:
-            raise ValidationError("Death destination must be the System entity.")
+            raise ValidationError(_("Death destination must be the System entity."))

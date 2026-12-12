@@ -132,8 +132,8 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
 
     product_template = forms.ModelChoiceField(
         queryset=ProductTemplate.objects.all(),
-        label="Product",
-        empty_label="— select —",
+        label=_("Product"),
+        empty_label=_("— select —"),
         required=False,
         widget=HasTagSelect(
             attrs={"class": "form-select form-select-sm product-select"}
@@ -141,10 +141,13 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
     )
     unique_id = forms.CharField(
         required=False,
-        label="Tag / ID",
-        help_text="Auto-suggested for individually tracked animals; editable.",
+        label=_("Tag / ID"),
+        help_text=_("Auto-suggested for individually tracked animals; editable."),
         widget=forms.TextInput(
-            attrs={"class": "form-control form-control-sm", "placeholder": "Tag / ID"}
+            attrs={
+                "class": "form-control form-control-sm",
+                "placeholder": _("Tag / ID"),
+            }
         ),
     )
 
@@ -152,23 +155,23 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
     mother = forms.ModelChoiceField(
         queryset=Product.objects.none(),
         required=False,
-        label="Mother",
-        empty_label="— select mother —",
+        label=_("Mother"),
+        empty_label=_("— select mother —"),
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
     gender = forms.ChoiceField(
         choices=(
-            ("", "— select —"),
-            ("MALE", "Male"),
-            ("FEMALE", "Female"),
+            ("", _("— select —")),
+            ("MALE", _("Male")),
+            ("FEMALE", _("Female")),
         ),
         required=False,
-        label="Gender",
+        label=_("Gender"),
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
     birth_date = forms.DateField(
         required=False,
-        label="Birth Date",
+        label=_("Birth Date"),
         widget=forms.DateInput(
             attrs={"type": "date", "class": "form-control form-control-sm"}
         ),
@@ -182,7 +185,7 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
             "description": forms.TextInput(
                 attrs={
                     "class": "form-control form-control-sm",
-                    "placeholder": "Description (optional)",
+                    "placeholder": _("Description (optional)"),
                 }
             ),
             "quantity": forms.NumberInput(
@@ -260,7 +263,7 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
                 if self.project is not None and mother.entity_id != self.project.id:
                     self.add_error(
                         "mother",
-                        "Mother must belong to the same project.",
+                        _("Mother must belong to the same project."),
                     )
                     return cleaned
                 # The picker only lists ACTIVE animals, but a crafted POST can
@@ -271,7 +274,7 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
                 except ValidationError:
                     self.add_error(
                         "mother",
-                        "Only ACTIVE animals can be selected as a mother.",
+                        _("Only ACTIVE animals can be selected as a mother."),
                     )
                     return cleaned
                 # Default the newborn template to the mother's gives_birth_to
@@ -284,15 +287,18 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
                 if template is None:
                     self.add_error(
                         "product_template",
-                        "Newborn template is required (or select a mother whose "
-                        "template has a 'gives birth to' template).",
+                        _(
+                            "Newborn template is required (or select a mother whose "
+                            "template has a 'gives birth to' template)."
+                        ),
                     )
                     return cleaned
 
         # If product is selected, require unit_price
         if template and not cleaned.get("unit_price"):
             self.add_error(
-                "unit_price", "Unit price is required when a product is selected."
+                "unit_price",
+                _("Unit price is required when a product is selected."),
             )
 
         # Individual tracking: auto-suggest a unique tag when left blank, so
@@ -308,7 +314,7 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
             if not uid:
                 self.add_error(
                     "unique_id",
-                    "Tag / ID is required for individually tracked animals.",
+                    _("Tag / ID is required for individually tracked animals."),
                 )
 
         if uid:
@@ -320,7 +326,7 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
             if qs.exists():
                 self.add_error(
                     "unique_id",
-                    "This tag is already in use for this project.",
+                    _("This tag is already in use for this project."),
                 )
         return cleaned
 
@@ -440,8 +446,8 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
 
     selected_product = forms.ModelChoiceField(
         queryset=Product.objects.select_related("product_template").all(),
-        label="Animal / Product",
-        empty_label="— select —",
+        label=_("Animal / Product"),
+        empty_label=_("— select —"),
         widget=ProductSelect(
             attrs={"class": "form-select form-select-sm product-select"}
         ),
@@ -451,11 +457,11 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
     # destination (the (entity, unique_id) constraint is the DB backstop).
     destination_unique_id = forms.CharField(
         required=False,
-        label="Destination Tag",
+        label=_("Destination Tag"),
         widget=forms.TextInput(
             attrs={
                 "class": "form-control form-control-sm",
-                "placeholder": "Destination tag",
+                "placeholder": _("Destination tag"),
             }
         ),
     )
@@ -467,7 +473,7 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
             "description": forms.TextInput(
                 attrs={
                     "class": "form-control form-control-sm",
-                    "placeholder": "Description (optional)",
+                    "placeholder": _("Description (optional)"),
                 }
             ),
             "quantity": forms.NumberInput(
@@ -801,7 +807,7 @@ class InventoryMovementLineForm(LoggingFormMixin, forms.ModelForm):
     invoice_item = forms.ModelChoiceField(
         queryset=InvoiceItem.objects.all(),
         label=_("Product"),
-        empty_label="— select —",
+        empty_label=_("— select —"),
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
     # The batch number is assigned by the formset / model save, never typed,
@@ -902,7 +908,7 @@ class DeferredMovementForm(LoggingFormMixin, forms.Form):
     invoice_item = forms.ModelChoiceField(
         queryset=InvoiceItem.objects.all(),
         label=_("Invoice Item"),
-        empty_label="— select item —",
+        empty_label=_("— select item —"),
         widget=forms.Select(attrs={"class": "form-select"}),
     )
     quantity = forms.DecimalField(
@@ -922,7 +928,7 @@ class DeferredMovementForm(LoggingFormMixin, forms.Form):
         label=_("Notes"),
         required=False,
         widget=forms.TextInput(
-            attrs={"class": "form-control", "placeholder": "Optional notes"}
+            attrs={"class": "form-control", "placeholder": _("Optional notes")}
         ),
     )
 

@@ -1,6 +1,7 @@
 """App configuration for the ``app_replay`` Django application."""
 
 from django.apps import AppConfig
+from django.utils.translation import gettext_lazy as _
 
 
 class AppReplayConfig(AppConfig):
@@ -13,4 +14,4 @@ class AppReplayConfig(AppConfig):
     """
 
     name = "apps.app_replay"
-    verbose_name = "Action Replay"
+    verbose_name = _("Action Replay")

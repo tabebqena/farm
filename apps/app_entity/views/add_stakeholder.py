@@ -9,6 +9,7 @@ role.
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -32,6 +33,16 @@ def _role_filter(role_type):
     return None
 
 
+def _role_label(role_type):
+    """Translated display name for a stakeholder role code."""
+    return {
+        "worker": _("Worker"),
+        "client": _("Client"),
+        "vendor": _("Vendor"),
+        "shareholder": _("Shareholder"),
+    }.get(role_type, role_type.capitalize())
+
+
 class AddStakeholderView(View):
     """Add a stakeholder to a project with role-based validation.
 
@@ -53,7 +64,9 @@ class AddStakeholderView(View):
                 Entity,
                 pk=parent_entity_id,
                 is_internal=True,
-                error_message="Project not found or is not configured as internal."
+                error_message=_(
+                    "Project not found or is not configured as internal."
+                ),
             )
             logger.debug(
                 f"Parent project loaded | project_id={parent_project.id} | "
@@ -67,7 +80,14 @@ class AddStakeholderView(View):
                 f"user={self.request.user.username} | reason=not_internal | "
                 f"role_type={self.role_type}"
             )
-            messages.error(self.request, error_msg)
+            messages.error(
+                self.request,
+                _(
+                    "No project match the supplied query pk%(pk)s "
+                    "is_internal:%(internal)s"
+                )
+                % {"pk": parent_entity_id, "internal": True},
+            )
             raise e
         return parent_project
 
@@ -77,7 +97,7 @@ class AddStakeholderView(View):
             Entity,
             pk=target_id,
             active=True,
-            error_message="Entity not found or is not active."
+            error_message=_("Entity not found or is not active."),
         )
         logger.debug(
             f"Target entity loaded | target_id={target_entity.id} | "
@@ -101,16 +121,20 @@ class AddStakeholderView(View):
         }
 
         if role_type == "worker" and not target_entity.is_person:
-            error_msg = "Only People can be assigned as Workers."
+            error_msg = _("Only People can be assigned as Workers.")
             validation_details["error_reason"] = "not_a_person"
         elif role_type == "shareholder" and not target_entity.is_person:
-            error_msg = "Only People can be assigned as Shareholders."
+            error_msg = _("Only People can be assigned as Shareholders.")
             validation_details["error_reason"] = "not_a_person"
         elif role_type == "vendor" and not target_entity.is_vendor:
-            error_msg = f"{target_entity} is not configured as a Vendor."
+            error_msg = _("%(entity)s is not configured as a Vendor.") % {
+                "entity": target_entity
+            }
             validation_details["error_reason"] = "not_configured_as_vendor"
         elif role_type == "client" and not target_entity.is_client:
-            error_msg = f"{target_entity} is not configured as a Client."
+            error_msg = _("%(entity)s is not configured as a Client.") % {
+                "entity": target_entity
+            }
             validation_details["error_reason"] = "not_configured_as_client"
 
         if error_msg:
@@ -119,7 +143,10 @@ class AddStakeholderView(View):
                 f"stakeholder_validation_failed | Stakeholder:None | "
                 f"user={request.user.username} | {validation_details}"
             )
-            messages.error(request, f"Configuration Error: {error_msg}")
+            messages.error(
+                request,
+                _("Configuration Error: %(error)s") % {"error": error_msg},
+            )
         return error_msg, validation_details
 
     def _create_stakeholder(self, request, parent_project, target_entity, role_type):
@@ -165,11 +192,15 @@ class AddStakeholderView(View):
                 f"stakeholder_creation_failed | Stakeholder:None | "
                 f"user={request.user.username} | error={error_details}"
             )
-            messages.error(request, f"Error creating stakeholder: {str(e)}")
+            messages.error(
+                request, _("Error creating stakeholder: %(error)s") % {"error": str(e)}
+            )
             return None
 
         messages.success(
-            request, f"Successfully added {role_type}: {target_entity}"
+            request,
+            _("Successfully added %(role)s: %(target)s")
+            % {"role": role_type, "target": target_entity},
         )
         return redirect("entity_detail", pk=parent_project.id)
 
@@ -182,7 +213,7 @@ class AddStakeholderView(View):
                 "project_entity": parent_project,
                 "entities": available_entities,
                 "role_type": role_type,
-                "role_name": role_type.capitalize(),
+                "role_name": _role_label(role_type),
             },
         )
 

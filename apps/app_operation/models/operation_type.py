@@ -7,26 +7,27 @@ valuation and corrections).
 """
 
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 
 class OperationType(models.TextChoices):
     """Canonical catalog of every recordable farm operation."""
 
-    CASH_INJECTION = "CASH_INJECTION", "Cash Injection"
-    CASH_WITHDRAWAL = "CASH_WITHDRAWAL", "Cash Withdrawal"
-    PROJECT_FUNDING = "PROJECT_FUNDING", "Project Funding"
-    PROJECT_REFUND = "PROJECT_REFUND", "Project Refund"
-    INTERNAL_TRANSFER = "INTERNAL_TRANSFER", "Internal Transfer"
-    LOAN = "LOAN", "Loan"
-    PURCHASE = "PURCHASE", "Purchase"
-    SALE = "SALE", "Sale"
-    EXPENSE = "EXPENSE", "EXPENSE"
-    CAPITAL_GAIN = "CAPITAL_GAIN", "CAPITAL_GAIN"
-    CAPITAL_LOSS = "CAPITAL_LOSS", "CAPITAL_LOSS"
-    WORKER_ADVANCE = "WORKER_ADVANCE", "WORKER_ADVANCE"
-    CORRECTION_CREDIT = "CORRECTION_CREDIT", "Correction Credit"
-    CORRECTION_DEBIT = "CORRECTION_DEBIT", "Correction Debit"
-    BIRTH = "BIRTH", "Birth"
-    DEATH = "DEATH", "Death"
-    CONSUMPTION = "CONSUMPTION", "Consumption"
-    STOCK_TRANSFER = "STOCK_TRANSFER", "Stock Transfer"
+    CASH_INJECTION = "CASH_INJECTION", _("Cash Injection")
+    CASH_WITHDRAWAL = "CASH_WITHDRAWAL", _("Cash Withdrawal")
+    PROJECT_FUNDING = "PROJECT_FUNDING", _("Project Funding")
+    PROJECT_REFUND = "PROJECT_REFUND", _("Project Refund")
+    INTERNAL_TRANSFER = "INTERNAL_TRANSFER", _("Internal Transfer")
+    LOAN = "LOAN", _("Loan")
+    PURCHASE = "PURCHASE", _("Purchase")
+    SALE = "SALE", _("Sale")
+    EXPENSE = "EXPENSE", _("Expense")
+    CAPITAL_GAIN = "CAPITAL_GAIN", _("Capital Gain")
+    CAPITAL_LOSS = "CAPITAL_LOSS", _("Capital Loss")
+    WORKER_ADVANCE = "WORKER_ADVANCE", _("Worker Advance")
+    CORRECTION_CREDIT = "CORRECTION_CREDIT", _("Correction Credit")
+    CORRECTION_DEBIT = "CORRECTION_DEBIT", _("Correction Debit")
+    BIRTH = "BIRTH", _("Birth")
+    DEATH = "DEATH", _("Death")
+    CONSUMPTION = "CONSUMPTION", _("Consumption")
+    STOCK_TRANSFER = "STOCK_TRANSFER", _("Stock Transfer")

@@ -8,6 +8,7 @@ relations accordingly.
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -31,7 +32,7 @@ class CategoryBulkAssignView(View):
         parent_entity = get_object_or_404(
             Entity,
             id=parent_entity_id,
-            error_message="Entity not found or has been deleted."
+            error_message=_("Entity not found or has been deleted."),
         )
         categories = FinancialCategory.objects.all()
         logger.debug(
@@ -119,10 +120,14 @@ class CategoryBulkAssignView(View):
             )
             messages.success(
                 request,
-                f"Successfully added {created_count} categories, remove {removed_count} categories.",
+                _(
+                    "Successfully added %(created)s categories, remove "
+                    "%(removed)s categories."
+                )
+                % {"created": created_count, "removed": removed_count},
             )
         else:
-            messages.warning(request, "No new categories were added.")
+            messages.warning(request, _("No new categories were added."))
 
     def post(self, request, *args, **kwargs):
         """Apply the bulk assignment and redirect back to the entity."""
@@ -150,6 +155,8 @@ class CategoryBulkAssignView(View):
                 f"bulk_category_assignment_failed | FinancialCategory:{parent_entity.pk} | "
                 f"user={request.user.username} | error={error_details}"
             )
-            messages.error(request, f"Bulk creation failed: {str(e)}")
+            messages.error(
+                request, _("Bulk creation failed: %(error)s") % {"error": str(e)}
+            )
 
         return redirect("entity_detail", pk=parent_entity.pk)

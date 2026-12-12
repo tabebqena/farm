@@ -87,8 +87,8 @@ class ExpenseLine(ImmutableMixin, AmountCleanMixin, BaseModel):
         )
 
     class Meta:
-        verbose_name = "Expense Line"
-        verbose_name_plural = "Expense Lines"
+        verbose_name = _("Expense Line")
+        verbose_name_plural = _("Expense Lines")
         ordering = ["id"]
 
     def clean(self):

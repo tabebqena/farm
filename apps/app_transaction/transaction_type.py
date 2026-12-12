@@ -8,6 +8,7 @@ may be issued for, and groupings such as payment vs issuance types.
 """
 
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 
 # -----------------------------
@@ -27,14 +28,14 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: Increase
-    PURCHASE_ISSUANCE = ("PURCHASE_ISSUANCE", "PURCHASE_ISSUANCE")
+    PURCHASE_ISSUANCE = ("PURCHASE_ISSUANCE", _("Purchase — obligation"))
 
     # Source: Project | Destination: Vendor
     # Flow: Actual cash moves from project fund to vendor fund.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: Decrease
-    PURCHASE_PAYMENT = ("PURCHASE_PAYMENT", "PURCHASE_PAYMENT")
+    PURCHASE_PAYMENT = ("PURCHASE_PAYMENT", _("Purchase — payment"))
 
     # Source: Project | Destination: Vendor
     # Flow: Post-invoice increase in what we owe (same direction as Purchase). No cash movement.
@@ -43,7 +44,7 @@ class TransactionType(models.TextChoices):
     # Source payables: Increase
     PURCHASE_ADJUSTMENT_INCREASE = (
         "PURCHASE_ADJUSTMENT_INCREASE",
-        "PURCHASE_ADJUSTMENT_INCREASE",
+        _("Purchase — adjustment (increase)"),
     )
 
     # Source: Vendor | Destination: Project
@@ -54,7 +55,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     PURCHASE_ADJUSTMENT_DECREASE = (
         "PURCHASE_ADJUSTMENT_DECREASE",
-        "PURCHASE_ADJUSTMENT_DECREASE",
+        _("Purchase — adjustment (decrease)"),
     )
 
     # Source: Client | Destination: Project
@@ -62,41 +63,41 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: Increase
-    SALE_ISSUANCE = ("SALE_ISSUANCE", "SALE_ISSUANCE")
+    SALE_ISSUANCE = ("SALE_ISSUANCE", _("Sale — obligation"))
 
     # Source: Client | Destination: Project
     # Flow: Actual cash moves from client fund to project fund.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: Decrease
-    SALE_COLLECTION = ("SALE_COLLECTION", "SALE_COLLECTION")
+    SALE_COLLECTION = ("SALE_COLLECTION", _("Sale — collection"))
 
     # Source: Client | Destination: Project
     # Flow: Post-invoice increase in what client owes (same direction as Sale). No cash movement.
     # Source balance: No change.
     # Source receivables: None
     # Source payables: Increase
-    SALE_ADJUSTMENT_INCREASE = ("SALE_ADJUSTMENT_INCREASE", "SALE_ADJUSTMENT_INCREASE")
+    SALE_ADJUSTMENT_INCREASE = ("SALE_ADJUSTMENT_INCREASE", _("Sale — adjustment (increase)"))
 
     # Source: Project | Destination: Client
     # Flow: Project returns value to client — reversed direction (discount, return, overcharge). No cash movement.
     # Source receivables: Decrease
     # Source payables: None
-    SALE_ADJUSTMENT_DECREASE = ("SALE_ADJUSTMENT_DECREASE", "SALE_ADJUSTMENT_DECREASE")
+    SALE_ADJUSTMENT_DECREASE = ("SALE_ADJUSTMENT_DECREASE", _("Sale — adjustment (decrease)"))
 
     # Source: Project | Destination: World
     # Flow: Project records obligation to the external world.
     # Source balance: No change.
     # Source receivables: None
     # Source payables: Increase
-    EXPENSE_ISSUANCE = ("EXPENSE_ISSUANCE", "EXPENSE_ISSUANCE")
+    EXPENSE_ISSUANCE = ("EXPENSE_ISSUANCE", _("Expense — obligation"))
 
     # Source: Project | Destination: World
     # Flow: Actual cash moves from project to external world.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: Decrease
-    EXPENSE_PAYMENT = ("EXPENSE_PAYMENT", "EXPENSE_PAYMENT")
+    EXPENSE_PAYMENT = ("EXPENSE_PAYMENT", _("Expense — payment"))
 
     # Source: Project | Destination: World
     # Flow: Post-issuance increase in expense obligation (same direction as Expense). No cash movement.
@@ -105,7 +106,7 @@ class TransactionType(models.TextChoices):
     # Source payables: Increase
     EXPENSE_ADJUSTMENT_INCREASE = (
         "EXPENSE_ADJUSTMENT_INCREASE",
-        "EXPENSE_ADJUSTMENT_INCREASE",
+        _("Expense — adjustment (increase)"),
     )
 
     # Source: World | Destination: Project
@@ -114,7 +115,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     EXPENSE_ADJUSTMENT_DECREASE = (
         "EXPENSE_ADJUSTMENT_DECREASE",
-        "EXPENSE_ADJUSTMENT_DECREASE",
+        _("Expense — adjustment (decrease)"),
     )
 
     # --- Workers ---
@@ -123,14 +124,14 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    WORKER_ADVANCE_ISSUANCE = ("WORKER_ADVANCE_ISSUANCE", "WORKER_ADVANCE_ISSUANCE")
+    WORKER_ADVANCE_ISSUANCE = ("WORKER_ADVANCE_ISSUANCE", _("Worker advance — obligation"))
 
     # Source: Project | Destination: Worker
     # Flow: Cash moves from project to worker (creating a receivable).
     # Source balance: Decreases.
     # Source receivables: Increase
     # Source payables: None
-    WORKER_ADVANCE_PAYMENT = ("WORKER_ADVANCE_PAYMENT", "WORKER_ADVANCE_PAYMENT")
+    WORKER_ADVANCE_PAYMENT = ("WORKER_ADVANCE_PAYMENT", _("Worker advance — payment"))
 
     # Source: Worker | Destination: Project
     # Flow: Cash moves from worker back to project fund.
@@ -139,7 +140,7 @@ class TransactionType(models.TextChoices):
     # Source payables: Decrease  (worker's debt/obligation to project is cleared)
     WORKER_ADVANCE_REPAYMENT = (
         "WORKER_ADVANCE_REPAYMENT",
-        "WORKER_ADVANCE_REPAYMENT",
+        _("Worker advance — repayment"),
     )
 
     # --- Capital ---
@@ -148,14 +149,14 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    CASH_INJECTION_ISSUANCE = ("CASH_INJECTION_ISSUANCE", "CASH_INJECTION_ISSUANCE")
+    CASH_INJECTION_ISSUANCE = ("CASH_INJECTION_ISSUANCE", _("Cash injection — obligation"))
 
     # Source: World | Destination: Person
     # Flow: Actual cash inflow into the person fund.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: None
-    CASH_INJECTION_PAYMENT = ("CASH_INJECTION_PAYMENT", "CASH_INJECTION_PAYMENT")
+    CASH_INJECTION_PAYMENT = ("CASH_INJECTION_PAYMENT", _("Cash injection — payment"))
 
     # Source: Person | Destination: World
     # Flow: Request to move capital out of the person.
@@ -164,7 +165,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     CAPITAL_WITHDRAWAL_ISSUANCE = (
         "CAPITAL_WITHDRAWAL_ISSUANCE",
-        "CAPITAL_WITHDRAWAL_ISSUANCE",
+        _("Capital withdrawal — obligation"),
     )
 
     # Source: Person | Destination: World
@@ -174,7 +175,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     CAPITAL_WITHDRAWAL_PAYMENT = (
         "CAPITAL_WITHDRAWAL_PAYMENT",
-        "CAPITAL_WITHDRAWAL_PAYMENT",
+        _("Capital withdrawal — payment"),
     )
 
     # Source: System | Destination: Project
@@ -182,28 +183,28 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    CAPITAL_GAIN_ISSUANCE = ("CAPITAL_GAIN_ISSUANCE", "CAPITAL_GAIN_ISSUANCE")
+    CAPITAL_GAIN_ISSUANCE = ("CAPITAL_GAIN_ISSUANCE", _("Capital gain — obligation"))
 
     # Source: System | Destination: Project
     # Flow: Realization of virtual value (increases the inventory value ).
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: None
-    CAPITAL_GAIN_PAYMENT = ("CAPITAL_GAIN_PAYMENT", "CAPITAL_GAIN_PAYMENT")
+    CAPITAL_GAIN_PAYMENT = ("CAPITAL_GAIN_PAYMENT", _("Capital gain — payment"))
 
     # Source: Project | Destination: System
     # Flow: Virtual value loss flowing from project to system.
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    CAPITAL_LOSS_ISSUANCE = ("CAPITAL_LOSS_ISSUANCE", "CAPITAL_LOSS_ISSUANCE")
+    CAPITAL_LOSS_ISSUANCE = ("CAPITAL_LOSS_ISSUANCE", _("Capital loss — obligation"))
 
     # Source: Project | Destination: System
     # Flow: Realization of virtual loss (decreases inventory value ).
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: None
-    CAPITAL_LOSS_PAYMENT = ("CAPITAL_LOSS_PAYMENT", "CAPITAL_LOSS_PAYMENT")
+    CAPITAL_LOSS_PAYMENT = ("CAPITAL_LOSS_PAYMENT", _("Capital loss — payment"))
 
     # --- Projects ---
     # Source: Person | Destination: Project
@@ -211,28 +212,28 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    PROJECT_FUNDING_ISSUANCE = ("PROJECT_FUNDING_ISSUANCE", "PROJECT_FUNDING_ISSUANCE")
+    PROJECT_FUNDING_ISSUANCE = ("PROJECT_FUNDING_ISSUANCE", _("Project funding — obligation"))
 
     # Source: Person | Destination: Project
     # Flow: Actual transfer of funds into project.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: None
-    PROJECT_FUNDING_PAYMENT = ("PROJECT_FUNDING_PAYMENT", "PROJECT_FUNDING_PAYMENT")
+    PROJECT_FUNDING_PAYMENT = ("PROJECT_FUNDING_PAYMENT", _("Project funding — payment"))
 
     # Source: Project | Destination: Person
     # Flow: Allocation of unused project funds to be returned.
     # Source balance: No change.
     # Source receivables: None
     # Source payables: Increase
-    PROJECT_REFUND_ISSUANCE = ("PROJECT_REFUND_ISSUANCE", "PROJECT_REFUND_ISSUANCE")
+    PROJECT_REFUND_ISSUANCE = ("PROJECT_REFUND_ISSUANCE", _("Project refund — obligation"))
 
     # Source: Project | Destination: Person
     # Flow: Actual cash movement returning funds from project.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: Decrease
-    PROJECT_REFUND_PAYMENT = ("PROJECT_REFUND_PAYMENT", "PROJECT_REFUND_PAYMENT")
+    PROJECT_REFUND_PAYMENT = ("PROJECT_REFUND_PAYMENT", _("Project refund — payment"))
 
     # --- Loans & Debts ---
     # Source: Creditor(Person/Project) | Destination: Debtor(Person/Project)
@@ -240,21 +241,21 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    LOAN_ISSUANCE = ("LOAN_ISSUANCE", "LOAN_ISSUANCE")
+    LOAN_ISSUANCE = ("LOAN_ISSUANCE", _("Loan — obligation"))
 
     # Source: Creditor (Person/Project) | Destination: Debtor (Person/Project)
     # Flow: Disbursement of cash from lender to borrower.
     # Source balance: Decreases.
     # Source receivables: Increase
     # Source payables: None
-    LOAN_PAYMENT = ("LOAN_PAYMENT", "LOAN_PAYMENT")
+    LOAN_PAYMENT = ("LOAN_PAYMENT", _("Loan — payment"))
 
     # Source: Debtor (Person/Project) | Destination: Creditor (Person/Project)
     # Flow: Return of cash from borrower to lender.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: Decrease
-    LOAN_REPAYMENT = ("LOAN_REPAYMENT", "LOAN_REPAYMENT")
+    LOAN_REPAYMENT = ("LOAN_REPAYMENT", _("Loan — repayment"))
 
     # --- Birth / Death (asset creation & removal, no cash flow) ---
     # Source: System | Destination: Project
@@ -262,28 +263,28 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    BIRTH_ISSUANCE = ("BIRTH_ISSUANCE", "BIRTH_ISSUANCE")
+    BIRTH_ISSUANCE = ("BIRTH_ISSUANCE", _("Birth — obligation"))
 
     # Source: System | Destination: Project
     # Flow: Virtual cash flow to increase project valuation.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: None
-    BIRTH_PAYMENT = ("BIRTH_PAYMENT", "BIRTH_PAYMENT")
+    BIRTH_PAYMENT = ("BIRTH_PAYMENT", _("Birth — payment"))
 
     # Source: Project | Destination: System
     # Flow: Virtual removal of asset value to the system.
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    DEATH_ISSUANCE = ("DEATH_ISSUANCE", "DEATH_ISSUANCE")
+    DEATH_ISSUANCE = ("DEATH_ISSUANCE", _("Death — obligation"))
 
     # Source: Project | Destination: System
     # Flow: Virtual cash flow to decrease project valuation.
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: None
-    DEATH_PAYMENT = ("DEATH_PAYMENT", "DEATH_PAYMENT")
+    DEATH_PAYMENT = ("DEATH_PAYMENT", _("Death — payment"))
 
     # --- Consumption ---
     # Source: Project | Destination: System
@@ -291,14 +292,14 @@ class TransactionType(models.TextChoices):
     # Source balance: No change.
     # Source receivables: None
     # Source payables: None
-    CONSUMPTION_ISSUANCE = ("CONSUMPTION_ISSUANCE", "CONSUMPTION_ISSUANCE")
+    CONSUMPTION_ISSUANCE = ("CONSUMPTION_ISSUANCE", _("Consumption — obligation"))
 
     # Source: Project | Destination: System
     # Flow: Virtual cost booking (decreases project valuation).
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: None
-    CONSUMPTION_PAYMENT = ("CONSUMPTION_PAYMENT", "CONSUMPTION_PAYMENT")
+    CONSUMPTION_PAYMENT = ("CONSUMPTION_PAYMENT", _("Consumption — payment"))
 
     # --- Corrections ---
     # Source: System | Destination: Person or Project
@@ -308,7 +309,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     CORRECTION_CREDIT_ISSUANCE = (
         "CORRECTION_CREDIT_ISSUANCE",
-        "CORRECTION_CREDIT_ISSUANCE",
+        _("Correction credit — obligation"),
     )
 
     # Source: System | Destination: Person or Project
@@ -318,7 +319,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     CORRECTION_CREDIT_PAYMENT = (
         "CORRECTION_CREDIT_PAYMENT",
-        "CORRECTION_CREDIT_PAYMENT",
+        _("Correction credit — payment"),
     )
 
     # Source: Person or Project | Destination: System
@@ -328,7 +329,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     CORRECTION_DEBIT_ISSUANCE = (
         "CORRECTION_DEBIT_ISSUANCE",
-        "CORRECTION_DEBIT_ISSUANCE",
+        _("Correction debit — obligation"),
     )
 
     # Source: Person or Project | Destination: System
@@ -336,7 +337,7 @@ class TransactionType(models.TextChoices):
     # Source balance: Decreases.
     # Source receivables: None
     # Source payables: None
-    CORRECTION_DEBIT_PAYMENT = ("CORRECTION_DEBIT_PAYMENT", "CORRECTION_DEBIT_PAYMENT")
+    CORRECTION_DEBIT_PAYMENT = ("CORRECTION_DEBIT_PAYMENT", _("Correction debit — payment"))
 
     # --- Stock transfer (non-cash inter-project transfer at cost) ---
     # Source: Destination Project (receiver/payer)
@@ -346,7 +347,7 @@ class TransactionType(models.TextChoices):
     #       No fund balance movement (issuance, not payment).
     STOCK_TRANSFER_ISSUANCE = (
         "STOCK_TRANSFER_ISSUANCE",
-        "STOCK_TRANSFER_ISSUANCE",
+        _("Stock transfer — obligation"),
     )
 
     # --- Internal ---
@@ -357,7 +358,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     INTERNAL_TRANSFER_ISSUANCE = (
         "INTERNAL_TRANSFER_ISSUANCE",
-        "INTERNAL_TRANSFER_ISSUANCE",
+        _("Internal transfer — obligation"),
     )
 
     # Source: Fund A | Destination: Fund B
@@ -367,7 +368,7 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     INTERNAL_TRANSFER_PAYMENT = (
         "INTERNAL_TRANSFER_PAYMENT",
-        "INTERNAL_TRANSFER_PAYMENT",
+        _("Internal transfer — payment"),
     )
 
     def is_allowed_entity_types(self, source, dest) -> bool:

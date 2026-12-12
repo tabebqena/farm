@@ -6,6 +6,7 @@ Organized by topic for easy navigation.
 
 - **[Guides](guides/)** - Project guides, feature overviews, logging, and test suites
   - [Access Control](guides/ACCESS_CONTROL.md) - Staff (writers) vs read-only accounts, enforcement and the self-service allowlist
+  - [Arabic / i18n](guides/I18N.md) - Arabic workflow, code rules, RTL, formats and glossary
   - [Backup & Restore](guides/BACKUP_RESTORE.md) - Scheduled backups to Google Drive, restore runbook
   - [Money & quantity precision](guides/MONEY_PRECISION.md) - Four-decimal storage, invoice rounding tolerance, backend notes
   - [Logging](guides/logging/) - Logging standards and implementation guides

@@ -3,12 +3,12 @@
 {% if config.has_category %}
 <div class="col-md-12">
     <label class="form-label fw-bold">
-        Category <span class="text-danger">*</span>
+        {% trans "Category" %} <span class="text-danger">*</span>
     </label>
     <div class="input-group">
         <span class="input-group-text bg-light"><i class="bi bi-tag"></i></span>
         <select name="category" id="id_category" class="form-select" required>
-            <option value="">-- Select Category --</option>
+            <option value="">{% trans "-- Select Category --" %}</option>
             {% for cat in categories %}
                 <option value="{{ cat.id }}" {% if cat.id == selected_category_id %}selected{% endif %}>
                     {{ cat.name }}
@@ -16,7 +16,7 @@
             {% endfor %}
         </select>
     </div>
-    <div class="invalid-feedback">Please select a valid category for this {{ config.label|lower }}.</div>
+    <div class="invalid-feedback">{% blocktrans with label=config.label|lower %}Please select a valid category for this {{ label }}.{% endblocktrans %}</div>
     {% if config.operation_type == "EXPENSE" %}
     <div class="form-text mt-2">
         <i class="bi bi-info-circle"></i>

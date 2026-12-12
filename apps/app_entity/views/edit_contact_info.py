@@ -7,6 +7,7 @@ flag, demoting any other primary contacts of the same entity when needed.
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, build_error_details, logger
@@ -23,7 +24,7 @@ class EditContactInfoView(View):
         contact = get_object_or_404(
             ContactInfo,
             pk=pk,
-            error_message="Contact information not found or has been deleted.",
+            error_message=_("Contact information not found or has been deleted."),
         )
         entity = contact.entity
         logger.debug(
@@ -88,7 +89,9 @@ class EditContactInfoView(View):
             )
 
             messages.success(
-                request, f"Success: {contact.get_label_display()} contact updated."
+                request,
+                _("Success: %(label)s contact updated.")
+                % {"label": contact.get_label_display()},
             )
             return redirect("entity_detail", pk=entity.id)
         except Exception as e:
@@ -110,7 +113,9 @@ class EditContactInfoView(View):
                 f"contact_info_update_failed | ContactInfo:{contact.id} | "
                 f"user={request.user.username} | error={error_details}"
             )
-            messages.error(request, f"Update Error: {str(e)}")
+            messages.error(
+                request, _("Update Error: %(error)s") % {"error": str(e)}
+            )
 
         context = {
             "contact": contact,

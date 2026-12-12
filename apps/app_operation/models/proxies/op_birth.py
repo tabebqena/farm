@@ -5,6 +5,7 @@ event it also drives the corresponding inventory movements.
 """
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_operation.models.operation import Operation, StockEventMixin
 
@@ -21,21 +22,21 @@ class BirthOperation(StockEventMixin, Operation):
     """
 
     url_str = "birth"
-    label = "Birth"
+    label = _("Birth")
     _source_role = "system"
     _dest_role = "url"
     creates_assets = True
 
     class Meta:
         proxy = True
-        verbose_name = "Birth"
+        verbose_name = _("Birth")
 
     def clean_source(self):
         """Require the birth source to be the System entity."""
         if not self.source.is_system:
-            raise ValidationError("Birth source must be the System entity.")
+            raise ValidationError(_("Birth source must be the System entity."))
 
     def clean_destination(self):
         """Require the birth destination to be a Project entity."""
         if not self.destination.is_project:
-            raise ValidationError("Birth destination must be a Project entity.")
+            raise ValidationError(_("Birth destination must be a Project entity."))
