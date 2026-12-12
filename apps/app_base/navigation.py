@@ -1,6 +1,7 @@
 """Navigation configuration and helpers for the application."""
 
 from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
 
 #: Related-view targets that open a write flow (create/edit/reverse/close/...).
 #:
@@ -52,253 +53,253 @@ WRITE_VIEW_NAMES = frozenset(
 NAVIGATION_MAP = {
     # Entity views
     "entity_list": {
-        "title": "Entities",
+        "title": _("Entities"),
         "icon": "bi-person-badge",
         "breadcrumb": [("Entities", "entity_list")],
         "related": [],
     },
     "entity_detail": {
-        "title": "Entity Detail",
+        "title": _("Entity Detail"),
         "icon": "bi-person-circle",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [
-            ("Operations", "operation_list_view", {"person_pk": "pk"}),
-            ("Periods", "period_list_view", {"entity_pk": "pk"}),
-            ("Reports", "report_hub", {"entity_pk": "pk"}),
-            ("Edit", "person_edit", {"pk": "pk"}),
+            ("operations", _("Operations"), "operation_list_view", {"person_pk": "pk"}),
+            ("periods", _("Periods"), "period_list_view", {"entity_pk": "pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "pk"}),
+            ("edit", _("Edit"), "person_edit", {"pk": "pk"}),
         ],
     },
     "entity_payment_transactions_list": {
-        "title": "Payment Transactions",
+        "title": _("Payment Transactions"),
         "icon": "bi-arrow-left-right",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [
-            ("Entity", "entity_detail", {"pk": "entity_pk"}),
-            ("Operations", "operation_list_view", {"person_pk": "entity_pk"}),
-            ("Periods", "period_list_view", {"entity_pk": "entity_pk"}),
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
+            ("operations", _("Operations"), "operation_list_view", {"person_pk": "entity_pk"}),
+            ("periods", _("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     "entity_payables_list": {
-        "title": "Payables",
+        "title": _("Payables"),
         "icon": "bi-receipt",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [
-            ("Entity", "entity_detail", {"pk": "entity_pk"}),
-            ("Operations", "operation_list_view", {"person_pk": "entity_pk"}),
-            ("Periods", "period_list_view", {"entity_pk": "entity_pk"}),
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
+            ("operations", _("Operations"), "operation_list_view", {"person_pk": "entity_pk"}),
+            ("periods", _("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     "entity_receivables_list": {
-        "title": "Receivables",
+        "title": _("Receivables"),
         "icon": "bi-cash-coin",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [
-            ("Entity", "entity_detail", {"pk": "entity_pk"}),
-            ("Operations", "operation_list_view", {"person_pk": "entity_pk"}),
-            ("Periods", "period_list_view", {"entity_pk": "entity_pk"}),
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
+            ("operations", _("Operations"), "operation_list_view", {"person_pk": "entity_pk"}),
+            ("periods", _("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     # Report views
     "report_hub": {
-        "title": "Financial Reports",
+        "title": _("Financial Reports"),
         "icon": "bi-bar-chart-line",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [
-            ("Entity", "entity_detail", {"pk": "entity_pk"}),
-            ("Periods", "period_list_view", {"entity_pk": "entity_pk"}),
+            ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
+            ("periods", _("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
         ],
     },
     "income_statement": {
-        "title": "Income Statement",
+        "title": _("Income Statement"),
         "icon": "bi-graph-up-arrow",
-        "parent": ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        "parent": (_("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         "related": [
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     "current_result": {
-        "title": "Current Profit & Loss",
+        "title": _("Current Profit & Loss"),
         "icon": "bi-clipboard-data",
-        "parent": ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        "parent": (_("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         "related": [
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     "sold_animal_profitability": {
-        "title": "Sold-Animal Profitability",
+        "title": _("Sold-Animal Profitability"),
         "icon": "bi-cash-stack",
-        "parent": ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        "parent": (_("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         "related": [
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     "balance_sheet": {
-        "title": "Balance Sheet",
+        "title": _("Balance Sheet"),
         "icon": "bi-columns-gap",
-        "parent": ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        "parent": (_("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         "related": [
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     "cash_flow": {
-        "title": "Cash Flow",
+        "title": _("Cash Flow"),
         "icon": "bi-arrow-left-right",
-        "parent": ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        "parent": (_("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         "related": [
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     "equity_statement": {
-        "title": "Equity Statement",
+        "title": _("Equity Statement"),
         "icon": "bi-pie-chart",
-        "parent": ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+        "parent": (_("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         "related": [
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
     "person_create": {
-        "title": "Create Person",
+        "title": _("Create Person"),
         "icon": "bi-person-plus",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [],
     },
     "person_edit": {
-        "title": "Edit Person",
+        "title": _("Edit Person"),
         "icon": "bi-pencil-square",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [],
     },
     # Operation views
     "operation_list_view": {
-        "title": "Operations",
+        "title": _("Operations"),
         "icon": "bi-clock-history",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [
-            ("Entity", "entity_detail", {"pk": "person_pk"}),
-            ("Periods", "period_list_view", {"entity_pk": "person_pk"}),
-            ("Reports", "report_hub", {"entity_pk": "person_pk"}),
-            ("Create Operation", "operation_create_view", {"pk": "person_pk"}),
+            ("entity", _("Entity"), "entity_detail", {"pk": "person_pk"}),
+            ("periods", _("Periods"), "period_list_view", {"entity_pk": "person_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "person_pk"}),
+            ("create_operation", _("Create Operation"), "operation_create_view", {"pk": "person_pk"}),
         ],
     },
     "operation_detail_view": {
-        "title": "Operation Detail",
+        "title": _("Operation Detail"),
         "icon": "bi-receipt",
-        "parent": ("Operations", "operation_list_view", {"person_pk": "source_pk"}),
+        "parent": (_("Operations"), "operation_list_view", {"person_pk": "source_pk"}),
         "related": [
-            ("Source Entity", "entity_detail", {"pk": "pk"}),
-            ("Destination Entity", "entity_detail", {"pk": "pk"}),
-            ("Edit", "operation_update_view", {"pk": "pk"}),
-            ("Reverse", "operation_reverse_view", {"pk": "pk"}),
+            ("source_entity", _("Source Entity"), "entity_detail", {"pk": "pk"}),
+            ("destination_entity", _("Destination Entity"), "entity_detail", {"pk": "pk"}),
+            ("edit", _("Edit"), "operation_update_view", {"pk": "pk"}),
+            ("reverse", _("Reverse"), "operation_reverse_view", {"pk": "pk"}),
         ],
     },
     "operation_update_view": {
-        "title": "Edit Operation",
+        "title": _("Edit Operation"),
         "icon": "bi-pencil-square",
-        "parent": ("Operations", "operation_list_view", {"person_pk": "source_pk"}),
+        "parent": (_("Operations"), "operation_list_view", {"person_pk": "source_pk"}),
         "related": [
-            ("Detail", "operation_detail_view", {"pk": "pk"}),
+            ("detail", _("Detail"), "operation_detail_view", {"pk": "pk"}),
         ],
     },
     "operation_reverse_view": {
-        "title": "Reverse Operation",
+        "title": _("Reverse Operation"),
         "icon": "bi-arrow-counterclockwise",
-        "parent": ("Operations", "operation_list_view", {"person_pk": "source_pk"}),
+        "parent": (_("Operations"), "operation_list_view", {"person_pk": "source_pk"}),
         "related": [],
     },
     "operation_create_view": {
-        "title": "Create Operation",
+        "title": _("Create Operation"),
         "icon": "bi-plus-circle",
-        "parent": ("Operations", "operation_list_view", {"person_pk": "pk"}),
+        "parent": (_("Operations"), "operation_list_view", {"person_pk": "pk"}),
         "related": [],
     },
     # Period views
     "period_list_view": {
-        "title": "Periods",
+        "title": _("Periods"),
         "icon": "bi-calendar-month",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [
-            ("Entity", "entity_detail", {"pk": "entity_pk"}),
-            ("Operations", "operation_list_view", {"person_pk": "entity_pk"}),
-            ("Reports", "report_hub", {"entity_pk": "entity_pk"}),
-            ("Create Period", "period_create_view", {"entity_pk": "entity_pk"}),
+            ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
+            ("operations", _("Operations"), "operation_list_view", {"person_pk": "entity_pk"}),
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
+            ("create_period", _("Create Period"), "period_create_view", {"entity_pk": "entity_pk"}),
         ],
     },
     "period_detail_view": {
-        "title": "Period Detail",
+        "title": _("Period Detail"),
         "icon": "bi-calendar-check",
-        "parent": ("Periods", "period_list_view", {"entity_pk": "entity_pk"}),
+        "parent": (_("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
         "related": [
-            ("Close Period", "period_close_view", {"period_pk": "pk"}),
+            ("close_period", _("Close Period"), "period_close_view", {"period_pk": "pk"}),
         ],
     },
     "period_create_view": {
-        "title": "Create Period",
+        "title": _("Create Period"),
         "icon": "bi-plus-circle",
-        "parent": ("Periods", "period_list_view", {"entity_pk": "entity_pk"}),
+        "parent": (_("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
         "related": [],
     },
     "period_close_view": {
-        "title": "Close Period",
+        "title": _("Close Period"),
         "icon": "bi-lock",
-        "parent": ("Periods", "period_list_view", {"entity_pk": "entity_pk"}),
+        "parent": (_("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
         "related": [],
     },
     # Evaluation views
     "evaluation_create_view": {
-        "title": "Create Evaluation",
+        "title": _("Create Evaluation"),
         "icon": "bi-graph-up",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [],
     },
     # Purchase/Sale wizard views
     "purchase_wizard_step1": {
-        "title": "Purchase Wizard",
+        "title": _("Purchase Wizard"),
         "icon": "bi-bag-check",
-        "parent": ("Operations", "operation_list_view", {"person_pk": "pk"}),
+        "parent": (_("Operations"), "operation_list_view", {"person_pk": "pk"}),
         "related": [],
     },
     "purchase_invoice": {
-        "title": "Purchase Invoice",
+        "title": _("Purchase Invoice"),
         "icon": "bi-receipt",
-        "parent": ("Operations", "operation_list_view", {"person_pk": "pk"}),
+        "parent": (_("Operations"), "operation_list_view", {"person_pk": "pk"}),
         "related": [],
     },
     "sale_wizard_step1": {
-        "title": "Sale Wizard",
+        "title": _("Sale Wizard"),
         "icon": "bi-bag-check",
-        "parent": ("Operations", "operation_list_view", {"person_pk": "pk"}),
+        "parent": (_("Operations"), "operation_list_view", {"person_pk": "pk"}),
         "related": [],
     },
     "sale_invoice": {
-        "title": "Sale Invoice",
+        "title": _("Sale Invoice"),
         "icon": "bi-receipt",
-        "parent": ("Operations", "operation_list_view", {"person_pk": "pk"}),
+        "parent": (_("Operations"), "operation_list_view", {"person_pk": "pk"}),
         "related": [],
     },
     # Audit / provenance views
     "audit_activity": {
-        "title": "Activity",
+        "title": _("Activity"),
         "icon": "bi-clock-history",
-        "parent": ("Entities", "entity_list"),
+        "parent": (_("Entities"), "entity_list"),
         "related": [],
     },
     "audit_trace_detail": {
-        "title": "Action Trace",
+        "title": _("Action Trace"),
         "icon": "bi-diagram-3",
-        "parent": ("Activity", "audit_activity"),
+        "parent": (_("Activity"), "audit_activity"),
         "related": [
-            ("Activity", "audit_activity", {}),
+            ("activity", _("Activity"), "audit_activity", {}),
         ],
     },
     "audit_record_history": {
-        "title": "Record History",
+        "title": _("Record History"),
         "icon": "bi-search",
-        "parent": ("Activity", "audit_activity"),
+        "parent": (_("Activity"), "audit_activity"),
         "related": [
-            ("Activity", "audit_activity", {}),
+            ("activity", _("Activity"), "audit_activity", {}),
         ],
     },
 }
@@ -362,7 +363,7 @@ def get_navigation_context(
             context["parent"] = None
 
     # Build related views
-    for rel_title, rel_view, param_map in nav_config.get("related", []):
+    for rel_key, rel_title, rel_view, param_map in nav_config.get("related", []):
         if not can_write and rel_view in WRITE_VIEW_NAMES:
             continue
         rel_kwargs = _map_params(param_map, view_kwargs)
@@ -373,6 +374,7 @@ def get_navigation_context(
                 rel_url = reverse(rel_view, kwargs=rel_kwargs)
                 context["related_views"].append(
                     {
+                        "key": rel_key,
                         "title": rel_title,
                         "url": rel_url,
                     }
@@ -400,21 +402,24 @@ def _map_params(param_map, view_kwargs):
     return mapped
 
 
-def set_entity_navigation(request, entity, label="Entity", view_name="entity_detail"):
+def set_entity_navigation(request, entity, key="entity", view_name="entity_detail"):
     """
-    Point the navigation ``label`` link at *entity*'s detail page so the
-    ambiguous generic label is replaced by the entity's display name.
+    Point the navigation link identified by *key* at *entity*'s detail page so
+    the ambiguous generic label is replaced by the entity's display name.
+
+    Overrides are keyed by the stable navigation key (not the English label) so
+    lookups keep working when the label is translated.
 
     For virtual System/World entities (which have no detail page) the link is
     dropped (``None``). This centralises the per-view ``request.navigation_overrides``
     blocks that used to be duplicated across several views.
     """
     if entity is None or entity.entity_type in ("system", "world"):
-        request.navigation_overrides = {"related_urls": {label: None}}
+        request.navigation_overrides = {"related_urls": {key: None}}
     else:
         request.navigation_overrides = {
             "related_urls": {
-                label: {
+                key: {
                     "title": entity.get_display_name(),
                     "url": reverse(view_name, kwargs={"pk": entity.pk}),
                 },

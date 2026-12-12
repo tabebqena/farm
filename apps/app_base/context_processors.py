@@ -55,10 +55,10 @@ def navigation(request):
         related_url_overrides = overrides.get('related_urls', {})
         related_views = []
         for item in nav_context.get('related_views', []):
-            if item['title'] not in related_url_overrides:
+            if item['key'] not in related_url_overrides:
                 related_views.append(item)
                 continue
-            override = related_url_overrides[item['title']]
+            override = related_url_overrides[item['key']]
             if override is None:
                 continue
             if isinstance(override, dict):

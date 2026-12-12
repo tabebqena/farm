@@ -41,7 +41,7 @@ class EntityDetailView(View):
         edit_view = 'project_edit' if entity.entity_type == EntityType.PROJECT else 'person_edit'
         request.navigation_overrides = {
             'related_urls': {
-                'Edit': reverse(edit_view, kwargs={'pk': entity.pk}),
+                'edit': reverse(edit_view, kwargs={'pk': entity.pk}),
             }
         }
 

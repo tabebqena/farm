@@ -37,8 +37,8 @@ def _build_navigation_overrides(operation):
     """
     related_url_overrides = {}
     for label, entity in (
-        ("Source Entity", operation.source),
-        ("Destination Entity", operation.destination),
+        ("source_entity", operation.source),
+        ("destination_entity", operation.destination),
     ):
         if _is_navigable_entity(entity):
             related_url_overrides[label] = {
