@@ -15,6 +15,47 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-12 — Mobile-friendly shared components
+
+Phase 2 of the mobile-friendly pass: the reusable pieces now behave on a
+phone, so the pages that include them do too.
+
+### Added
+- [`templates/includes/pagination.html`](templates/includes/pagination.html):
+  one pagination control for all ten paginated lists. Links use Django's
+  `{% querystring %}` tag, so the current filters survive paging and `page` is
+  replaced rather than duplicated; stock history's filters are now kept. The
+  first/last controls hide on phones, where five windowed numbers plus
+  previous/next already fill the screen at 44px targets. Notes and audit use
+  the compact previous / "Page x / y" / next variant.
+- `data-autofocus-desktop` plus a `base.html` check that only focuses on
+  non-touch devices, so the product/template pickers no longer open the
+  phone keyboard on load.
+
+### Changed
+- Related-view chips in
+  [`templates/includes/navigation_row.html`](templates/includes/navigation_row.html)
+  scroll sideways below `lg` instead of stacking; the Back button drops its
+  oversized padding and long parent titles wrap.
+- Create-form snippets: item quantity/price/total/remove columns rebalanced
+  for 360px, expense category/amount fields go full width below `sm`, and
+  long entity names break instead of stretching the prompt cards.
+- Detail snippets: invoice totals, settlement summary and repayment summary
+  tables gained `.table-responsive` wrappers; card header/footer action rows
+  wrap on phones.
+- [`static/js/searchable-select.js`](static/js/searchable-select.js): tapping
+  outside closes the menu; blur-close is deferred so an option tap on iOS
+  lands first; mobile autocorrect/capitalisation is off; touch options are
+  44px rows and the menu shrinks to `40vh`.
+- UI clause manifest registers the pagination test.
+
+### Verified
+- Mobile suite (7 tests) covers the expense and birth forms, purchase detail
+  and populated pagination; pagination view suites (46 tests), existing
+  desktop UI tests and `manage.py check` are green.
+
+---
+
 ## 2026-12-12 — Mobile-friendly foundation: overflow probe + global shell
 
 First two phases of the mobile-friendly pass: a browser probe that measures

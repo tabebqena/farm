@@ -331,8 +331,30 @@ body {
         width: 100%;
     }
 
+    .breadcrumb-nav {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
     .related-views {
         margin-bottom: 0;
+    }
+
+    /* Related-view chips scroll sideways instead of stacking into a wall of
+       buttons on a phone. Each chip keeps its width. */
+    .related-views-track {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 0.25rem;
+    }
+
+    .related-views-track .btn {
+        flex: 0 0 auto;
+    }
+
+    .related-views-track .related-view-btn {
+        max-width: 65vw;
     }
 
     .current-view {
@@ -518,6 +540,23 @@ textarea[dir="ltr"] {
     white-space: normal;
 }
 
+/* Touch: one option per comfortable tap; centring keeps multi-line labels
+   readable. The menu shrinks so the on-screen keyboard leaves room. */
+@media (pointer: coarse) {
+    .searchable-select .searchable-select-option {
+        display: flex;
+        align-items: center;
+        min-height: 2.75rem;
+        padding-block: 0.5rem;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .searchable-select .searchable-select-menu {
+        max-height: 40vh;
+    }
+}
+
 .searchable-select .searchable-select-option.is-selected {
     font-weight: 600;
 }
@@ -582,6 +621,14 @@ textarea[dir="ltr"] {
     .searchable-select-input,
     .line-row .amount-input {
         font-size: 1rem;
+    }
+
+    /* Header/footer action rows (e.g. invoice summary, invoice items) wrap
+       instead of pushing their buttons off-screen. */
+    .card-header.d-flex,
+    .card-footer.d-flex {
+        flex-wrap: wrap;
+        row-gap: 0.5rem;
     }
 }
 

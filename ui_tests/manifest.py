@@ -139,6 +139,9 @@ UI_CLAUSE_MANIFEST = [
     ("GEN", "mobile-probe", "ui_tests.global.test_mobile",
      "MobileLayoutUiTests.test_overflow_probe_detects_offender",
      "overflow probe sees an over-wide element"),
+    ("GEN", "mobile-pagination", "ui_tests.global.test_mobile",
+     "MobilePaginationUiTests.test_pagination_fits_and_preserves_filters",
+     "page 2 fits, keeps filters, hides first/last"),
 ]
 
 

@@ -57,27 +57,8 @@
     {% endfor %}
 
     {% if is_paginated %}
-      <nav class="mt-3" aria-label="{% trans 'Notes pagination' %}">
-        <ul class="pagination pagination-sm justify-content-center mb-0">
-          {% if page_obj.has_previous %}
-            <li class="page-item">
-              <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if querystring %}&{{ querystring }}{% endif %}" aria-label="{% trans 'Previous' %}">&laquo;</a>
-            </li>
-          {% else %}
-            <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
-          {% endif %}
-          <li class="page-item disabled">
-            <span class="page-link">{% blocktrans with number=page_obj.number total=page_obj.paginator.num_pages %}Page {{ number }} / {{ total }}{% endblocktrans %}</span>
-          </li>
-          {% if page_obj.has_next %}
-            <li class="page-item">
-              <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if querystring %}&{{ querystring }}{% endif %}" aria-label="{% trans 'Next' %}">&raquo;</a>
-            </li>
-          {% else %}
-            <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
-          {% endif %}
-        </ul>
-      </nav>
+      {% trans "Notes pagination" as notes_pagination_label %}
+      {% include 'includes/pagination.html' with pagination_simple=True pagination_size='pagination-sm' pagination_label=notes_pagination_label %}
     {% endif %}
   {% else %}
     <div class="card border-0 shadow-sm">

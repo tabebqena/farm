@@ -101,7 +101,7 @@
               {% endif %}
             </div>
             <div class="row g-2 align-items-end">
-              <div class="col-4 col-md-3">
+              <div class="col-5 col-md-3">
                 <label class="form-label small text-muted mb-1">{% trans 'Qty' %}</label>
                 <input type="number" name="{{ item_form.quantity.html_name }}" class="form-control form-control-sm amount-input qty-input{% if item_form.quantity.errors %} is-invalid{% endif %}" step="1" value="{{ item_form.quantity.value|default:'1' }}" inputmode="decimal" required data-error-message="{% trans 'Quantity must be a multiple of the minimum increment {min}.' %}" data-error-positive="{% trans 'Quantity must be greater than zero.' %}" />
                 {% if item_form.quantity.errors %}
@@ -114,7 +114,7 @@
                 <div class="js-available-hint small text-muted mt-1" hidden></div>
                 <div class="js-quantity-error invalid-feedback d-block small text-danger" hidden></div>
               </div>
-              <div class="col-5 col-md-4">
+              <div class="col-7 col-md-4">
                 <label class="form-label small text-muted mb-1">{% trans 'Unit Price' %}</label>
                 <input type="number" name="{{ item_form.unit_price.html_name }}" class="form-control form-control-sm amount-input price-input{% if item_form.unit_price.errors %} is-invalid{% endif %}" step="0.0001" value="{{ item_form.unit_price.value|default:'' }}" placeholder="0.00" inputmode="decimal" required />
                 {% if item_form.unit_price.errors %}
@@ -125,11 +125,11 @@
                   </div>
                 {% endif %}
               </div>
-              <div class="col-3 col-md-3">
+              <div class="col-6 col-md-3">
                 <label class="form-label small text-muted mb-1">{% trans 'Total' %}</label>
                 <div class="row-total fw-bold text-muted small font-monospace pt-1">0.00</div>
               </div>
-              <div class="col-12 col-md-2 d-flex justify-content-end align-items-center mt-1">
+              <div class="col-6 col-md-2 d-flex justify-content-end align-items-center mt-1">
                 {% if item_form.DELETE %}
                   <div style="display:none">{{ item_form.DELETE }}</div>
                 {% endif %}

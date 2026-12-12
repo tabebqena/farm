@@ -1,8 +1,8 @@
 {% load i18n %}
 <div class="text-center mt-3">
   <small class="text-muted text-uppercase fw-bold">{% trans "Expected Direction" %}</small>
-  <div class="d-flex justify-content-center align-items-center gap-2 mt-1">
-    <span class="badge bg-light text-dark p-2 border">
+  <div class="d-flex justify-content-center align-items-center gap-2 mt-1 flex-wrap">
+    <span class="badge bg-light text-dark p-2 border text-break">
       {% if config.source == 'world' %}
         {% trans "External World" %}
       {% elif config.source == 'system' %}

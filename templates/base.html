@@ -177,6 +177,14 @@
           if (el.classList.contains('undismissable')) return
           setTimeout(function () { new bootstrap.Alert(el).close() }, 5000)
         })
+
+        // Autofocus desktop only: focusing a field on a phone pops the
+        // on-screen keyboard over a page the user just opened.
+        if (!window.matchMedia('(pointer: coarse)').matches) {
+          document.querySelectorAll('[data-autofocus-desktop]').forEach(function (el) {
+            el.focus()
+          })
+        }
       })
     </script>
   </body>

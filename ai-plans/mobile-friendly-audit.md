@@ -1,6 +1,6 @@
-# Mobile-friendly pass — Phase 0 baseline & Phase 1 shell
+# Mobile-friendly pass — Phases 0–2
 
-Status: **Phase 0 and Phase 1 implemented** (2026-12-12). Phases 2–6 remain.
+Status: **Phases 0, 1 and 2 implemented** (2026-12-12). Phases 3–6 remain.
 
 ## Goal and acceptance criteria
 
@@ -111,7 +111,47 @@ above (rendering unchanged on desktop).
 | Page | Owner |
 |---|---|
 | Entity list card header (7px) | Phase 3b |
-| Create-operation footer buttons (97px) | Phase 3d |
+| Generic form footer buttons — create operation, expense and birth forms (25–97px) | Phase 3d |
+
+## Phase 2 — shared components (implemented)
+
+Fixed once in the reusable pieces instead of per page.
+
+- **Pagination**: new [`templates/includes/pagination.html`](templates/includes/pagination.html)
+  replaces ten hand-rolled blocks. Links use Django's `{% querystring %}` tag,
+  so filters survive paging and `page` is replaced rather than duplicated
+  (this also fixes stock history's previously dropped filters). On phones the
+  first/last controls are hidden: five windowed page numbers plus
+  previous/next already fill a 360px screen at 44px targets. Notes and audit
+  use the compact previous / "Page x / y" / next variant.
+- **Navigation row**: related-view chips become a horizontally scrolling strip
+  below `lg` (`related-views-track`) instead of stacking; the Back button drops
+  its oversized `btn-lg` padding; long parent titles wrap.
+- **Create-form snippets**: quantity/price/total/remove columns rebalanced so
+  the item row fits 360px; expense category and amount fields go full-width
+  below `sm`; primary-entity and fund-balance blocks break long names; the
+  expected-direction badges wrap.
+- **Detail snippets**: invoice totals, settlement summary and repayment
+  summary tables gained `.table-responsive` wrappers (the last unwrapped
+  tables); card-header/footer action rows wrap on phones; repayment header
+  wraps beside its button.
+- **Searchable select**: tapping outside now closes the menu via
+  `pointerdown`; blur-close is deferred 150ms so an option tap on iOS lands
+  before the list disappears; mobile autocorrect/capitalisation is disabled;
+  options get 44px rows and the menu shrinks to `40vh` on phones; Escape and
+  blur share one restore path.
+- **Autofocus**: product/template pickers no longer use the `autofocus`
+  attribute; `data-autofocus-desktop` plus a check in `base.html` keeps the
+  desktop behaviour and stops the phone keyboard from opening on page load.
+
+### Phase 2 verification
+
+- `ui_tests.global.test_mobile` — 7 tests green, now also covering the expense
+  form, birth form, purchase detail, the populated pagination on page 2
+  (first/last hidden, filters preserved) and the overflow probe guard.
+- Pagination-related view suites (transactions, operation lists): 46 tests
+  green.
+- Existing desktop UI tests still green; `manage.py check` clean.
 
 ## How to run the mobile suite
 
@@ -129,12 +169,9 @@ FARM_UI_CHROME_PROFILE="$HOME/snap/chromium/common/oc-profile" \
 
 ## Remaining work
 
-- **Phase 2** — shared components: `navigation_row.html` chips, `form_field.html`,
-  create-form snippets, detail snippets (two unwrapped tables), a shared
-  pagination partial (page range is currently rendered in full, ~10 templates),
-  searchable-select/amount-input touch sizing, conditional `autofocus`.
 - **Phase 3** — page sweeps: auth/list pages, detail pages, forms and wizards
   (highest risk), report/table conversion via `_report_styles.html`.
-- **Phase 4** — JS/touch interactions (tap-outside close, cloned formset rows).
+- **Phase 4** — remaining JS/touch interactions (formset cloned rows,
+  note-collapse targets).
 - **Phase 5** — re-verify every page in Arabic RTL.
 - **Phase 6** — desktop screenshot diff, full mobile regression, release notes.

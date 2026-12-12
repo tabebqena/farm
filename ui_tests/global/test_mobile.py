@@ -43,6 +43,8 @@ class MobileLayoutUiTests(UiTestCase):
     KNOWN_OVERFLOW = {
         "entity list": "Phase 3b — entity_list.html card header flex row",
         "create operation form": "Phase 3d — generic_form.html footer buttons",
+        "expense create form": "Phase 3d — generic_form.html footer buttons",
+        "birth form": "Phase 3d — generic_form.html footer buttons",
     }
 
     # (label, route name, route args)
@@ -60,6 +62,9 @@ class MobileLayoutUiTests(UiTestCase):
         ("change password", "password_change", ()),
         ("audit activity", "audit_activity", ()),
         ("create operation form", "operation_create_view", ("__project__", "cash-withdrawal")),
+        ("expense create form", "expense_create_view", ("__project__",)),
+        ("birth form", "birth_create_view", ("__project__",)),
+        ("purchase detail", "operation_detail_view", ("__purchase_detail__",)),
         ("stock detail", "stock_detail", ("__project__",)),
         ("stock history", "stock_history", ("__project__",)),
         ("product detail", "product_detail", ("__product__",)),
@@ -136,6 +141,7 @@ class MobileLayoutUiTests(UiTestCase):
             "__product__": self.product.pk,
             "__template__": self.template.pk,
             "__purchase__": self.purchase.pk,
+            "__purchase_detail__": self.purchase.pk,
         }
         return tuple(lookup.get(a, a) for a in args)
 
@@ -253,3 +259,79 @@ class MobileLayoutUiTests(UiTestCase):
             "nav menu to expand",
         )
         self.assert_no_horizontal_overflow()
+
+
+class MobilePaginationUiTests(UiTestCase):
+    """The shared pagination partial on a phone, with enough rows to page."""
+
+    # app_operation.views.list paginates operations in batches of 25.
+    PAGE_SIZE = 25
+
+    def setUp(self):
+        super().setUp()
+        self.set_viewport(*MOBILE_VIEWPORT, mobile=True)
+        self.person = make_person("Pagination Person")
+        inject_person_fund(self.world, self.person, Decimal("2000.00"), self.officer)
+        for i in range(self.PAGE_SIZE + 5):
+            CashWithdrawalOperation(
+                source=self.person,
+                destination=self.world,
+                amount=Decimal("10.00"),
+                operation_type=OperationType.CASH_WITHDRAWAL,
+                date=date.today(),
+                description=f"Ledger row {i}",
+                officer=self.officer,
+            ).save()
+
+    def tearDown(self):
+        try:
+            self.reset_viewport()
+        finally:
+            super().tearDown()
+
+    def _page_items(self):
+        return self.driver.execute_script(
+            """
+            return [...document.querySelectorAll('.pagination .page-item')]
+              .filter(li => li.querySelector('.page-link'))
+              .map(li => ({
+                text: li.textContent.trim(),
+                display: getComputedStyle(li).display,
+                active: li.classList.contains('active'),
+                href: li.querySelector('a')
+                  ? li.querySelector('a').getAttribute('href')
+                  : null,
+              }));
+            """
+        )
+
+    def test_pagination_fits_and_preserves_filters(self):
+        """Page 2 fits, keeps filters in its links and hides first/last."""
+        self.login_as_officer()
+        self.driver.get(
+            self.absurl("operation_list_view", self.person.pk)
+            + "?date_from=2000-01-01&page=2"
+        )
+        self.assert_no_horizontal_overflow()
+
+        items = self._page_items()
+        self.assertTrue(items, "pagination did not render on the operation list")
+
+        # First/last controls are hidden on a phone; previous/next stay.
+        self.assertTrue(
+            any(item["display"] == "none" for item in items),
+            f"first/last controls not hidden on mobile: {items}",
+        )
+
+        links = [item for item in items if item["href"]]
+        self.assertTrue(links, f"pagination has no links: {items}")
+        for link in links:
+            self.assertIn("date_from=2000-01-01", link["href"], link)
+        self.assertTrue(
+            any("page=1" in (item["href"] or "") for item in items),
+            f"previous-page link missing: {items}",
+        )
+        self.assertTrue(
+            any(item["active"] for item in items),
+            f"current page not marked: {items}",
+        )

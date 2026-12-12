@@ -1,0 +1,86 @@
+{% load i18n %}
+{% comment %}
+Shared pagination control.
+
+Usage:
+    {% include 'includes/pagination.html' %}
+    {% include 'includes/pagination.html' with pagination_class='mt-2' %}
+    {% include 'includes/pagination.html' with pagination_simple=True pagination_size='pagination-sm' %}
+
+Optional parameters:
+    pagination_class  wrapper <nav> classes (default: mt-4)
+    pagination_label  aria-label for the <nav> (default: translated "Page navigation")
+    pagination_size   extra <ul> class, e.g. pagination-sm
+    pagination_simple True renders previous / "Page x / y" / next only
+
+Links are built with Django's {% querystring %} tag, so the current filters are
+preserved and the page parameter is replaced rather than duplicated.
+
+On phones the first/last controls are hidden: five windowed page numbers plus
+previous/next already fill a 360px screen at the 44px touch-target size.
+{% endcomment %}
+{% translate "Page navigation" as default_pagination_label %}
+{% if page_obj.has_other_pages %}
+  <nav aria-label="{{ pagination_label|default:default_pagination_label }}" class="{{ pagination_class|default:'mt-4' }}">
+    <ul class="pagination{% if pagination_size %} {{ pagination_size }}{% endif %} justify-content-center mb-0">
+      {% if pagination_simple %}
+        {% if page_obj.has_previous %}
+          <li class="page-item">
+            <a class="page-link" href="{% querystring page=page_obj.previous_page_number %}" aria-label="{% trans 'Previous page' %}"><span aria-hidden="true">&laquo;</span></a>
+          </li>
+        {% else %}
+          <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
+        {% endif %}
+        <li class="page-item disabled">
+          <span class="page-link">{% blocktrans with number=page_obj.number total=page_obj.paginator.num_pages %}Page {{ number }} / {{ total }}{% endblocktrans %}</span>
+        </li>
+        {% if page_obj.has_next %}
+          <li class="page-item">
+            <a class="page-link" href="{% querystring page=page_obj.next_page_number %}" aria-label="{% trans 'Next page' %}"><span aria-hidden="true">&raquo;</span></a>
+          </li>
+        {% else %}
+          <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
+        {% endif %}
+      {% else %}
+        {% if page_obj.has_previous %}
+          <li class="page-item d-none d-sm-block">
+            <a class="page-link" href="{% querystring page=1 %}" aria-label="{% trans 'First page' %}"><span aria-hidden="true">&laquo;&laquo;</span></a>
+          </li>
+          <li class="page-item">
+            <a class="page-link" href="{% querystring page=page_obj.previous_page_number %}" aria-label="{% trans 'Previous page' %}"><span aria-hidden="true">&laquo;</span></a>
+          </li>
+        {% else %}
+          <li class="page-item disabled d-none d-sm-block"><span class="page-link">&laquo;&laquo;</span></li>
+          <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
+        {% endif %}
+
+        {% for num in paginator.page_range %}
+          {% if page_obj.number == num %}
+            <li class="page-item active" aria-current="page">
+              <span class="page-link">
+                {{ num }}
+                <span class="visually-hidden">{% trans '(current)' %}</span>
+              </span>
+            </li>
+          {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
+            <li class="page-item">
+              <a class="page-link" href="{% querystring page=num %}">{{ num }}</a>
+            </li>
+          {% endif %}
+        {% endfor %}
+
+        {% if page_obj.has_next %}
+          <li class="page-item">
+            <a class="page-link" href="{% querystring page=page_obj.next_page_number %}" aria-label="{% trans 'Next page' %}"><span aria-hidden="true">&raquo;</span></a>
+          </li>
+          <li class="page-item d-none d-sm-block">
+            <a class="page-link" href="{% querystring page=paginator.num_pages %}" aria-label="{% trans 'Last page' %}"><span aria-hidden="true">&raquo;&raquo;</span></a>
+          </li>
+        {% else %}
+          <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
+          <li class="page-item disabled d-none d-sm-block"><span class="page-link">&raquo;&raquo;</span></li>
+        {% endif %}
+      {% endif %}
+    </ul>
+  </nav>
+{% endif %}

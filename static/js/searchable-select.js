@@ -48,6 +48,14 @@
     });
   }
 
+  /** Put the text input back to the select's current value. */
+  function restoreSelection(state) {
+    state.dirty = false;
+    state.input.value =
+      selectedValue(state.select) === '' ? '' : optionLabel(state.select);
+    state.input.setCustomValidity('');
+  }
+
   function setHighlight(state, index) {
     const items = Array.prototype.slice.call(
       state.menu.querySelectorAll('.searchable-select-option')
@@ -164,6 +172,8 @@
     input.type = 'text';
     input.className = 'form-control form-control-sm searchable-select-input';
     input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('autocapitalize', 'off');
     input.placeholder = placeholderFor(select);
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete', 'list');
@@ -228,19 +238,27 @@
 
       if (event.key === 'Escape') {
         event.preventDefault();
-        state.dirty = false;
-        input.value = selectedValue(select) === '' ? '' : optionLabel(select);
-        input.setCustomValidity('');
+        restoreSelection(state);
         closeMenu(state);
       }
     });
 
     input.addEventListener('blur', function () {
-      if (state.dirty) {
-        state.dirty = false;
-        input.value = selectedValue(select) === '' ? '' : optionLabel(select);
-        input.setCustomValidity('');
-      }
+      // A tap on an option may blur the input before the click lands (iOS in
+      // particular). Give the click a beat, then restore/close if focus truly
+      // left the widget.
+      window.setTimeout(function () {
+        if (document.activeElement === input) return;
+        restoreSelection(state);
+        closeMenu(state);
+      }, 150);
+    });
+
+    // Tapping anywhere outside closes the menu immediately, which also keeps
+    // the on-screen keyboard from staying open over a stale list.
+    document.addEventListener('pointerdown', function (event) {
+      if (state.shell.contains(event.target)) return;
+      restoreSelection(state);
       closeMenu(state);
     });
 
