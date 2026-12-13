@@ -1,8 +1,8 @@
-# Mobile-friendly pass — Phases 0–3c + table elimination
+# Mobile-friendly pass — Phases 0–3c + table elimination + 3d probe
 
 Status: **Phases 0, 1, 2, 3a–3c implemented** (2026-12-13); **all HTML tables
-converted to lists/cards** (2026-12-13, pending final verification).
-Remaining: 3d (forms/wizards), 4–6.
+converted to lists/cards**; **Phase 3d probed** (generic footer fixed).
+Remaining: 3d fixes (setup indicator, quick-consume widths, inputmode), 4–6.
 
 ## Goal and acceptance criteria
 
@@ -247,13 +247,32 @@ FARM_UI_CHROME_PROFILE="$HOME/snap/chromium/common/oc-profile" \
   .venv/bin/python manage.py test ui_tests.global.test_mobile --keepdb
 ```
 
+## Phase 3d probe (2026-12-13)
+
+Item 1 fixed; items 2–6 probed (measured, not yet fixed):
+
+- **Fixed**: generic-form footer (`generic_form.html`, plus its
+  `generic_edit_form.html` twin) wraps and grows buttons full-width on
+  phones. All three `KNOWN_OVERFLOW` entries (create/expense/birth) cleared.
+- **Probed & passing**: sale/purchase wizard drive-throughs (steps 1–3,
+  invoice, picker, add-item), movement form, deferred movement form, and 20
+  simple-form routes (person/project/contact/stakeholder/category/template
+  forms, evaluation, payment/repayment, adjustments, period close, generic
+  edit, reverse forms, settlement).
+- **Finding — project-setup indicator**: overflows to 472px on every step
+  (labels collide, steps 6–7 off-screen). Tracked in
+  `MobileLayoutUiTests.KNOWN_OVERFLOW` and
+  `MobileProjectSetupUiTests.KNOWN_OVERFLOW_STEPS`.
+- **Finding — setup Skip button 403s**: its JS creates a form without a CSRF
+  token. Pre-existing, unrelated to layout; probe drives Continue instead.
+- **Still open from the rescan**: quick-consume fixed pixel widths
+  (`stock_detail.html`), 6 number inputs missing `inputmode`, inline
+  `<style>` blocks in setup steps 2–3 / category bulk / template toggle.
+
 ## Remaining work
 
-- **Phase 3d** — forms and wizards: generic form footer, sale/purchase wizards
-  and add-item pages, payment/repayment and adjustment forms, the
-  inventory-movement `<table>` form, quick-consume, project-setup wizard.
-- **Phase 3e** — reports and dense tables via `_report_styles.html`
-  (5 unwrapped report tables, print CSS preserved).
+- **Phase 3d fixes** — setup step indicator, quick-consume widths, inputmode
+  batch, inline style blocks.
 - **Phase 4** — remaining JS/touch interactions (formset cloned rows,
   note-collapse targets).
 - **Phase 5** — re-verify every page in Arabic RTL.

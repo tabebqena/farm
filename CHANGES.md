@@ -15,6 +15,32 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — Generic-form footer fixed; Phase 3d probed
+
+### Fixed
+- The generic create/edit form footers
+  ([`generic_form.html`](apps/app_operation/templates/app_operation/generic_form.html),
+  [`generic_edit_form.html`](apps/app_operation/templates/app_operation/generic_edit_form.html))
+  wrap and grow their buttons full-width on phones instead of overflowing
+  (measured 25–97px). This clears the last three tracked mobile overflows
+  (create operation, expense, birth).
+
+### Added
+- Mobile probe coverage for Phase 3d: 20 simple-form routes, sale/purchase
+  wizard drive-throughs checked at every step (steps, invoice, picker,
+  add-item), the movement and deferred-movement forms, and a project-setup
+  drive-through (steps 1–7).
+
+### Findings (tracked, not yet fixed)
+- Project-setup step indicator overflows to 472px at 390px on every step —
+  recorded in `KNOWN_OVERFLOW` / `KNOWN_OVERFLOW_STEPS`.
+- The setup wizard's Skip button 403s (its JS form has no CSRF token) —
+  pre-existing, unrelated to layout.
+- Quick-consume fixed pixel widths and 6 number inputs missing `inputmode`
+  remain open items.
+
+---
+
 ## 2026-12-13 — All HTML tables converted to lists/cards
 
 Every app page table (39 of 41 `<table>` elements; the PDF export keeps its

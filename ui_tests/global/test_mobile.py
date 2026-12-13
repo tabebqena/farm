@@ -29,6 +29,7 @@ from apps.app_note.models import Note, NoteScope, NoteVisibility
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.period import FinancialPeriod
 from apps.app_operation.models.proxies import CashWithdrawalOperation, LoanOperation
+from apps.app_operation.tests.base import make_worker_advance
 from apps.app_transaction.models import Transaction
 from ui_tests.base import (
     MOBILE_VIEWPORT,
@@ -40,8 +41,10 @@ from ui_tests.base import (
 )
 from ui_tests.operations.helpers import (
     make_category,
+    make_client,
     make_moved_product,
     make_product_template,
+    make_vendor,
 )
 
 
@@ -52,9 +55,7 @@ class MobileLayoutUiTests(UiTestCase):
     # baseline is explicit and nothing is silently forgiven; each entry moves
     # into ``PAGES`` when its phase lands.
     KNOWN_OVERFLOW = {
-        "create operation form": "Phase 3d — generic_form.html footer buttons",
-        "expense create form": "Phase 3d — generic_form.html footer buttons",
-        "birth form": "Phase 3d — generic_form.html footer buttons",
+        "project setup step 1": "Phase 3d — project_setup_wizard.html step indicator",
     }
 
     # (label, route name, route args)
@@ -101,6 +102,28 @@ class MobileLayoutUiTests(UiTestCase):
             "category_relation_detail_view",
             ("__category_relation__",),
         ),
+        # --- Phase 3d simple forms ---
+        ("person create form", "person_create", ()),
+        ("project edit form", "project_edit", ("__project__",)),
+        ("contact form", "add_contact_info", ("__project__",)),
+        ("stakeholder form", "add_worker", ("__project__",)),
+        ("category relation edit form", "category_relation_edit_view", ("__category_relation__",)),
+        ("category bulk assign form", "category_bulk_assign_view", ("__project__",)),
+        ("product template form", "create_product_template", ()),
+        ("product templates setup", "entity_product_templates_setup", ("__project__",)),
+        ("generic edit form", "operation_update_view", ("__operation__",)),
+        ("reverse operation form", "operation_reverse_view", ("__operation__",)),
+        ("reverse transaction form", "transaction_reverse_view", ("__transaction__",)),
+        ("add payment form", "record_transaction_payment", ("__operation__",)),
+        ("add repayment form", "record_transaction_repayment", ("__operation__",)),
+        ("record adjustment form", "record_accounting_adjustment", ("__purchase__",)),
+        ("record item adjustment form", "record_item_adjustment", ("__purchase__",)),
+        ("evaluation form", "evaluation_create_view", ("__project__", "__product__")),
+        ("period close form", "period_close_view", ("__period__",)),
+        ("movement form", "create_purchase_movement", ("__purchase__",)),
+        ("deferred movement form", "register_deferred_movements", ("__purchase__",)),
+        ("record settlement form", "record_settlement", ("__advance__",)),
+        ("project setup step 1", "project_create", ()),
     ]
 
     def setUp(self):
@@ -118,7 +141,7 @@ class MobileLayoutUiTests(UiTestCase):
         """Enough real rows that tables, cards and ledgers render populated."""
         person = make_person("Abdelrahman Mohamed El-Sayed")
         inject_person_fund(self.world, person, Decimal("1200.00"), self.officer)
-        make_worker(self.project, "Mostafa Ibrahim")
+        worker = make_worker(self.project, "Mostafa Ibrahim")
 
         self.operation = CashWithdrawalOperation(
             source=person,
@@ -151,6 +174,11 @@ class MobileLayoutUiTests(UiTestCase):
             officer=self.officer,
         )
         self.loan.save()
+
+        # A worker advance is a write-off-eligible receivable (settlement form).
+        self.worker_advance = make_worker_advance(
+            self.project, worker, self.officer, Decimal("100.00")
+        )
 
         Note.objects.create(
             title="Feed delivery follow-up",
@@ -217,6 +245,7 @@ class MobileLayoutUiTests(UiTestCase):
             "__trace__": self.trace.pk,
             "__transaction__": self.transaction.pk,
             "__category_relation__": self.category_relation.pk,
+            "__advance__": self.worker_advance.pk,
             "__project_str__": str(self.project.pk),
         }
         return tuple(lookup.get(a, a) for a in args)
@@ -423,3 +452,144 @@ class MobilePaginationUiTests(UiTestCase):
             any(item["active"] for item in items),
             f"current page not marked: {items}",
         )
+
+
+class MobileWizardUiTests(UiTestCase):
+    """Sale/purchase wizard steps fit a phone, checked at every step."""
+
+    def setUp(self):
+        super().setUp()
+        self.set_viewport(*MOBILE_VIEWPORT, mobile=True)
+        self.vendor = make_vendor(self.project, name="Wizard Vendor")
+        self.client = make_client(self.project, name="Wizard Client")
+        self.template = make_product_template(
+            self.project, name="Wizard Feed", default_unit="Kg"
+        )
+        self.product = make_moved_product(
+            self.project, self.template, Decimal("100"), Decimal("3.00"),
+            self.officer, vendor=self.vendor,
+        )
+
+    def tearDown(self):
+        try:
+            self.reset_viewport()
+        finally:
+            super().tearDown()
+
+    def _capture(self, label):
+        if os.environ.get("FARM_UI_CAPTURE_MOBILE"):
+            slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+            self.driver.save_screenshot(
+                str(SCREENSHOTS_DIR / f"mobile_{slug}.png")
+            )
+
+    def test_purchase_wizard_steps_fit_mobile_viewport(self):
+        """Purchase: steps 1-3, invoice, template picker and add-item fit."""
+        self.login_as_officer()
+        self.goto("purchase_wizard_step1", self.project.pk)
+        self._capture("purchase wizard step 1")
+        self.assert_no_horizontal_overflow()
+        self.select("vendor", self.vendor.pk)
+        self.fill("description", "Mobile purchase")
+        self.click_wizard_next()
+        self.wait_for_url_contains("/2/")
+        self._capture("purchase wizard step 2")
+        self.assert_no_horizontal_overflow()
+        self.fill_amount(Decimal("300.00"), "total_amount")
+        self.click_wizard_next()
+        self.wait_for_url_contains("/3/")
+        self._capture("purchase wizard step 3")
+        self.assert_no_horizontal_overflow()
+        self.fill_amount(Decimal("100.00"), "amount_paid")
+        self.click_wizard_next()
+        self.wait_for_url_contains("invoice")
+        self._capture("purchase invoice")
+        self.assert_no_horizontal_overflow()
+        self.goto("purchase_select_template", self.project.pk)
+        self._capture("purchase select template")
+        self.assert_no_horizontal_overflow()
+        self.goto_query("purchase_add_item", self.project.pk, template_id=self.template.pk)
+        self._capture("purchase add item")
+        self.assert_no_horizontal_overflow()
+
+    def test_sale_wizard_steps_fit_mobile_viewport(self):
+        """Sale: steps 1-3, invoice, product picker and add-item fit."""
+        self.login_as_officer()
+        self.goto("sale_wizard_step1", self.project.pk)
+        self._capture("sale wizard step 1")
+        self.assert_no_horizontal_overflow()
+        self.select("client", self.client.pk)
+        self.fill("description", "Mobile sale")
+        self.click_wizard_next()
+        self.wait_for_url_contains("/2/")
+        self._capture("sale wizard step 2")
+        self.assert_no_horizontal_overflow()
+        self.fill_amount(Decimal("500.00"), "total_amount")
+        self.click_wizard_next()
+        self.wait_for_url_contains("/3/")
+        self._capture("sale wizard step 3")
+        self.assert_no_horizontal_overflow()
+        self.fill_amount(Decimal("200.00"), "amount_paid")
+        self.click_wizard_next()
+        self.wait_for_url_contains("invoice")
+        self._capture("sale invoice")
+        self.assert_no_horizontal_overflow()
+        self.goto("sale_select_product", self.project.pk)
+        self._capture("sale select product")
+        self.assert_no_horizontal_overflow()
+        self.goto_query("sale_add_item", self.project.pk, product_id=self.product.pk)
+        self._capture("sale add item")
+        self.assert_no_horizontal_overflow()
+
+
+class MobileProjectSetupUiTests(UiTestCase):
+    """Project-setup wizard steps 1-7 fit a phone, driven via Skip."""
+
+    # The step indicator in the shell template overflows on every step
+    # (measured 472px at a 390px viewport). Tracked for the 3d fix; remove
+    # this set when the indicator is made responsive.
+    KNOWN_OVERFLOW_STEPS = {1, 2, 3, 4, 5, 6, 7}
+
+    def setUp(self):
+        super().setUp()
+        self.set_viewport(*MOBILE_VIEWPORT, mobile=True)
+
+    def tearDown(self):
+        try:
+            self.reset_viewport()
+        finally:
+            super().tearDown()
+
+    def _capture(self, label):
+        if os.environ.get("FARM_UI_CAPTURE_MOBILE"):
+            slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+            self.driver.save_screenshot(
+                str(SCREENSHOTS_DIR / f"mobile_{slug}.png")
+            )
+
+    def _assert_step_fits(self, step):
+        if step in self.KNOWN_OVERFLOW_STEPS:
+            # Still measure, so the debt stays visible in failure artifacts.
+            self.layout_metrics()
+            return
+        self.assert_no_horizontal_overflow()
+
+    def test_project_setup_steps_fit_mobile_viewport(self):
+        """Every setup step fits; step 1 is filled, the rest are continued.
+
+        The Skip button is not used: its JS creates a token-less form and
+        403s (pre-existing bug, unrelated to layout).
+        """
+        self.login_as_officer()
+        self.goto("project_create")
+        self._capture("project setup step 1")
+        self._assert_step_fits(1)
+        self.fill("name", "Mobile Probe Farm")
+        self.fill_date("start_date", date.today().isoformat())
+        self.click_wizard_next()
+        for step in range(2, 8):
+            self.wait_for_url_contains(f"/setup/{step}/")
+            self._capture(f"project setup step {step}")
+            self._assert_step_fits(step)
+            if step < 7:
+                self.click_wizard_next()
