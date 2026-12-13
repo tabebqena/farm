@@ -15,6 +15,15 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — Full-page review screenshots
+
+- Review captures are now full-page (CDP `captureBeyondViewport`) instead
+  of viewport-only crops, and the login screen is shot before
+  authenticating (an authenticated visit redirects to the entity list,
+  which had silently replaced the mobile shots).
+
+---
+
 ## 2026-12-13 — Review screenshot capture for every screen
 
 ### Added

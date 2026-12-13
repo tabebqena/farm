@@ -14,6 +14,7 @@ Run serially (the UI suite is not parallel-safe), e.g.::
 
     .venv/bin/python manage.py test ui_tests.global.test_mobile --keepdb
 """
+import base64
 import os
 import re
 from datetime import date
@@ -63,7 +64,17 @@ def slugify(label):
 
 def save_review_shot(driver, kind, label):
     REVIEW_DIR.mkdir(parents=True, exist_ok=True)
-    driver.save_screenshot(str(REVIEW_DIR / f"{kind}_{slugify(label)}.png"))
+    path = REVIEW_DIR / f"{kind}_{slugify(label)}.png"
+    # Full-page capture: Page.captureScreenshot beyond the viewport, so
+    # long pages are reviewed whole instead of only their first screen.
+    try:
+        result = driver.execute_cdp_cmd(
+            "Page.captureScreenshot",
+            {"format": "png", "captureBeyondViewport": True},
+        )
+        path.write_bytes(base64.b64decode(result["data"]))
+    except Exception:
+        driver.save_screenshot(str(path))
 
 
 class MobileLayoutUiTests(UiTestCase):
@@ -280,8 +291,15 @@ class MobileLayoutUiTests(UiTestCase):
         """
         if not capture_all_enabled():
             self.skipTest("set FARM_UI_CAPTURE_ALL=1 to capture review screenshots")
+        # Login first, unauthenticated: an authenticated visit to /login/
+        # redirects to the entity list, which is not the login screen.
+        self.goto("login")
+        save_review_shot(self.driver, "mobile", "login")
+        self.reset_viewport()
+        self.goto("login")
+        save_review_shot(self.driver, "desktop", "login")
         self.login_as_officer()
-        pages = [("login", "login", ())] + list(self.PAGES)
+        pages = list(self.PAGES)
         for kind in ("desktop", "mobile"):
             if kind == "desktop":
                 self.reset_viewport()
@@ -291,6 +309,28 @@ class MobileLayoutUiTests(UiTestCase):
                 with self.subTest(kind=kind, page=label):
                     resolved = self._args(args)
                     self.goto(name, *resolved)
+                    # Settle before shooting: after a viewport switch the
+                    # first paint can lag the navigation (frames of the
+                    # login page bleeding into later shots).
+                    self.wait_for(
+                        lambda d: d.execute_script(
+                            "return document.readyState"
+                        )
+                        == "complete",
+                        "page load to complete",
+                    )
+                    if label != "login" and "/login" in self.driver.current_url:
+                        # Session dropped during the long loop; re-login and
+                        # retry this screen once.
+                        self.login_as_officer()
+                        self.goto(name, *resolved)
+                        self.wait_for(
+                            lambda d: d.execute_script(
+                                "return document.readyState"
+                            )
+                            == "complete",
+                            "page load to complete after re-login",
+                        )
                     save_review_shot(self.driver, kind, label)
 
     def test_authenticated_pages_fit_mobile_viewport(self):
