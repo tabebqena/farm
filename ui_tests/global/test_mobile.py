@@ -54,9 +54,7 @@ class MobileLayoutUiTests(UiTestCase):
     # Template-level overflow that belongs to a later phase. Kept here so the
     # baseline is explicit and nothing is silently forgiven; each entry moves
     # into ``PAGES`` when its phase lands.
-    KNOWN_OVERFLOW = {
-        "project setup step 1": "Phase 3d — project_setup_wizard.html step indicator",
-    }
+    KNOWN_OVERFLOW = {}
 
     # (label, route name, route args)
     PAGES = [
@@ -124,6 +122,7 @@ class MobileLayoutUiTests(UiTestCase):
         ("deferred movement form", "register_deferred_movements", ("__purchase__",)),
         ("record settlement form", "record_settlement", ("__advance__",)),
         ("project setup step 1", "project_create", ()),
+        ("admin index", "admin:index", ()),
     ]
 
     def setUp(self):
@@ -377,6 +376,153 @@ class MobileLayoutUiTests(UiTestCase):
         )
         self.assert_no_horizontal_overflow()
 
+    # ------------------------------------------------------------------
+    # Phase 4: touch interactions driven on the phone viewport
+    # ------------------------------------------------------------------
+
+    def test_expense_formset_add_row_on_mobile(self):
+        """Cloning an expense line row works with touch-sized controls."""
+        self.login_as_officer()
+        self.goto("expense_create_view", self.project.pk)
+        before = len(self.driver.find_elements(By.CSS_SELECTOR, ".line-row"))
+        self.assertGreaterEqual(before, 1)
+        self.driver.find_element(By.ID, "add-line-row").click()
+        self.wait_for(
+            lambda d: len(d.find_elements(By.CSS_SELECTOR, ".line-row")) == before + 1,
+            "expense line row to be cloned",
+        )
+        self.assert_no_horizontal_overflow()
+
+    def test_invoice_formset_add_row_on_mobile(self):
+        """Cloning an invoice item row works on the consumption form."""
+        self.login_as_officer()
+        self.goto("operation_create_view", self.project.pk, "consumption")
+        before = len(self.driver.find_elements(By.CSS_SELECTOR, ".item-row"))
+        self.assertGreaterEqual(before, 1)
+        self.driver.find_element(By.ID, "add-item-row").click()
+        self.wait_for(
+            lambda d: len(d.find_elements(By.CSS_SELECTOR, ".item-row")) == before + 1,
+            "invoice item row to be cloned",
+        )
+        self.assert_no_horizontal_overflow()
+
+    def test_amount_stepper_on_mobile(self):
+        """The + stepper raises the amount by one step on touch."""
+        self.login_as_officer()
+        self.goto("operation_create_view", self.project.pk, "cash-withdrawal")
+        hidden = self.driver.find_element(By.NAME, "amount")
+        before = Decimal(hidden.get_attribute("value") or "0")
+        self.driver.find_element(
+            By.CSS_SELECTOR, ".amount-input-group .amount-btn-plus"
+        ).click()
+        self.wait_for(
+            lambda d: Decimal(
+                d.find_element(By.NAME, "amount").get_attribute("value") or "0"
+            )
+            > before,
+            "amount to increase after tapping +",
+        )
+
+    def test_searchable_select_tap_on_mobile(self):
+        """Typing filters the category dropdown and tapping selects it."""
+        self.login_as_officer()
+        self.goto("expense_create_view", self.project.pk)
+        text_input = self.driver.find_element(
+            By.CSS_SELECTOR, ".searchable-select-input"
+        )
+        self.driver.execute_script(
+            "arguments[0].scrollIntoView({block:'center'});"
+            "arguments[0].focus(); arguments[0].click();",
+            text_input,
+        )
+        text_input.send_keys("Fee")
+        self.wait_for(
+            lambda d: bool(
+                d.find_elements(By.CSS_SELECTOR, ".searchable-select-option")
+            ),
+            "filtered options to appear",
+        )
+        option = self.driver.find_element(
+            By.CSS_SELECTOR, ".searchable-select-option"
+        )
+        self.driver.execute_script("arguments[0].click()", option)
+        self.wait_for(
+            lambda d: bool(
+                d.execute_script(
+                    "return document.querySelector("
+                    "'select[data-searchable]').value"
+                )
+            ),
+            "native select to hold a value after tapping an option",
+        )
+
+    def test_note_collapse_on_mobile(self):
+        """'Show more' expands the remainder of a truncated note."""
+        self.login_as_officer()
+        self.goto("note_list")
+        toggle = self.driver.find_element(By.CSS_SELECTOR, ".note-toggle")
+        target_id = toggle.get_attribute("href").split("#")[-1]
+        toggle.click()
+        self.wait_for(
+            lambda d: "show"
+            in (
+                d.find_element(By.ID, target_id).get_attribute("class") or ""
+            ).split(),
+            "note remainder to expand",
+        )
+
+    # ------------------------------------------------------------------
+    # Phase 6: narrowest viewport, error page, print
+    # ------------------------------------------------------------------
+
+    def test_pages_fit_320px_viewport(self):
+        """Key pages also fit a 320px-wide phone.
+
+        Admin is skipped here: the test harness does not serve Django
+        admin's static CSS, so its unstyled layout overflows spuriously
+        (it passes at 390px and is styled correctly in deployment).
+        """
+        self.login_as_officer()
+        self.set_viewport(320, 700, mobile=True)
+        for label, name, args in self.PAGES:
+            if label == "admin index":
+                continue
+            with self.subTest(page=label):
+                self.goto(name, *self._args(args))
+                self.assert_no_horizontal_overflow()
+
+    def test_404_page_fits_mobile_viewport(self):
+        """The custom 404 page fits the phone viewport."""
+        self.login_as_officer()
+        self.driver.get(self.live_server_url + "/en/entities/99999999/")
+        self.assert_no_horizontal_overflow()
+
+    def test_report_print_media_matches_screen(self):
+        """Print emulation hides the nav and keeps the report grid."""
+        self.login_as_officer()
+        self.goto("balance_sheet", self.project.pk)
+        self.driver.execute_cdp_cmd(
+            "Emulation.setEmulatedMedia", {"media": "print"}
+        )
+        try:
+            topnav_display = self.driver.execute_script(
+                "return getComputedStyle(document.getElementById('topnav')).display"
+            )
+            self.assertEqual(topnav_display, "none")
+            self.assertTrue(
+                self.driver.find_element(
+                    By.CSS_SELECTOR, ".report-list"
+                ).is_displayed()
+            )
+            if os.environ.get("FARM_UI_CAPTURE_MOBILE"):
+                self.driver.save_screenshot(
+                    str(SCREENSHOTS_DIR / "mobile_print_balance.png")
+                )
+        finally:
+            self.driver.execute_cdp_cmd(
+                "Emulation.setEmulatedMedia", {"media": ""}
+            )
+
 
 class MobilePaginationUiTests(UiTestCase):
     """The shared pagination partial on a phone, with enough rows to page."""
@@ -545,10 +691,8 @@ class MobileWizardUiTests(UiTestCase):
 class MobileProjectSetupUiTests(UiTestCase):
     """Project-setup wizard steps 1-7 fit a phone, driven via Skip."""
 
-    # The step indicator in the shell template overflows on every step
-    # (measured 472px at a 390px viewport). Tracked for the 3d fix; remove
-    # this set when the indicator is made responsive.
-    KNOWN_OVERFLOW_STEPS = {1, 2, 3, 4, 5, 6, 7}
+    # Empty now that the indicator hides its labels below `sm` (Phase 3d fix).
+    KNOWN_OVERFLOW_STEPS = set()
 
     def setUp(self):
         super().setUp()
@@ -593,3 +737,53 @@ class MobileProjectSetupUiTests(UiTestCase):
             self._assert_step_fits(step)
             if step < 7:
                 self.click_wizard_next()
+
+
+class MobileRtlUiTests(UiTestCase):
+    """Key pages fit a phone in Arabic (RTL), where labels run longer."""
+
+    PAGES = [
+        ("entity list", "entity_list", ()),
+        ("entity detail", "entity_detail", ("__project__",)),
+        ("operation list", "operation_list_view", ("__project__",)),
+        ("payables", "entity_payables_list", ("__project__",)),
+        ("balance sheet", "balance_sheet", ("__project__",)),
+        ("income statement", "income_statement", ("__project__",)),
+        ("create operation form", "operation_create_view", ("__project__", "cash-withdrawal")),
+        ("notes", "note_list", ()),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.set_viewport(*MOBILE_VIEWPORT, mobile=True)
+
+    def tearDown(self):
+        try:
+            self.reset_viewport()
+        finally:
+            super().tearDown()
+
+    def _ar_url(self, name, args):
+        resolved = tuple(
+            self.project.pk if a == "__project__" else a for a in args
+        )
+        path = reverse(name, args=resolved)
+        self.assertTrue(path.startswith("/en/"), path)
+        return self.live_server_url + "/ar" + path[3:]
+
+    def test_arabic_pages_fit_mobile_viewport(self):
+        """Arabic pages are RTL and fit the phone viewport."""
+        self.login_as_officer()
+        for label, name, args in self.PAGES:
+            with self.subTest(page=label):
+                self.driver.get(self._ar_url(name, args))
+                direction = self.driver.execute_script(
+                    "return document.documentElement.dir"
+                )
+                self.assertEqual(direction, "rtl", f"{label} is not RTL")
+                if os.environ.get("FARM_UI_CAPTURE_MOBILE"):
+                    slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+                    self.driver.save_screenshot(
+                        str(SCREENSHOTS_DIR / f"mobile_ar_{slug}.png")
+                    )
+                self.assert_no_horizontal_overflow()

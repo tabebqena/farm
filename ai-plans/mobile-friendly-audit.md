@@ -1,8 +1,10 @@
-# Mobile-friendly pass — Phases 0–3c + table elimination + 3d probe
+# Mobile-friendly pass — complete (Phases 0–6)
 
-Status: **Phases 0, 1, 2, 3a–3c implemented** (2026-12-13); **all HTML tables
-converted to lists/cards**; **Phase 3d probed** (generic footer fixed).
-Remaining: 3d fixes (setup indicator, quick-consume widths, inputmode), 4–6.
+Status: **Complete** (2026-12-13). Phases 0–2, 3a–3e (3e via table
+elimination), 4 (touch interactions), 5 (Arabic RTL) and 6 (320px, admin,
+404, print) implemented and verified. The only remaining mobile-suite debt
+is none; the only known UI-suite failure is the pre-existing consumption
+test (empty product choices at HEAD, unrelated to layout).
 
 ## Goal and acceptance criteria
 
@@ -269,11 +271,30 @@ Item 1 fixed; items 2–6 probed (measured, not yet fixed):
   (`stock_detail.html`), 6 number inputs missing `inputmode`, inline
   `<style>` blocks in setup steps 2–3 / category bulk / template toggle.
 
-## Remaining work
+## Phase 3d fixes + Phases 4–6 (implemented, 2026-12-13)
 
-- **Phase 3d fixes** — setup step indicator, quick-consume widths, inputmode
-  batch, inline style blocks.
+- **Setup indicator**: labels hidden below `sm`, segments `min-width: 0` —
+  fits 390px and 320px. The Skip button's JS now carries the CSRF token
+  (was 403ing). The duplicated inline `<style>` blocks (setup steps 2–3,
+  category bulk, template toggle) moved to `main.css`.
+- **Quick-consume**: fixed pixel widths replaced by a flexible wrapping
+  form (`.quick-consume-form`); `inputmode="decimal"` added there and to
+  `record_item_adjustment` (×2), deferred movement, and category max-limit.
+- **Phase 4 interactions** (driven on mobile): expense/invoice formset row
+  cloning, amount stepper, searchable-select type-and-tap, note
+  show-more collapse.
+- **Phase 5 RTL**: Arabic pages (list, detail, ledgers, reports, generic
+  form, notes) verified `dir=rtl` with no overflow at 390px.
+- **Phase 6**: all probed pages also fit at **320px** (seven footer/header
+  wraps fixed from that probe: entity detail header, stock-history badges,
+  project/template form footers, category-edit footer, templates list
+  header, reverse mirror-effect rows); custom 404 fits; report print
+  emulation hides the nav and keeps the grid; admin passes at 390px
+  (skipped at 320px — the harness does not serve admin static CSS).
+
+## Remaining work (none for the mobile pass)
+
 - **Phase 4** — remaining JS/touch interactions (formset cloned rows,
-  note-collapse targets).
-- **Phase 5** — re-verify every page in Arabic RTL.
+  note-collapse targets). *(done above)*
+- **Phase 5** — re-verify every page in Arabic RTL. *(done above)*
 - **Phase 6** — desktop screenshot diff, full mobile regression, release notes.

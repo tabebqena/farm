@@ -64,7 +64,7 @@
                   <label class="form-label fw-bold">{% trans 'Budget Limit ($)' %}</label>
                   <div class="input-group">
                     <span class="input-group-text bg-light">{{ currency }}</span>
-                    <input type="number" step="0.0001" name="max_limit" class="form-control" value="{{ relation.max_limit }}" required />
+                    <input type="number" step="0.0001" inputmode="decimal" name="max_limit" class="form-control" value="{{ relation.max_limit }}" required />
                   </div>
                   <div class="form-text">
                     {% trans 'Set to 0.00 for unlimited.' %}
@@ -79,7 +79,7 @@
                 {% endif %}
               </div>
 
-              <div class="mt-5 d-flex justify-content-between align-items-center border-top pt-4">
+              <div class="mt-5 d-flex flex-wrap justify-content-between align-items-center gap-2 border-top pt-4">
                 <div>
                   <a href="{% url 'entity_detail' parent.id %}" class="btn btn-link text-muted text-decoration-none fw-bold"><i class="bi bi-arrow-left me-1"></i> {% trans 'Back to Project' %}</a>
                   {% if relation.is_active %}
@@ -88,7 +88,7 @@
                     <button type="button" class="btn btn-outline-success fw-bold" onclick="document.getElementById('id_action').value='activate'; document.getElementById('category-edit-form').submit();"><i class="bi bi-activity me-1"></i> {% trans 'Activate' %}</button>
                   {% endif %}
                 </div>
-                <button type="submit" class="btn btn-secondary btn-lg px-5 fw-bold shadow">{% trans 'Save Changes' %}</button>
+                <button type="submit" class="btn btn-secondary btn-lg px-5 fw-bold shadow flex-grow-1 flex-sm-grow-0">{% trans 'Save Changes' %}</button>
               </div>
             </form>
           </div>

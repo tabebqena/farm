@@ -84,7 +84,7 @@
           {# Quantity ─────────────────── #}
           <div class="mb-3">
             <label for="{{ form.quantity.id_for_label }}" class="form-label">{% trans 'Quantity' %}</label>
-            <input type="number" name="{{ form.quantity.html_name }}" id="{{ form.quantity.id_for_label }}" class="form-control {% if form.quantity.errors %}is-invalid{% endif %}" step="0.01" min="0.01" placeholder="{% trans 'e.g. 10' %}" value="{{ form.quantity.value|default:'' }}" />
+            <input type="number" name="{{ form.quantity.html_name }}" id="{{ form.quantity.id_for_label }}" class="form-control {% if form.quantity.errors %}is-invalid{% endif %}" step="0.01" min="0.01" inputmode="decimal" placeholder="{% trans 'e.g. 10' %}" value="{{ form.quantity.value|default:'' }}" />
             {% if form.quantity.errors %}
               <div class="invalid-feedback">
                 {% for error in form.quantity.errors %}

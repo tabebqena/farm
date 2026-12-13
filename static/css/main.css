@@ -489,6 +489,35 @@ body {
     min-width: 0;
 }
 
+/* Selectable option cards (setup wizard, category bulk, template toggle).
+   Moved here from four identical inline <style> blocks. */
+.category-option:hover,
+.template-option:hover {
+    background-color: #fdfdfd;
+    border-color: #0d6efd44 !important;
+}
+
+.category-option .form-check-input:checked ~ .form-check-label .fw-bold,
+.template-option .form-check-input:checked ~ .form-check-label .fw-bold {
+    color: #0d6efd;
+}
+
+.cursor-pointer {
+    cursor: pointer;
+}
+
+/* Quick-consume inline form on the stock card: fields share the row on
+   desktop and wrap to comfortable widths on phones (replaces fixed
+   inline pixel widths). */
+.quick-consume-form > * {
+    flex: 1 1 150px;
+}
+
+.quick-consume-form input {
+    width: 100%;
+    min-width: 0;
+}
+
 .ls-wide {
     letter-spacing: 0.05em;
 }

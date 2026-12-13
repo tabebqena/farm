@@ -137,10 +137,10 @@
             </div>
             {% endif %}
 
-            <div class="d-flex gap-2 justify-content-end border-top pt-4">
+            <div class="d-flex flex-wrap gap-2 justify-content-end border-top pt-4">
                 <a href="{% if is_edit %}{% url 'entity_detail' entity.pk %}{% else %}{% url 'entity_list' %}{% endif %}"
-                   class="btn btn-light px-4">{% trans "Cancel" %}</a>
-                <button type="submit" class="btn btn-primary px-5 fw-bold shadow-sm">
+                   class="btn btn-light px-4 flex-grow-1 flex-sm-grow-0">{% trans "Cancel" %}</a>
+                <button type="submit" class="btn btn-primary px-5 fw-bold shadow-sm flex-grow-1 flex-sm-grow-0">
                     {% if is_edit %}{% trans "Save Changes" %}{% else %}{% trans "Create Project" %}{% endif %}
                 </button>
             </div>

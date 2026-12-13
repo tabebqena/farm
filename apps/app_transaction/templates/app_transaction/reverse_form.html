@@ -38,7 +38,7 @@
 
                 <div class="col-12 mt-2">
                   <small class="text-muted d-block text-uppercase" style="font-size: 0.7rem;">{% trans "Flow Direction" %}</small>
-                  <div class="d-flex justify-content-between align-items-center mt-1">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-1">
                     <span class="badge bg-secondary">{{ transaction.source.name }}</span>
                     <i class="bi bi-arrow-right text-danger"></i>
                     <span class="badge bg-secondary">{{ transaction.target.name }}</span>
@@ -47,7 +47,7 @@
 
                 <div class="col-12 mt-2">
                   <small class="text-muted d-block text-uppercase" style="font-size: 0.7rem;">{% trans "Reversal Direction (swapped)" %}</small>
-                  <div class="d-flex justify-content-between align-items-center mt-1">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-1">
                     <span class="badge bg-secondary">{{ transaction.target.name }}</span>
                     <i class="bi bi-arrow-right text-success"></i>
                     <span class="badge bg-secondary">{{ transaction.source.name }}</span>

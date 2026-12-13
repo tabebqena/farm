@@ -15,6 +15,40 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — Mobile-friendly pass complete (3d fixes, touch, RTL, 320px)
+
+### Fixed
+- Project-setup step indicator fits phones (labels hidden below `sm`,
+  segments shrink); its Skip button no longer 403s (the JS-created form
+  now carries the CSRF token).
+- Quick-consume form fields wrap flexibly instead of fixed pixel widths;
+  `inputmode="decimal"` added to quick-consume, item-adjustment, deferred
+  movement, and category-limit inputs.
+- Seven 320px overflows: entity-detail header/actions, stock-history
+  summary badges, project/template form footers, category-edit footer,
+  templates-list header, and reverse mirror-effect rows now wrap.
+- Duplicated inline `<style>` blocks (option cards) consolidated into
+  [`main.css`](static/css/main.css).
+
+### Added
+- Phase 4 coverage: formset row cloning, amount stepper, searchable-select
+  tap-to-select, and note collapse driven on a phone viewport.
+- Phase 5 coverage: Arabic (RTL) pages verified at 390px.
+- Phase 6 coverage: all probed pages at 320px, custom 404, report print
+  emulation, and the Django admin index at 390px.
+
+### Fixed (test harness)
+- `click_submit()` now skips the generic form's "Record & add another"
+  button (added Nov 9), which redirected back to the create form and broke
+  every generic-form UI flow; together with the earlier balance-assertion
+  repair, the purchase/sale/birth/death/expense/one-shot/payable UI flows
+  pass again. The expense test also now fills its expense-lines row (the
+  form gained a lines formset after the test was written). The consumption
+  UI test still fails at HEAD for an unrelated server-side reason (empty
+  product choices).
+
+---
+
 ## 2026-12-13 — Generic-form footer fixed; Phase 3d probed
 
 ### Fixed

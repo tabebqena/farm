@@ -34,7 +34,10 @@ class ExpenseUiTests(UiTestCase):
         self.login_as_officer()
         self.goto("operation_create_view", self.project.pk, "expense")
         self.select("category", cat.pk)
-        self.fill_amount(f"{amount:.2f}")
+        # The expense is recorded as lines; the total is their sum.
+        self.fill("lines-0-description", "UI expense")
+        self.select("lines-0-category", cat.pk)
+        self.fill_amount(amount, "lines-0-amount")
         self.fill("description", "UI expense")
         self.click_submit()
         self.wait_for_url_contains("detail")

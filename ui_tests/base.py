@@ -489,11 +489,15 @@ class UiTestCase(LiveServerTestCase):
         text_clause = (
             f" and contains(normalize-space(.), {button_text!r})" if button_text else ""
         )
+        # The generic create form's first submit is "Record & add another",
+        # which redirects back to the create form; the default submit the
+        # clause helpers expect is the plain Record/Save button after it.
+        name_clause = "" if button_text else " and not(@name='save_and_add_another')"
         xpath = (
             "//main[@id='main-content']"
             "//form[not(contains(@action, 'setlang'))]"
             "//button[@type='submit'"
-            f"{text_clause}]"
+            f"{text_clause}{name_clause}]"
         )
         el = self.driver.find_element(By.XPATH, xpath)
         self.driver.execute_script(

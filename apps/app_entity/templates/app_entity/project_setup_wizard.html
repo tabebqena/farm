@@ -24,13 +24,13 @@
         <div class="d-flex justify-content-between align-items-center mb-3">
           {% for step_num in step_nums %}
             {% with step_name=step_labels|get_item:step_num|get_item:'name' %}
-              <div class="text-center flex-grow-1">
+              <div class="text-center flex-grow-1 min-w-0">
                 <div class="step-circle {% if step_num == step %}active{% elif step_num < step %}completed{% endif %}"
                      style="margin: 0 auto 0.5rem; width: 40px; height: 40px; border-radius: 50%; background: {% if step_num == step %}#0d6efd{% elif step_num < step %}#198754{% else %}#e9ecef{% endif %}; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold;">{{ step_num }}</div>
-                <small class="text-muted d-block">{{ step_name }}</small>
+                <small class="text-muted d-none d-sm-block">{{ step_name }}</small>
               </div>
               {% if not forloop.last %}
-                <div style="flex: 0.5; border-top: 2px solid {% if step_num < step %}#198754{% else %}#e9ecef{% endif %}; margin-top: 20px;"></div>
+                <div style="flex: 0.5; min-width: 0; border-top: 2px solid {% if step_num < step %}#198754{% else %}#e9ecef{% endif %}; margin-top: 20px;"></div>
               {% endif %}
             {% endwith %}
           {% endfor %}
@@ -101,6 +101,8 @@
         const form = document.createElement('form')
         form.method = 'POST'
         form.action = window.location.href
+        const token = skipForm.querySelector('[name="csrfmiddlewaretoken"]')
+        if (token) form.appendChild(token.cloneNode(true))
         document.body.appendChild(form)
         form.submit()
       })
