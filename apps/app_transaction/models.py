@@ -34,7 +34,6 @@ if typing.TYPE_CHECKING:
 
     from apps.app_entity.models import Entity
 # TODO use database level constrains for dataintegrity.
-# TODO add finiancial period closing
 # TODO : "Financial Statement" method
 # TODO: Integrity check method
 
@@ -150,7 +149,14 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         return super().save(*args, **kwargs)
 
     def clean(self) -> None:
-        """Require distinct source and target funds."""
+        """Require distinct source/target funds and a writable entry date.
+
+        The floor/lock check is the ledger-level backstop: every transaction
+        (direct, admin, or created by an operation flow) must be dated
+        on/after both funds' start dates and after their books-lock dates.
+        Only creations and date changes are checked, so metadata saves and
+        soft deletes of historical rows are unaffected.
+        """
         logger.debug(
             f"Transaction.clean() | type={self.type} | source={self.source} | "
             f"target={self.target} | amount={float(self.amount)}"
@@ -161,6 +167,18 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
                 f"target={self.target}"
             )
             raise ValidationError(_("Source and target funds must be different."))
+        if self._state.adding:
+            for entity in (self.source, self.target):
+                entity.validate_writable_date(self.date)
+        elif self.pk and self.date is not None:
+            original_date = (
+                type(self).all_objects.only("date").get(pk=self.pk).date
+            )
+            if original_date != self.date:
+                for entity in (self.source, self.target):
+                    entity.validate_writable_date(
+                        self.date, old_value=original_date
+                    )
         logger.debug("Transaction validation passed")
         return super().clean()
 

@@ -88,7 +88,7 @@ The tables below **register every file that implements this operation**. The spe
 |---------|-------------------|
 | Balance derived from payment-type txs (`LOAN_PAYMENT`, `LOAN_REPAYMENT`) | `Entity.balance_at` |
 | Real (non-virtual) funds balance-checked | `Entity.can_pay` |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 View / UI layer
 
@@ -184,8 +184,7 @@ Entry points: model `LoanOperation.save()` (tests) or `Operation.create()` (view
 | VC7 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `LoanCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | VC8 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `LoanCreateTest.test_officer_user_must_be_staff` |
 | VC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `LoanCreateTest.test_officer_must_be_active` |
-| VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| VC10 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC12 | Balance exempt at create | issuance is unguarded; balance check deferred to each disbursement | never fails at create | — | `check_balance_on_payment=True` (only at pay) | `LoanCreateTest.test_check_balance_on_payment_is_enabled` (guard deferred to pay) |
 | VC13 | Tx entity-type contract | both sides non-virtual (Person or Project) | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC14 | Tx operation-type allowed | document is `LOAN` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
@@ -216,7 +215,7 @@ Entry point: model `op.create_payment_transaction(amount, officer, date)` or vie
 | VP2 | Amount > 0 | `amount > 0` | `ValidationError` | `"The amount should be more than 0"` | `validate_settlement_amount` | shared engine (`LoanDisbursementTest` positive-path) |
 | VP3 | Amount ≤ remaining | `amount <= amount_remaining_to_settle` | `ValidationError` | `"The paid amount %(amount)s exceeds the remaining: %(remaining)s"` | `validate_settlement_amount` | over-payment guard (shared engine — `ExpensePaymentTest.test_payment_exceeding_operation_amount_raises_validation_error`) |
 | VP4 | Partial disbursements allowed | unlimited (`max_payment_transaction_count=-1`) | never fails | — | | `LoanDisbursementTest.test_multiple_payment_disbursements_allowed` |
-| VP5 | Closed-period guard on payment date | governing period open on `date` | `ValidationError` | `"Cannot record a payment dated within a closed financial period."` | `create_payment_transaction()` | shared period suite (`DownstreamClosedPeriodGuardTest.test_payment_rejected_in_closed_period`) |
+| VP5 | Payment date writable for both funds | `date` on/after both funds' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `create_payment_transaction()` + `Transaction.clean` | `DownstreamEntryDateGuardTest.test_payment_rejected_in_locked_zone` |
 
 #### 5.2.2 Success effects
 
@@ -242,7 +241,7 @@ Entry point: model `op.create_repayment_transaction(amount, officer, date)` or v
 | VRp1 | Amount > 0 | `amount > 0` | `ValidationError` | `"The amount should be more than 0"` | `validate_repayement_amount` | `LoanRepaymentTest.test_zero_repayment_raises_validation_error` |
 | VRp2 | Amount ≤ remaining | `amount <= amount_remaining_to_repay` | `ValidationError` | `"The paid amount %(amount)s exceeds the remaining: %(remaining)s"` | `validate_repayement_amount` | `LoanRepaymentTest.test_repayment_exceeding_remaining_balance_raises_validation_error` · `test_partial_repayment_then_over_repayment_raises_validation_error` |
 | VRp3 | Capped by disbursed amount | `amount <= repayable_amount == min(total, amount_settled)` | `ValidationError` | same as VRp2 | `repayable_amount` | `LoanRepaymentTest.test_repayment_blocked_when_no_disbursement` · `test_amount_remaining_to_repay_reflects_disbursed_cap` · `test_repayment_cannot_exceed_total_disbursed` |
-| VRp4 | Closed-period guard on repayment date | governing period open on `date` | `ValidationError` | `"Cannot record a repayment dated within a closed financial period."` | `create_repayment_transaction()` | shared period suite (`DownstreamClosedPeriodGuardTest.test_repayment_rejected_in_closed_period`) |
+| VRp4 | Repayment date writable for both funds | `date` on/after both funds' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `create_repayment_transaction()` + `Transaction.clean` | `DownstreamEntryDateGuardTest.test_repayment_rejected_in_locked_zone` |
 
 #### 5.3.2 Success effects
 
@@ -308,14 +307,13 @@ Entry point: model `op.reverse(officer, date, reason)` or view `operation_revers
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source creditor** (`_source_role = "url"`) — `Operation.period_entity`.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC11).
-- New operations dated inside a **closed** period are rejected (VC10) — `is_date_in_closed_period`.
-- **Pay and repay** transactions are also rejected if dated inside a closed period of the governing entity (VP5, VRp4).
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source creditor** (`_source_role = "url"`) — `Operation.url_entity`.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- **Pay and repay** transactions are also rejected if dated before either fund's start date or inside its books-lock zone (VP5, VRp4).
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -348,15 +346,15 @@ Entry point: model `op.reverse(officer, date, reason)` or view `operation_revers
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source person| project · VC2 dest person |project · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance exempt at create · VC13 tx entity-type (non-virtual both) · VC14 tx op-type (Loan) · VC15 source≠dest
+**create — validation:** VC1 source person| project · VC2 dest person |project · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 balance exempt at create · VC13 tx entity-type (non-virtual both) · VC14 tx op-type (Loan) · VC15 source≠dest
 
 **create — effects:** SC1 issuance tx · SC2 direction creditor→debtor · SC3 amount matches · SC4 no payment at save · SC5 no balance effect · SC6 not repayable pre-disbursement · SC7 creditor/debtor aliases · SC8 person|project either side
 
-**pay — validation:** VP1 balance per disbursement · VP2 amount>0 · VP3 amount≤remaining · VP4 partial allowed · VP5 not closed-period
+**pay — validation:** VP1 balance per disbursement · VP2 amount>0 · VP3 amount≤remaining · VP4 partial allowed · VP5 writable entry date
 
 **pay — effects:** SP1 `LOAN_PAYMENT` created · SP2 direction creditor→debtor · SP3 creditor ▼ · SP4 debtor ▲ · SP5 debtor payables ▲ · SP6 creditor receivables ▲ · SP7 other buckets zero · SP8 amount_settled ↑
 
-**repay — validation:** VRp1 amount>0 · VRp2 amount≤remaining · VRp3 capped by disbursed · VRp4 not closed-period
+**repay — validation:** VRp1 amount>0 · VRp2 amount≤remaining · VRp3 capped by disbursed · VRp4 writable entry date
 
 **repay — effects:** SRp1 `LOAN_REPAYMENT` created · SRp2 direction debtor→creditor · SRp3 debtor ▼ · SRp4 creditor ▲ · SRp5 debtor payables ▼ · SRp6 creditor receivables ▼ · SRp7 remaining ▼ · SRp8 multiple accumulate · SRp9 full → fully repayed · SRp10 differential invariant
 

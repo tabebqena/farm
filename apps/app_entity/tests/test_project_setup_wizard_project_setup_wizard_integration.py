@@ -17,7 +17,6 @@ from apps.app_entity.models.category import (
 )
 from apps.app_entity.views.project_setup_wizard import SESSION_KEY
 from apps.app_inventory.tests.general import make_product_template, make_user
-from apps.app_operation.models.period import FinancialPeriod
 
 
 class ProjectSetupWizardIntegrationTest(TestCase):
@@ -182,8 +181,7 @@ class ProjectSetupWizardIntegrationTest(TestCase):
 
         project = Entity.objects.get(name="Backdated Project")
         self.assertEqual(project.start_date.date(), start_date)
-        period = FinancialPeriod.objects.get(entity=project)
-        self.assertEqual(period.start_date, start_date)
+        self.assertEqual(project.entry_floor, start_date)
 
     def test_category_failure_rolls_back_and_redirects_to_step_2(self):
         """A missing selected category prevents creation and returns to step 2."""

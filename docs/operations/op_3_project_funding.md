@@ -87,7 +87,7 @@ The tables below **register every file that implements this operation**. The spe
 | Balance enforcement: `can_pay` only balance-checks real (non-virtual) internal funds | `Entity.can_pay` |
 | Role flags `is_person` / `is_project` | `is_person`, `is_project` |
 | Active-shareholder relationship (used by `clean()` + picker) | `Stakeholder` + `StakeholderRole.SHAREHOLDER` |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 View / UI layer
 
@@ -161,8 +161,7 @@ Entry points: model `ProjectFundingOperation.save()` (tests) or `Operation.creat
 | VC7 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `ProjectFundingCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | VC8 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `ProjectFundingCreateTest.test_officer_user_must_be_staff` |
 | VC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `ProjectFundingCreateTest.test_officer_must_be_active` |
-| VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | `ProjectFundingCreateTest.test_operation_blocked_when_source_in_closed_period` · `test_operation_blocked_when_destination_in_closed_period` |
-| VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| VC10 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC12 | Balance checked at create (funder pays) | `payment_source_fund.can_pay(amount, as_of=operation_date)` | `ValidationError` | `"Insufficient funds: balance is %(balance)s as of %(date)s, cannot fund %(amount)s."` | `Entity.can_pay` via `clean_on_create()` | `ProjectFundingCreateTest.test_amount_exceeding_funder_balance_raises_error` · `test_amount_equal_to_funder_balance_succeeds` · `test_metadata_edit_succeeds_after_funder_fund_is_drained` |
 | VC13 | Tx entity-type contract | `source.is_person` and `target.is_project` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC14 | Tx operation-type allowed | document is `PROJECT_FUNDING` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
@@ -181,7 +180,6 @@ Entry points: model `ProjectFundingOperation.save()` (tests) or `Operation.creat
 | SC6 | Project fund ▲ amount | `project.balance` increases by `amount` | `Entity.balance_at` | `ProjectFundingCreateTest.test_project_fund_increases_after_funding` |
 | SC7 | Funder fund ▼ amount | `person.balance` decreases by `amount` | `Entity.balance_at` | `ProjectFundingCreateTest.test_funder_fund_decreases_after_funding` |
 | SC8 | No invoice / no movements | `has_invoice=False`; no invoice items; no movement lines | `has_invoice=False` | config flag (`has_invoice=False`); no ledger/movement machinery in `post_save_tasks` |
-| SC9 | Period auto-assigned | `period` = the funder's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 
 ### 5.2 `reverse`
 
@@ -234,13 +232,12 @@ There is **no standalone pay action** for Project Funding:
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source funder person** (`_source_role = "url"`) — `Operation.period_entity`.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC11).
-- New operations dated inside a **closed** period are rejected (VC10) — checked for **both** source and destination entities; pinned by the closed-period regression tests (see §10).
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source funder person** (`_source_role = "url"`) — `Operation.url_entity`.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -271,7 +268,7 @@ There is **no standalone pay action** for Project Funding:
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=person · VC2 dest=project · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked at operation date (`clean_on_create`) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 source is active shareholder of dest
+**create — validation:** VC1 source=person · VC2 dest=project · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 balance checked at operation date (`clean_on_create`) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 source is active shareholder of dest
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction person→project · SC5 settled immediately · SC6 project ▲ · SC7 funder ▼ · SC8 no invoice/movements · SC9 period assigned
 
@@ -300,7 +297,7 @@ There is **no standalone pay action** for Project Funding:
 | Immutability | `ProjectFundingCreateTest.test_source_is_immutable` · `test_destination_is_immutable` · `test_amount_is_immutable` | IM1–IM3 |
 | One-shot guard | `ProjectFundingCreateTest.test_one_shot_prevents_second_payment` | BP2 |
 | Project ▲ / funder ▼ | `ProjectFundingCreateTest.test_project_fund_increases_after_funding` · `test_funder_fund_decreases_after_funding` | SC6, SC7 |
-| Closed period | `ProjectFundingCreateTest.test_operation_blocked_when_source_in_closed_period` · `test_operation_blocked_when_destination_in_closed_period` | VC10 |
+| Books lock | `ProjectFundingCreateTest.test_operation_blocked_when_source_locked` · `test_operation_blocked_when_destination_locked` | VC10 |
 | Reverse happy path | `ProjectFundingReversalTest.test_reverse_creates_reversal_operation` · `test_reverse_marks_original_as_reversed` · `test_reverse_inherits_amount_source_destination` | SR1–SR3 |
 | Counter txs | `ProjectFundingReversalTest.test_reverse_creates_counter_transactions` · `test_reverse_counter_transactions_flip_funds` · `test_reverse_counter_transactions_preserve_type` | SR4–SR7 |
 | Reverse constraints | `ProjectFundingReversalTest.test_cannot_reverse_already_reversed_operation` · `test_cannot_reverse_a_reversal` | VR1, VR2 |

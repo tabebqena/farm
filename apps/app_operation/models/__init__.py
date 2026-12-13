@@ -1,15 +1,14 @@
 """Public model namespace for the operation app.
 
-Re-exports :class:`Operation`, :class:`OperationType`,
-:class:`FinancialPeriod` and every concrete operation proxy (via
-``PROXY_MAP``) for convenient import from ``apps.app_operation.models``.
+Re-exports :class:`Operation`, :class:`OperationType` and every concrete
+operation proxy (via ``PROXY_MAP``) for convenient import from
+``apps.app_operation.models``.
 """
 
 from .attachments import OperationAttachment
 from .expense_line import ExpenseLine
 from .operation import Operation
 from .operation_type import OperationType
-from .period import FinancialPeriod
 from .proxies import (
     PROXY_MAP,
     BirthOperation,
@@ -33,7 +32,6 @@ __all__ = [
     "Operation",
     "OperationAttachment",
     "ExpenseLine",
-    "FinancialPeriod",
     "get_operation_class",
     "PROXY_MAP",
     "BirthOperation",

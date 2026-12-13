@@ -208,11 +208,11 @@ class ConsumptionCreateTest(TestCase):
 
         self.assertEqual(op.get_all_transactions().count(), 0)
 
-    def test_period_is_assigned_and_no_settlement_machinery(self):
+    def test_no_period_and_no_settlement_machinery(self):
         product = self._make_moved_product(qty=Decimal("2.00"), price=Decimal("50.00"))
         op = self._consume(product, qty=Decimal("2.00"), price=Decimal("50.00"))
 
-        self.assertIsNotNone(op.period, "A covering financial period is assigned")
+        self.assertFalse(hasattr(op, "period"))
         self.assertFalse(hasattr(op, "amount_settled"))
         self.assertFalse(hasattr(op, "is_fully_settled"))
         self.assertFalse(hasattr(op, "create_payment_transaction"))

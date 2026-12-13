@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -242,31 +242,31 @@ class CashInjectionCreateTest(TestCase):
         )
 
     # ------------------------------------------------------------------
-    # Financial period validation
+    # Entry-date floor/lock validation
     # ------------------------------------------------------------------
 
-    def test_operation_blocked_when_destination_in_closed_period(self):
+    def test_operation_blocked_when_destination_locked(self):
         from datetime import timedelta
 
-        from apps.app_operation.models.period import FinancialPeriod
+        from django.utils import timezone
 
         today = date.today()
-        FinancialPeriod.objects.create(
-            entity=self.receiver_entity,
-            start_date=today - timedelta(days=10),
-            end_date=today - timedelta(days=1),  # Closed: end_date in the past
+        self.receiver_entity.start_date = timezone.make_aware(
+            datetime.combine(today - timedelta(days=30), datetime.min.time())
         )
+        self.receiver_entity.locked_through = today - timedelta(days=1)
+        self.receiver_entity.save()
 
         op = self._make_op(date=today - timedelta(days=5))
         with self.assertRaises(ValidationError):
             op.save()
 
-    def test_operation_blocked_when_no_covering_period(self):
-        """Regression: a new operation requires a period covering its date."""
+    def test_operation_blocked_before_entity_start(self):
+        """Regression: a new operation cannot predate the destination's start."""
         from datetime import timedelta
 
-        # The receiver's only period opens today; a backdated date has no
-        # covering period and must be rejected at save.
+        # The receiver was created today; a backdated date precedes its
+        # entry floor and must be rejected at save.
         op = self._make_op(date=date.today() - timedelta(days=10))
         with self.assertRaises(ValidationError):
             op.save()

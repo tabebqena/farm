@@ -18,7 +18,7 @@
             <label class="form-label fw-semibold">{% trans "Start Date" %}</label>
             <input type="date" name="start_date" class="form-control"
                    max="{% now 'Y-m-d' %}" value="{{ draft_info.start_date }}">
-            <small class="d-block text-muted">{% trans "The initial financial period starts on this date." %}</small>
+            <small class="d-block text-muted">{% trans "Entries cannot be dated before this date." %}</small>
         </div>
     </div>
 

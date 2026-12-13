@@ -22,7 +22,7 @@
 | Create view | `PersonCreateView` (URL `person/add/` → `person_create`) | |
 | Edit view | `PersonEditView` (URL `person/edit/<int:pk>` → `person_edit`) | |
 | Template | `app_entity/person_form.html` (shared by create + edit) | |
-| Editable fields | `name`, `description`, `is_worker`, `is_vendor`, `is_client`, `is_shareholder`, `is_internal`, `active`; `start_date` on **create only** (defaults to today, drives the first financial period) | |
+| Editable fields | `name`, `description`, `is_worker`, `is_vendor`, `is_client`, `is_shareholder`, `is_internal`, `active`; `start_date` on **create only** (defaults to today; entries cannot be dated before it) | |
 | Never exposed for edit | `entity_type` (fixed to PERSON), `user`, project-only fields, `start_date` | |
 | Immutable fields | `entity_type`, `user` (from `Entity._immutable_fields`) | |
 | Uniqueness (live-only) | `unique_entity_name_live` (+ friendly `PersonForm.clean_name` check) | |
@@ -81,7 +81,7 @@
 - A Person is an `Entity` row whose `entity_type` is `PERSON`; it is never a project/system/world. The form pins `instance.entity_type = PERSON` on both create and edit.
 - A person may carry any combination of the flat capability flags (`is_worker`, `is_vendor`, `is_client`, `is_shareholder`, `is_internal`) and `active`. These flags decide which stakeholder roles the person is eligible for and which operation roles the person can play.
 - Name is required and must be unique among **live** entities (excluding the person being edited); `entity_type`/`user` are immutable.
-- Creating an active person auto-creates its open `FinancialPeriod` (`Entity.save()`); deactivating closes it (see lifecycle contract §5.3).
+- Creating a person sets its entry floor from `start_date` (default today); staff may later set `locked_through` to lock early books (see lifecycle contract).
 - There is no delete UI for persons in the project — removal is an admin-only soft delete guarded by live dependents (lifecycle contract §5.5).
 
 ---
@@ -115,7 +115,7 @@ Person funds use the shared entity read-model: `balance_at` (payment types), `pa
 | PS3 | Role flags applied | all four `is_*` flags reflect the form | `Entity.create` | `PersonCreateViewTest.test_person_create_with_all_roles` · `test_person_create_with_no_roles` |
 | PS4 | Description stored | free-text description persists | `Entity.create` | `PersonCreateViewTest.test_person_create_with_description` |
 | PS5 | Active status stored | `active` reflects the form checkbox | `Entity.create` (two-phase save) | `PersonCreateViewTest.test_person_create_sets_active_status` |
-| PS6 | Open financial period | active person gets one open `FinancialPeriod` | `Entity.save()` | `PersonCreateViewTest.test_person_create_creates_financial_period` |
+| PS6 | Entry floor | the submitted/default `start_date` becomes the entity's entry floor | `Entity.entry_floor` | `PersonCreateViewTest.test_person_create_sets_entry_floor` |
 | PS7 | Success message + redirect | `person_created` audit, success message, redirect to `entity_detail` | `PersonCreateView.post` | `PersonCreateViewTest.test_person_create_displays_success_message` · `test_person_create_redirects_to_entity_detail` |
 
 ### 5.2 `edit` / `update` — `PersonEditView` (GET/POST `person/edit/<int:pk>`)
@@ -182,7 +182,7 @@ No person delete UI exists; admin-only soft delete with dependents guard (lifecy
 |------|---------------------|------------|
 | Create GET | `PersonCreateViewTest.test_person_create_get_renders_form` | — |
 | Create — validation | `test_person_create_invalid_missing_name` · `test_person_create_invalid_duplicate_name` · `test_person_create_form_preserved_on_error` | PC1, PC2, PC4 |
-| Create — effects | `test_person_create_post_creates_entity` · `test_person_create_sets_correct_entity_type` · `test_person_create_with_all_roles` · `test_person_create_with_no_roles` · `test_person_create_with_description` · `test_person_create_sets_active_status` · `test_person_create_creates_financial_period` · `test_person_create_uses_atomic_transaction` | PS1–PS6 |
+| Create — effects | `test_person_create_post_creates_entity` · `test_person_create_sets_correct_entity_type` · `test_person_create_with_all_roles` · `test_person_create_with_no_roles` · `test_person_create_with_description` · `test_person_create_sets_active_status` · `test_person_create_sets_entry_floor` · `test_person_create_uses_atomic_transaction` | PS1–PS6 |
 | Create — UX | `test_person_create_displays_success_message` · `test_person_create_redirects_to_entity_detail` | PS7 |
 | Create — auth | `test_person_create_unauthenticated_user_redirected` | PC3 |
 | Edit GET | `PersonEditViewTest` (`test_entity_forms_person_edit_view.py`) `test_person_edit_get_renders_form` | — |

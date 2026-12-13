@@ -7,7 +7,6 @@ from django.contrib.messages import get_messages
 from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.models import ProductTemplate
 from apps.app_inventory.tests.general import make_user
-from apps.app_operation.models.period import FinancialPeriod
 
 
 class ProjectEditViewTest(TestCase):

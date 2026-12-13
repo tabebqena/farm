@@ -6,16 +6,13 @@
 {% block content %}
 <div class="container mt-4">
   {% include 'app_report/_report_header.html' with statement_title=_('Current Profit & Loss') %}
-  {% if not period %}
-    <div class="alert alert-info">{% trans 'No financial period is available for this entity yet.' %}</div>
-  {% else %}
   <div class="card border-0 shadow-sm mb-4">
     <div class="card-body">
       <div class="report-list">
-        <div class="report-row report-section"><div class="report-label">{% trans 'Result for the period' %}</div></div>
+        <div class="report-row report-section"><div class="report-label">{% trans 'Result for the selected range' %}</div></div>
         <div class="report-row">
           <div class="report-label">
-            <a href="{% url 'income_statement' entity.pk %}{% if period %}?period={{ period.pk }}{% endif %}">
+            <a href="{% url 'income_statement' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">
               {% trans 'Realized profit / (loss) (income statement)' %}
             </a>
           </div>
@@ -92,6 +89,5 @@
   <p class="small text-muted mt-3 mb-0">
     {% trans 'Stock is valued at purchase cost plus any capital revaluations. Record a Capital Gain / Loss to mark animals to market. Invoiced items that have not yet been received or dispatched can temporarily skew the stock change; the stock page flags them as pending.' %}
   </p>
-  {% endif %}
 </div>
 {% endblock %}

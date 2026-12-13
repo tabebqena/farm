@@ -84,7 +84,7 @@ The tables below **register every file that implements this operation**. The spe
 |---------|-------------------|
 | Person balance = incoming payment txs − outgoing payment txs | `Entity.balance` → `balance_at` |
 | Balance enforcement: `can_pay` only balance-checks real (non-virtual) internal funds | `Entity.can_pay` |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 View / UI layer
 
@@ -159,8 +159,7 @@ Entry points: model `CashWithdrawalOperation.save()` (tests) or `Operation.creat
 | VC7 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `CashWithdrawalCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | VC8 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `CashWithdrawalCreateTest.test_officer_user_must_be_staff` |
 | VC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `CashWithdrawalCreateTest.test_officer_must_be_active` |
-| VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| VC10 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC12 | Balance checked (person payer) | `payment_source_fund.can_pay(amount, as_of=payment_date)` | `ValidationError` | `"Insufficient funds: fund balance (%(balance)s) is less than the payment amount (%(amount)s) as of %(date)s."` | `check_balance_on_payment=True` → `LinkedPaymentTransactionMixin.create_payment_transaction()` → `Entity.can_pay` | `CashWithdrawalCreateTest.test_insufficient_funds_blocked` · `test_withdrawal_without_sufficient_funds_raises_error` · `test_withdrawal_exceeding_balance_raises_error` · `test_balance_check_dates.BackdatedPaymentBalanceCheckTest.test_one_shot_payment_guard_uses_operation_date` |
 | VC13 | Tx entity-type contract | `source.is_person` and `target.is_world` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC14 | Tx operation-type allowed | document is `CASH_WITHDRAWAL` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
@@ -178,7 +177,6 @@ Entry points: model `CashWithdrawalOperation.save()` (tests) or `Operation.creat
 | SC6 | Person fund ▼ amount | `person.balance` decreases by `amount` | `Entity.balance_at` | `CashWithdrawalCreateTest.test_withdrawer_balance_decreases_after_withdrawal` |
 | SC7 | World (virtual) ▲ | world balance moves but is never enforced / never read for checks | `can_pay` virtual exemption | differential invariant |
 | SC8 | No invoice / no movements | `has_invoice=False`; no invoice items; no movement lines | `has_invoice=False` | config flag (`has_invoice=False`); no ledger/movement machinery in `post_save_tasks` |
-| SC9 | Period auto-assigned | `period` = the withdrawer's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 
 ### 5.2 `reverse`
 
@@ -231,13 +229,12 @@ There is **no standalone pay action** for Cash Withdrawal:
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source person** (`_source_role = "url"`) — `Operation.period_entity`.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC11).
-- New operations dated inside a **closed** period are rejected (VC10) — `is_date_in_closed_period`.
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source person** (`_source_role = "url"`) — `Operation.url_entity`.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -268,7 +265,7 @@ There is **no standalone pay action** for Cash Withdrawal:
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=person · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 balance checked at operation date · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target
+**create — validation:** VC1 source=person · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 balance checked at operation date · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction person→world · SC5 settled immediately · SC6 person ▼ · SC7 world (virtual) ▲ · SC8 no invoice/movements · SC9 period assigned
 
@@ -297,7 +294,7 @@ There is **no standalone pay action** for Cash Withdrawal:
 | Person balance ▼ | `CashWithdrawalCreateTest.test_withdrawer_balance_decreases_after_withdrawal` | SC6 |
 | Balance check enabled | `CashWithdrawalCreateTest.test_check_balance_on_payment_is_enabled` · `test_injection_then_withdrawal_succeeds` | VC12 |
 | Insufficient funds | `CashWithdrawalCreateTest.test_insufficient_funds_blocked` · `test_withdrawal_without_sufficient_funds_raises_error` · `test_withdrawal_exceeding_balance_raises_error` | VC12 |
-| Closed / covering period | shared period suite (`OperationPeriodAssignmentTest`) | VC10, VC11, SC9 |
+| Entry floor / books lock | `DownstreamEntryDateGuardTest` | VC10 |
 | Reverse happy path | `CashWithdrawalReversalTest.test_reverse_creates_reversal_operation` · `test_reverse_marks_original_as_reversed` · `test_reverse_inherits_amount_source_destination` | SR1–SR3 |
 | Counter txs | `CashWithdrawalReversalTest.test_reverse_creates_counter_transactions` · `test_reverse_counter_transactions_flip_funds` · `test_reverse_counter_transactions_preserve_type` | SR4–SR7 |
 | Reverse constraints | `CashWithdrawalReversalTest.test_cannot_reverse_already_reversed_operation` · `test_cannot_reverse_a_reversal` | VR1, VR2 |

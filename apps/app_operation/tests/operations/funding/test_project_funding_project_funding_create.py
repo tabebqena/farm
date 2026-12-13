@@ -339,47 +339,46 @@ class ProjectFundingCreateTest(TestCase):
         self.assertFalse(ProjectFundingOperation.check_balance_on_payment)
 
     # ------------------------------------------------------------------
-    # Closed period validation
+    # Entry-date lock validation
     # ------------------------------------------------------------------
 
-    def test_operation_blocked_when_destination_in_closed_period(self):
-        """Regression: validate destination entity's period, not just source's."""
-        from apps.app_operation.models.period import FinancialPeriod
-        from datetime import timedelta
+    def test_operation_blocked_when_destination_locked(self):
+        """Regression: validate destination entity's lock, not just source's."""
+        from datetime import datetime, timedelta
 
-        # Create a closed period for the project
+        from django.utils import timezone
+
         today = date.today()
-        closed_period = FinancialPeriod.objects.create(
-            entity=self.project_entity,
-            start_date=today - timedelta(days=10),
-            end_date=today - timedelta(days=1),  # Closed: end_date is in the past
+        self.project_entity.start_date = timezone.make_aware(
+            datetime.combine(today - timedelta(days=30), datetime.min.time())
         )
+        self.project_entity.locked_through = today - timedelta(days=1)
+        self.project_entity.save()
 
-        # Shareholder's period is open (no period, so will be assigned to an open one)
         # Try to fund the project from the shareholder
         op = self._make_op(date=today - timedelta(days=5))
 
-        # Should fail because the project is in a closed period
+        # Should fail because the project's books are locked through yesterday
         with self.assertRaises(ValidationError):
             op.save()
 
-    def test_operation_blocked_when_source_in_closed_period(self):
-        """Validate source entity's period too."""
-        from apps.app_operation.models.period import FinancialPeriod
-        from datetime import timedelta
+    def test_operation_blocked_when_source_locked(self):
+        """Validate source entity's lock too."""
+        from datetime import datetime, timedelta
 
-        # Create a closed period for the funder
+        from django.utils import timezone
+
         today = date.today()
-        closed_period = FinancialPeriod.objects.create(
-            entity=self.funder_entity,
-            start_date=today - timedelta(days=10),
-            end_date=today - timedelta(days=1),  # Closed: end_date is in the past
+        self.funder_entity.start_date = timezone.make_aware(
+            datetime.combine(today - timedelta(days=30), datetime.min.time())
         )
+        self.funder_entity.locked_through = today - timedelta(days=1)
+        self.funder_entity.save()
 
-        # Try to fund the project from the shareholder (in closed period)
+        # Try to fund the project from the shareholder (in locked period)
         op = self._make_op(date=today - timedelta(days=5))
 
-        # Should fail because the funder is in a closed period
+        # Should fail because the funder's books are locked
         with self.assertRaises(ValidationError):
             op.save()
 

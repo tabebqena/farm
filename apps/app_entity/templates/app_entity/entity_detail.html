@@ -58,6 +58,9 @@
         {% else %}
           <span class="ms-2 badge bg-danger">{% trans 'External' %}</span>
         {% endif %}
+        {% if entity.locked_through %}
+          <span class="ms-2 badge bg-warning text-dark"><i class="bi bi-lock-fill"></i> {% trans 'Books locked through' %} {{ entity.locked_through|date:'Y-m-d' }}</span>
+        {% endif %}
       </div>
       <p class="text-muted mt-1 mb-0">{{ entity.description|default:'No description provided.' }}</p>
     </span>

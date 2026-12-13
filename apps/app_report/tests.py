@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
@@ -17,7 +17,6 @@ from apps.app_inventory.tests.general import (
     make_user,
 )
 from apps.app_operation.models.operation_type import OperationType
-from apps.app_operation.models.period import FinancialPeriod
 from apps.app_operation.models.proxies import (
     CapitalValuationOperation,
     ConsumptionOperation,
@@ -41,8 +40,6 @@ class ReportBaseTestCase(TestCase):
         cls.person = make_person_entity("Ali Person")
         cls.client_entity = make_person_entity("Client Person", is_client=True)
         cls.vendor = make_person_entity("Vendor Person", is_vendor=True)
-        cls.project_period = cls.project.financial_periods.get(end_date__isnull=True)
-        cls.person_period = cls.person.financial_periods.get(end_date__isnull=True)
 
     def _tx(self, source, target, tx_type, amount, *, date=None, reversal_of=None):
         return Transaction.objects.create(
@@ -64,7 +61,7 @@ class IncomeStatementReportingTest(ReportBaseTestCase):
         self._tx(self.project, self.vendor, TransactionType.PURCHASE_ISSUANCE, "60.00")
         self._tx(self.project, self.world, TransactionType.EXPENSE_ISSUANCE, "20.00")
 
-        stmt = reporting.income_statement(self.project_period)
+        stmt = reporting.income_statement(self.project)
         self.assertEqual(stmt["income_total"], Decimal("100.00"))
         self.assertEqual(stmt["costs_total"], Decimal("80.00"))
         self.assertEqual(stmt["net"], Decimal("20.00"))
@@ -72,7 +69,7 @@ class IncomeStatementReportingTest(ReportBaseTestCase):
         self.assertEqual(stmt["costs"][TransactionType.PURCHASE_ISSUANCE], Decimal("60.00"))
         self.assertEqual(stmt["costs"][TransactionType.EXPENSE_ISSUANCE], Decimal("20.00"))
         # The helper must stay consistent with the model contract.
-        self.assertEqual(stmt["net"], self.project.profit_loss(self.project_period))
+        self.assertEqual(stmt["net"], self.project.profit_loss())
 
     def test_reversal_keeps_consistency_with_model(self):
         original = self._tx(
@@ -85,8 +82,31 @@ class IncomeStatementReportingTest(ReportBaseTestCase):
             "100.00",
             reversal_of=original,
         )
-        stmt = reporting.income_statement(self.project_period)
-        self.assertEqual(stmt["net"], self.project.profit_loss(self.project_period))
+        stmt = reporting.income_statement(self.project)
+        self.assertEqual(stmt["net"], self.project.profit_loss())
+
+
+    def test_date_range_bounds_are_inclusive(self):
+        """Transactions on the start/end dates count; outside them they do not."""
+        past_start = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
+        )
+        self.project.start_date = past_start
+        self.project.save()
+        self.client_entity.start_date = past_start
+        self.client_entity.save()
+        yesterday = timezone.now() - timedelta(days=1)
+        self._tx(
+            self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "70.00",
+            date=yesterday,
+        )
+
+        from_today = reporting.income_statement(self.project, start=date.today())
+        self.assertEqual(from_today["net"], Decimal("0.00"))
+        through_yesterday = reporting.income_statement(
+            self.project, end=date.today() - timedelta(days=1)
+        )
+        self.assertEqual(through_yesterday["net"], Decimal("70.00"))
 
 
 class BalanceSheetReportingTest(ReportBaseTestCase):
@@ -95,7 +115,7 @@ class BalanceSheetReportingTest(ReportBaseTestCase):
         self._tx(self.project, self.vendor, TransactionType.PURCHASE_ISSUANCE, "300.00")
         self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "200.00")
 
-        stmt = reporting.balance_sheet(self.project_period)
+        stmt = reporting.balance_sheet(self.project)
         self.assertEqual(stmt["cash"], Decimal("1000.00"))
         self.assertEqual(stmt["receivables"], Decimal("200.00"))
         self.assertEqual(stmt["inventory"], Decimal("0.00"))
@@ -124,7 +144,7 @@ class BalanceSheetReportingTest(ReportBaseTestCase):
             date=date.today(),
             officer=self.officer,
         )
-        stmt = reporting.balance_sheet(self.project_period)
+        stmt = reporting.balance_sheet(self.project)
         self.assertEqual(stmt["inventory"], Decimal("500.00"))
         self.assertEqual(stmt["assets"], stmt["cash"] + stmt["receivables"] + stmt["inventory"])
 
@@ -134,7 +154,7 @@ class CashFlowReportingTest(ReportBaseTestCase):
         self._tx(self.person, self.project, TransactionType.PROJECT_FUNDING_PAYMENT, "1000.00")
         self._tx(self.project, self.vendor, TransactionType.PURCHASE_PAYMENT, "300.00")
 
-        stmt = reporting.cash_flow(self.project_period)
+        stmt = reporting.cash_flow(self.project)
         self.assertEqual(stmt["opening"], Decimal("0.00"))
         self.assertEqual(stmt["operating"]["in"], Decimal("0.00"))
         self.assertEqual(stmt["operating"]["out"], Decimal("300.00"))
@@ -151,7 +171,7 @@ class EquityReportingTest(ReportBaseTestCase):
         self._tx(self.world, self.person, TransactionType.CASH_INJECTION_PAYMENT, "500.00")
         self._tx(self.person, self.world, TransactionType.CAPITAL_WITHDRAWAL_PAYMENT, "100.00")
 
-        stmt = reporting.equity(self.person_period)
+        stmt = reporting.equity(self.person)
         self.assertFalse(stmt["is_project"])
         self.assertEqual(stmt["opening"], Decimal("0.00"))
         self.assertEqual(stmt["contributions"], Decimal("500.00"))
@@ -164,7 +184,7 @@ class EquityReportingTest(ReportBaseTestCase):
         self._tx(self.project, self.person, TransactionType.PROJECT_REFUND_ISSUANCE, "200.00")
         self._tx(self.project, self.person, TransactionType.PROJECT_REFUND_PAYMENT, "200.00")
 
-        stmt = reporting.equity(self.project_period)
+        stmt = reporting.equity(self.project)
         self.assertTrue(stmt["is_project"])
         self.assertEqual(stmt["opening"], Decimal("0.00"))
         self.assertEqual(stmt["contributed_capital"], Decimal("800.00"))
@@ -172,7 +192,7 @@ class EquityReportingTest(ReportBaseTestCase):
         self.assertEqual(stmt["closing"], Decimal("800.00"))
         self.assertEqual(
             stmt["closing"],
-            reporting.balance_sheet(self.project_period)["equity"],
+            reporting.balance_sheet(self.project)["equity"],
         )
 
 
@@ -224,18 +244,22 @@ class IncomeStatementViewTest(ReportBaseTestCase):
         resp = self.client.get(reverse("income_statement", args=[self.person.pk]))
         self.assertEqual(resp.status_code, 403)
 
-    def test_period_scoping(self):
+    def test_range_scoping(self):
         resp = self.client.get(
             reverse("income_statement", args=[self.project.pk]),
-            {"period": self.project_period.pk},
+            {"start": date.today().isoformat(), "end": date.today().isoformat()},
         )
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["start_date"], date.today())
+        self.assertEqual(resp.context["end_date"], date.today())
 
-    def test_invalid_period_returns_404(self):
+    def test_invalid_range_falls_back_to_all_time(self):
         resp = self.client.get(
-            reverse("income_statement", args=[self.project.pk]), {"period": 999999}
+            reverse("income_statement", args=[self.project.pk]),
+            {"start": "not-a-date"},
         )
-        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(resp.context["start_date"])
 
 
 class CurrentResultViewTest(ReportBaseTestCase):
@@ -253,18 +277,24 @@ class CurrentResultViewTest(ReportBaseTestCase):
         resp = self.client.get(reverse("current_result", args=[self.person.pk]))
         self.assertEqual(resp.status_code, 403)
 
-    def test_period_scoping(self):
+    def test_range_scoping(self):
         resp = self.client.get(
             reverse("current_result", args=[self.project.pk]),
-            {"period": self.project_period.pk},
+            {"start": date.today().isoformat()},
         )
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["start_date"], date.today())
 
-    def test_invalid_period_returns_404(self):
+    def test_inverted_range_falls_back_to_all_time(self):
         resp = self.client.get(
-            reverse("current_result", args=[self.project.pk]), {"period": 999999}
+            reverse("current_result", args=[self.project.pk]),
+            {
+                "start": date.today().isoformat(),
+                "end": (date.today() - timedelta(days=1)).isoformat(),
+            },
         )
-        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(resp.context["start_date"])
 
 
 class BalanceSheetViewTest(ReportBaseTestCase):
@@ -314,7 +344,7 @@ class EquityStatementViewTest(ReportBaseTestCase):
         resp = self.client.get(reverse("equity_statement", args=[self.person.pk]))
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.context["statement"]["closing"], Decimal("500.00"))
-        self.assertContains(resp, "Equity at end of period")
+        self.assertContains(resp, "Equity at end of the selected range")
 
     def test_project_equity_renders(self):
         resp = self.client.get(reverse("equity_statement", args=[self.project.pk]))
@@ -418,7 +448,7 @@ class CurrentResultReportingTest(ReportBaseTestCase):
 
     def test_purchase_is_neutral_before_sale(self):
         self._stock()
-        current = reporting.current_result(self.project_period)
+        current = reporting.current_result(self.project)
         self.assertEqual(current["realized"], Decimal("-100.00"))
         self.assertEqual(current["inventory_change"], Decimal("100.00"))
         self.assertEqual(current["total"], Decimal("0.00"))
@@ -426,7 +456,7 @@ class CurrentResultReportingTest(ReportBaseTestCase):
     def test_revaluation_is_unrealized_until_sold(self):
         product = self._stock()
         self._gain(product, Decimal("50.00"))
-        current = reporting.current_result(self.project_period)
+        current = reporting.current_result(self.project)
         self.assertEqual(current["realized"], Decimal("-100.00"))
         self.assertEqual(current["inventory_change"], Decimal("150.00"))
         self.assertEqual(current["total"], Decimal("50.00"))
@@ -436,7 +466,7 @@ class CurrentResultReportingTest(ReportBaseTestCase):
         self._gain(product, Decimal("50.00"))
         self._sale(product, Decimal("1"), Decimal("300.00"))
 
-        current = reporting.current_result(self.project_period)
+        current = reporting.current_result(self.project)
         self.assertEqual(current["realized"], Decimal("200.00"))
         self.assertEqual(current["inventory_change"], Decimal("0.00"))
         self.assertEqual(current["total"], Decimal("200.00"))
@@ -610,14 +640,13 @@ class SoldAnimalProfitabilityReportingTest(SoldAnimalFixtureMixin, ReportBaseTes
         self.assertEqual(len(stmt["sales"]), 1)
         self.assertEqual(len(stmt["animals"]), 2)
 
-    def test_period_scope_excludes_data_outside_the_period(self):
+    def test_range_scope_excludes_data_outside_the_range(self):
         self._expense()
-        past = FinancialPeriod.objects.create(
-            entity=self.project,
-            start_date=date.today() - timedelta(days=10),
-            end_date=date.today(),
+        stmt = reporting.sold_animal_profitability(
+            self.project,
+            start=date.today() - timedelta(days=10),
+            end=date.today() - timedelta(days=1),
         )
-        stmt = reporting.sold_animal_profitability(self.project, past)
 
         self.assertEqual(stmt["consumption"], Decimal("0.00"))
         self.assertEqual(stmt["expenses"], Decimal("0.00"))
@@ -734,6 +763,14 @@ class SoldAnimalProfitabilityReportingTest(SoldAnimalFixtureMixin, ReportBaseTes
 
     def test_animal_disposed_before_scope_is_excluded_from_population(self):
         project = make_project_entity("Past Farm")
+        past_start = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
+        )
+        project.start_date = past_start
+        project.save()
+        for party in (self.vendor, self.client_entity):
+            party.start_date = past_start
+            party.save()
         Stakeholder.objects.create(
             parent=project,
             target=self.vendor,
@@ -789,8 +826,7 @@ class SoldAnimalProfitabilityReportingTest(SoldAnimalFixtureMixin, ReportBaseTes
             officer=self.officer,
         )
 
-        period = project.financial_periods.get(end_date__isnull=True)
-        stmt = reporting.sold_animal_profitability(project, period)
+        stmt = reporting.sold_animal_profitability(project, start=date.today())
         self.assertEqual(stmt["population"], Decimal("0.00"))
         self.assertEqual(stmt["sold_heads"], Decimal("0.00"))
 
@@ -882,29 +918,29 @@ class SoldAnimalProfitabilityViewTest(SoldAnimalFixtureMixin, ReportBaseTestCase
         self.assertEqual(stmt["sold_heads"], Decimal("2.00"))
         self.assertEqual(stmt["adjusted"], Decimal("100.00"))
 
-    def test_scope_all(self):
+    def test_default_scope_is_all_time(self):
         resp = self.client.get(
             reverse("sold_animal_profitability", args=[self.project.pk]),
-            {"scope": "all"},
         )
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.context["scope_is_all"])
 
-    def test_scope_period(self):
+    def test_scope_range(self):
         resp = self.client.get(
             reverse("sold_animal_profitability", args=[self.project.pk]),
-            {"scope": self.project_period.pk},
+            {"start": date.today().isoformat()},
         )
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.context["scope_is_all"])
-        self.assertEqual(resp.context["period"], self.project_period)
+        self.assertEqual(resp.context["start_date"], date.today())
 
-    def test_invalid_scope_returns_404(self):
+    def test_invalid_range_falls_back_to_all_time(self):
         resp = self.client.get(
             reverse("sold_animal_profitability", args=[self.project.pk]),
-            {"scope": 999999},
+            {"start": "bogus"},
         )
-        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.context["scope_is_all"])
 
     def test_person_forbidden(self):
         resp = self.client.get(

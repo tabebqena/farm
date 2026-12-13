@@ -39,10 +39,3 @@ class DomainDerivedMarkerTests(TestCase):
         self.assertEqual(log.role, "ISSUANCE_TXN")
         self.assertTrue(log.reason_text)
 
-    def test_entity_period_creation_is_tagged_derived(self):
-        logs = SaveLog.objects.filter(
-            model="financialperiod", is_derived=True
-        )
-        self.assertTrue(logs.exists())
-        self.assertEqual(logs.first().role, "PERIOD")
-        self.assertTrue(logs.first().reason_text)

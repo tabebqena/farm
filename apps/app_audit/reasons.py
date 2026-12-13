@@ -21,7 +21,6 @@ ROLE_CONSUMPTION_LINE = "CONSUMPTION_LINE"
 ROLE_TRANSFER_LINE = "TRANSFER_LINE"
 ROLE_PRODUCT = "PRODUCT"
 ROLE_MOVEMENT_LINE = "MOVEMENT_LINE"
-ROLE_PERIOD = "PERIOD"
 ROLE_VALUATION = "CAPITAL_VALUATION"
 ROLE_REVERSAL = "REVERSAL"
 
@@ -35,9 +34,6 @@ REASON_AUTO_CONSUMPTION_LINE = "AUTO_CONSUMPTION_LINE"
 REASON_AUTO_TRANSFER_LINE = "AUTO_TRANSFER_LINE"
 REASON_AUTO_PRODUCT = "AUTO_PRODUCT"
 REASON_AUTO_MOVEMENT = "AUTO_MOVEMENT"
-REASON_PERIOD_ASSIGNED = "PERIOD_ASSIGNED"
-REASON_PERIOD_CREATED = "PERIOD_CREATED"
-REASON_PERIOD_CLOSED = "PERIOD_CLOSED"
 REASON_CAPITAL_VALUATION = "CAPITAL_VALUATION"
 REASON_REVERSAL = "REVERSAL"
 
@@ -77,17 +73,6 @@ REASONS = {
     REASON_AUTO_MOVEMENT: _(
         "An inventory movement line is created automatically as a side effect of "
         "this operation."
-    ),
-    REASON_PERIOD_ASSIGNED: _(
-        "The operation was associated with the financial period covering its date "
-        "so it is reflected in the right set of statements."
-    ),
-    REASON_PERIOD_CREATED: _(
-        "A financial period was opened automatically to cover the date of this "
-        "record because no period existed for it."
-    ),
-    REASON_PERIOD_CLOSED: _(
-        "The financial period was closed automatically as part of this action."
     ),
     REASON_CAPITAL_VALUATION: _(
         "A capital valuation was added automatically to revalue the affected "

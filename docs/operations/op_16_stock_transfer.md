@@ -147,8 +147,7 @@ Entry point: the generic create view, then `StockTransferOperation.create()`
 | VC5 | Both active | base `Operation.clean` | “Entity … must be active…” |
 | VC6 | Amount positive | line total > 0 | `AmountCleanMixin` |
 | VC7 | Officer staff + active | `OfficerMixin` | existing messages |
-| VC8 | Closed period (source & destination) | base `Operation.clean` | “Cannot create an operation whose date falls within a closed financial period.” |
-| VC9 | Covering period for the source | base `Operation.save` | “no financial period covers…” |
+| VC8 | Entry floor/lock (source & destination) | base `Operation.clean` | entry-date floor/lock message |
 | VC10 | Product belongs to the source | formset + `InventoryMovementLine.clean` | “Product … does not belong to …” |
 | VC11 | Availability | `quantity ≤ movement_state(source_product, as_of=date)` | “Insufficient stock…” |
 | VC12 | Unit increment | multiple of `minimum_quantity` | “must be a multiple of the minimum increment…” |
@@ -174,7 +173,6 @@ Entry point: the generic create view, then `StockTransferOperation.create()`
 | SC6 | Source income/receivable | 55k |
 | SC7 | Source status | `ACTIVE` / `TRANSFERRED` |
 | SC8 | Destination status | `ACTIVE` |
-| SC9 | Period | assigned to the source project's home period |
 | SC10 | No item adjustments | `supports_item_adjustments = False` |
 
 ### 5.2 `reverse`
@@ -189,21 +187,17 @@ Entry point: the generic create view, then `StockTransferOperation.create()`
   - not already reversed / not a reversal;
   - blocked if the destination product (or source product) was moved again in a
     later `SALE` / `DEATH` / `CONSUMPTION` / `STOCK_TRANSFER`;
-  - exempt from closed-period checks.
+  - checked on their own (current) entry date via the same floor/lock validation.
 
 ---
 
-## 6. Period & entity contract
+## 6. Entry-date & books-lock contract
 
-- `Operation.period` is the **home period**: the source project's covering
-  period (the URL entity).
-- Both the source and destination must be active, and neither may have a closed
-  period containing the date.
-- Period-scoped reporting must derive membership from
-  `source/destination + date`, not from `period.operations`. The
-  `operations_in_period` helper and the period-operations panel are a deferred
-  reporting-completeness follow-up; the transfer is visible in the standard
-  entity operation list and the entity-based reports.
+- Both the source and destination must be active, and the date must be on/after
+  each party's entry floor and after its books-lock date.
+- Date-range reporting derives membership from `source/destination + date`;
+  the transfer is visible in the standard entity operation list and the
+  entity-based reports.
 
 ---
 
@@ -262,7 +256,6 @@ payable/receivable cleared · balances unchanged.
 
 - Full-accrual income statement / COGS recognised at consumption.
 - Equity-statement `other_changes` presentation cleanup.
-- The `operations_in_period` helper and the period-operations panel.
 - Optional `STOCK_TRANSFER_SETTLEMENT` to clear the intercompany balance.
 - Mother-animal lineage remapping when the mother is transferred in the same
   operation.

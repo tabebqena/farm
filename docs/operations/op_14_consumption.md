@@ -83,7 +83,7 @@ The tables below **register every file that implements this operation**. The spe
 | Concern | Implementing code |
 |---------|-------------------|
 | Fund balance never affected (no payment, no COGS) | `Entity.balance_at` (no Consumption tx types) |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 Inventory layer (consumption-specific)
 
@@ -160,8 +160,7 @@ Entry points: model `ConsumptionOperation.save()` (tests) or `Operation.create()
 | VC5 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `ConsumptionCreateValidationTest.test_amount_zero_raises_validation_error` / `test_amount_negative_raises_validation_error` |
 | VC6 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `ConsumptionCreateValidationTest.test_officer_must_be_a_staff_user` |
 | VC7 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `ConsumptionCreateValidationTest.test_officer_must_be_active` |
-| VC8 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| VC9 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| VC8 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC10 | Template is consumable | `nature ∈ {FEED, MEDICINE}` **and** `can_be_consumed=True` (ANIMAL is always rejected — `can_be_consumed` forced off) | `ValidationError` | template rejected by `accepts_operation(CONSUMPTION)` | `ProductTemplate.accepts_operation` + nature allow-list | `ConsumptionCreateTest.test_non_consumable_template_rejected_for_consumption` (ANIMAL) / `test_non_consumable_flag_rejected_for_consumption` (FEED `can_be_consumed=False`) |
 | VC11 | Product linked (must be an existing asset) | `selected_product` present on the invoice item | form/`ValidationError` | missing-product error | `InvoiceItemSelectFormSet` + `save_inventory` | implied by create flow |
 | VC12 | Ownership — product belongs to source project | `selected.entity == inventory_owner_entity` | `ValidationError` | `"Product '%(p)s' does not belong to '%(entity)s' and cannot be used in this operation."` | `save_inventory` + `InventoryMovementLine.clean` | shared inventory suite (`QuickConsumeFromStockTest.test_quick_consume_rejects_product_not_in_entity`) |
@@ -175,12 +174,11 @@ Entry points: model `ConsumptionOperation.save()` (tests) or `Operation.create()
 | # | Effect | Detail / invariant | Implemented by | Verified by |
 |---|--------|--------------------|----------------|-------------|
 | SC1 | No transactions created | `get_all_transactions().count() == 0` (no issuance, no payment) | (no transaction mixins) | `ConsumptionCreateTest.test_create_creates_no_transactions` |
-| SC2 | No settlement machinery | `amount_settled`/`is_fully_settled`/`create_payment_transaction` absent | (no payment mixin) | `ConsumptionCreateTest.test_period_is_assigned_and_no_settlement_machinery` |
+| SC2 | No settlement machinery | `amount_settled`/`is_fully_settled`/`create_payment_transaction` absent | (no payment mixin) | `ConsumptionCreateTest.test_no_period_and_no_settlement_machinery` |
 | SC3 | No cash flow / fund unchanged | `balance_at()` unaffected by consumption (no payment, no COGS) | `Entity.balance_at` | `ConsumptionCreateTest.test_create_does_not_drain_fund_balance` |
 | SC4 | Auto outbound movement lines | one movement line per item at item qty (shared `group_key`), linked to the selected product, valued at the product's carried cost | `_auto_create_inventory_movements` | `ConsumptionCreateTest.test_create_auto_creates_movement_line` · `test_movement_line_uses_the_selected_product` · `test_movement_line_quantity_matches_invoice_item` · `test_multiple_items_each_get_a_movement_line_with_shared_group` |
 | SC5 | Product status: ACTIVE → CONSUMED at zero on-hand | the consumed product's movement-based `status` derives from the net movement presence: while the remaining on-hand quantity is `> 0` (partial consumption, e.g. 2 of 5) the product stays **ACTIVE**; once the net quantity reaches `0` (fully consumed) the status becomes **CONSUMED**. Physically moved (not obligated-only) | `Product.status` | `ConsumptionCreateTest.test_create_marks_product_consumed` · `test_partial_consumption_keeps_product_active` · `test_consumed_product_is_physically_moved` |
 | SC6 | Inventory value drops once | `inventory_value()` decreases by the carried cost (net presence → 0) | `movement_state` + `inventory_value` | `ConsumptionCreateTest.test_create_writes_movement_and_issuance_ledger_entries` |
-| SC7 | Period auto-assigned | `period` = the project's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 | SC8 | profit_loss unchanged | consumption is not an accounting transaction → `profit_loss()` is unaffected | `Entity.profit_loss` | `ConsumptionCreateTest.test_create_does_not_change_profit_loss` |
 
 #### 5.1.3 `quick-consume` from stock (one-step shortcut)
@@ -256,13 +254,12 @@ reachable.
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source project** (`_source_role = "url"`) — `Operation.period_entity`. The System (virtual) has no periods and is exempt.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC9).
-- New operations dated inside a **closed** period are rejected (VC8).
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source project** (`_source_role = "url"`) — `Operation.url_entity`. Virtual parties are exempt from the entry-date floor/lock.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -270,7 +267,7 @@ reachable.
 
 - Project is the only allowed source; System the only allowed destination — enforced at model (VC1/VC2).
 - No transactions → the project's fund balance, payables and receivables are **never** affected by a consumption.
-- The consumed asset's value leaves **exactly once**, via movement-based inventory value (`inventory_value()`); `FinancialPeriod.end_assets` = cash + movement-based inventory + loans + advances, so a consumption reduces `end_assets` exactly once, via inventory.
+- The consumed asset's value leaves **exactly once**, via movement-based inventory value (`inventory_value()`); `reporting.balance_sheet` assets = cash + movement-based inventory + receivables, so a consumption reduces assets exactly once, via inventory.
 
 ---
 
@@ -299,7 +296,7 @@ reachable.
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=system · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC8 not closed-period · VC9 covering period exists · VC10 consumable FEED/MEDICINE (`can_be_consumed`) · VC11 product linked · VC12 ownership · VC13 availability ≤ on-hand · VC14 unit multiple · VC15 product not terminal · VC16 one line per product
+**create — validation:** VC1 source=project · VC2 dest=system · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC10 consumable FEED/MEDICINE (`can_be_consumed`) · VC11 product linked · VC12 ownership · VC13 availability ≤ on-hand · VC14 unit multiple · VC15 product not terminal · VC16 one line per product
 
 **create form — selection:** only consumable, on-hand project products are listed; options carry the max allowed; over-cap, off-increment and duplicate rows are rejected before creation (§5.1.4)
 
@@ -326,10 +323,10 @@ reachable.
 | Status: ACTIVE while partial → CONSUMED at zero | `ConsumptionCreateTest.test_partial_consumption_keeps_product_active` (partial → ACTIVE) + `test_create_marks_product_consumed` (zero → CONSUMED) | SC5 |
 | Status reuse blocked | `ConsumptionCreateTest.test_consumed_product_validate_active_blocks_reuse` | VC15 |
 | No transactions | `ConsumptionCreateTest.test_create_creates_no_transactions` | SC1 |
-| No settlement machinery | `ConsumptionCreateTest.test_period_is_assigned_and_no_settlement_machinery` | SC2 |
+| No settlement machinery | `ConsumptionCreateTest.test_no_period_and_no_settlement_machinery` | SC2 |
 | No cash flow / fund unchanged | `ConsumptionCreateTest.test_create_does_not_drain_fund_balance` | SC3 |
 | profit_loss unchanged | `ConsumptionCreateTest.test_create_does_not_change_profit_loss` | SC8 |
-| Period assigned | `ConsumptionCreateTest.test_period_is_assigned_and_no_settlement_machinery` | SC7 |
+| Period assigned | `ConsumptionCreateTest.test_no_period_and_no_settlement_machinery` | SC7 |
 | Reverse happy path | `ConsumptionReversalTest.test_reverse_creates_reversal_record` | SR1 |
 | Auto lines reversed | `ConsumptionReversalTest.test_reverse_reverses_auto_movement_lines` | SR5, SR6 |
 | Ledger negation | `ConsumptionReversalTest.test_reverse_negates_ledger_entries` · `test_reverse_movement_ledger_negation_exact_set` | SR6 |

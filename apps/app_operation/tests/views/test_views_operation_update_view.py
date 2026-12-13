@@ -1,19 +1,18 @@
 """GET/POST tests for the operation update (edit) view.
 
-Covers the same-period date guard: date edits must stay inside the operation's
-assigned financial period and are blocked entirely once that period is closed.
+Covers the entry-date guard: date edits must stay on/after each party's
+start date and outside its books-lock zone.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from django.db.models import QuerySet as DjangoQuerySet
 from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.app_entity.models import Entity, EntityType
 from apps.app_operation.models.operation_type import OperationType
-from apps.app_operation.models.period import FinancialPeriod
 from apps.app_operation.models.proxies import (
     CashInjectionOperation,
     WorkerAdvanceOperation,
@@ -39,13 +38,11 @@ class OperationUpdateViewTest(TestCase):
         self.officer = make_officer(username="officer_update")
         self.world = Entity.create(EntityType.WORLD)
         self.person = Entity.create(EntityType.PERSON, name="Update Person")
-        # Rewind the auto-created open period so edits around its start can be tested.
-        self.period = FinancialPeriod.objects.get(entity=self.person)
-        DjangoQuerySet.update(
-            FinancialPeriod.all_objects.filter(pk=self.period.pk),
-            start_date=START,
+        # Rewind the person's start date so edits around the floor can be tested.
+        self.person.start_date = timezone.make_aware(
+            datetime.combine(START, datetime.min.time())
         )
-        self.period.refresh_from_db()
+        self.person.save()
         self.operation = CashInjectionOperation.objects.create(
             source=self.world,
             destination=self.person,
@@ -63,13 +60,13 @@ class OperationUpdateViewTest(TestCase):
         )
 
     def test_get_shows_date_bounds_of_period(self):
-        """The date input carries min/max constraints from the assigned period."""
+        """The date input carries a min constraint from the entry floor."""
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f'min="{START.isoformat()}"')
 
     def test_date_edit_within_period_succeeds(self):
-        """A date inside the assigned open period is accepted."""
+        """A date on/after the entry floor is accepted."""
         response = self._post()
         self.assertEqual(response.status_code, 302)
         self.operation.refresh_from_db()
@@ -77,10 +74,10 @@ class OperationUpdateViewTest(TestCase):
         self.assertEqual(self.operation.description, "new notes")
 
     def test_date_edit_before_period_start_is_blocked(self):
-        """A date before the period's start_date is rejected."""
+        """A date before the entity's start_date is rejected."""
         response = self._post(date_str=(START - timedelta(days=1)).isoformat())
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "must stay within its financial period")
+        self.assertContains(response, "cannot be dated before")
         self.operation.refresh_from_db()
         self.assertEqual(self.operation.date, OP_DATE)
 
@@ -93,17 +90,30 @@ class OperationUpdateViewTest(TestCase):
         self.assertEqual(self.operation.date, OP_DATE)
 
     def test_date_edit_blocked_when_period_closed(self):
-        """Once the assigned period is closed, date edits are blocked."""
-        self.period.close(end_date=CLOSE)
+        """Once books are locked, date edits into/to the locked zone are blocked."""
+        self.person.locked_through = CLOSE
+        self.person.save()
         response = self._post(date_str=(CLOSE - timedelta(days=1)).isoformat())
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "period is closed")
+        self.assertContains(response, "locked through")
+        self.operation.refresh_from_db()
+        self.assertEqual(self.operation.date, OP_DATE)
+
+    def test_date_edit_out_of_locked_zone_is_blocked(self):
+        """An entry dated inside the locked zone cannot be re-dated out of it."""
+        self.person.locked_through = CLOSE
+        self.person.save()
+        response = self._post(date_str=TODAY.isoformat())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "cannot")
+        self.assertContains(response, "locked")
         self.operation.refresh_from_db()
         self.assertEqual(self.operation.date, OP_DATE)
 
     def test_description_edit_still_allowed_when_period_closed(self):
-        """Closing the period blocks date edits only, not description edits."""
-        self.period.close(end_date=CLOSE)
+        """Locking blocks date edits only, not description edits."""
+        self.person.locked_through = CLOSE
+        self.person.save()
         response = self._post(date_str="", description="updated notes")
         self.assertEqual(response.status_code, 302)
         self.operation.refresh_from_db()

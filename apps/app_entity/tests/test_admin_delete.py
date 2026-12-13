@@ -16,7 +16,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.app_entity.models import Entity, EntityType
+from apps.app_entity.models import ContactInfo, Entity, EntityType
 from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import CorrectionOperation
@@ -54,7 +54,7 @@ class AdminDeleteGuardTests(TestCase):
         return op
 
     def test_bare_entity_is_deletable_from_admin(self):
-        """The auto-created financial period must not block the admin delete."""
+        """A bare entity (no live dependents) is deletable from admin."""
         url = self._delete_url(Entity, self.entity.pk)
 
         response = self.client.get(url)
@@ -67,9 +67,11 @@ class AdminDeleteGuardTests(TestCase):
         self.assertIsNotNone(self.entity.deleted_at)
 
     def test_tombstoned_owned_row_does_not_block_admin_delete(self):
-        """A soft-deleted period (tombstone) must not block the entity delete."""
-        period = self.entity.financial_periods.get()
-        period.delete()
+        """A soft-deleted contact (tombstone) must not block the entity delete."""
+        contact = ContactInfo.objects.create(
+            entity=self.entity, contact_type="email", value="gone@example.test", label="work"
+        )
+        contact.delete()
 
         url = self._delete_url(Entity, self.entity.pk)
         response = self.client.get(url)

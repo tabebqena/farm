@@ -6,9 +6,6 @@
 {% block content %}
 <div class="container mt-4">
   {% include 'app_report/_report_header.html' with statement_title=_('Income Statement') %}
-  {% if not period %}
-    <div class="alert alert-info">{% trans 'No financial period is available for this entity yet.' %}</div>
-  {% else %}
   <div class="card border-0 shadow-sm">
     <div class="card-body">
       <div class="report-list">
@@ -77,11 +74,10 @@
       </div>
       <p class="small text-muted mt-3 mb-0">
         {% trans 'Realized only. See' %}
-        <a href="{% url 'current_result' entity.pk %}{% if period %}?period={{ period.pk }}{% endif %}">{% trans 'Current Profit & Loss' %}</a>
+        <a href="{% url 'current_result' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Current Profit & Loss' %}</a>
         {% trans 'for the result including unsold stock.' %}
       </p>
     </div>
   </div>
-  {% endif %}
 </div>
 {% endblock %}

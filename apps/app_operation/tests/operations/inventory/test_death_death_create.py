@@ -110,11 +110,11 @@ class DeathCreateTest(TestCase):
         self.assertIsNotNone(op.pk)
         self.assertEqual(op.get_all_transactions().count(), 0)
 
-    def test_period_is_assigned_and_no_settlement_machinery(self):
+    def test_no_period_and_no_settlement_machinery(self):
         op = self._make_op(amount=Decimal("500.00"))
         op.save()
 
-        self.assertIsNotNone(op.period, "A covering financial period is assigned")
+        self.assertFalse(hasattr(op, "period"))
         self.assertFalse(hasattr(op, "amount_settled"))
         self.assertFalse(hasattr(op, "is_fully_settled"))
         self.assertFalse(hasattr(op, "create_payment_transaction"))

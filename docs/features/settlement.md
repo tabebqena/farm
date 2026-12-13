@@ -76,7 +76,7 @@ a backstop.
 | V3 | Reason required | non-empty `reason` | model field (`blank=False`) |
 | V4 | Officer staff + active | `officer.is_staff` and `is_active` | `OfficerMixin` |
 | V5 | **Cap** | `amount ≤ remaining collectible` (after prior write-offs) | `clean()` |
-| V6 | Closed period | write-off date not inside a closed period of `operation.period_entity` | `clean()` |
+| V6 | Entry-date floor/lock | write-off date on/after both parties' start dates and after their `locked_through` | `clean()` |
 | V7 | Live parent | parent not reversed / not a reversal | `clean()` |
 | V8 | Collection blocked | collection/recovery capped at `total − settled − written_off` | `SaleWrittenOffMixin` / `RepayableWrittenOffMixin` |
 | V9 | Parent reversal blocked | reverse the write-off first | `WrittenOffMixin.reverse()` |
@@ -98,14 +98,9 @@ off, so an undisbursed loan has nothing to forgive.
 | `Entity.payables_at` | debtor's payables **decrease** (target-side decrease) |
 | `Entity.receivables_at` | creditor's receivables **decrease** (source-side decrease) |
 | `Entity.profit_loss` / `reporting.income_statement` | the bad-debt types join the **cost** bucket (`source = project`) → gross income stays gross and the loss is its own line. For a loan the loss line appears only when the **creditor is a project** (`profit_loss` is project-scoped); a person creditor loses the receivable with no P&L line |
-| `FinancialPeriod.outstanding_worker_advance_paid` | subtracts write-offs (an unrecoverable advance is no longer an asset) |
-| `FinancialPeriod.outstanding_worker_advance_received` | subtracts write-offs (the worker's obligation is gone) |
-| `FinancialPeriod.outstanding_loan_credited` | subtracts forgiven loans (no longer an asset) |
-| `FinancialPeriod.outstanding_loan_received` | subtracts forgiven loans (the debtor's obligation is gone) |
-
-Period write-off sums are **reversal-aware** (`_net_write_off_sum`): originals
-count on their own side and a reversal counter-transaction (which swaps sides)
-subtracts, so reversing a write-off restores the period asset/liability.
+Write-off sums in the derivations are **reversal-aware**: originals count on
+their own side and a reversal counter-transaction (which swaps sides)
+subtracts, so reversing a write-off restores the receivable/payable.
 | `balance_sheet` | receivables fall, equity falls by the same amount, reconciliation holds |
 | Cash flow / fund balances | **unchanged** |
 

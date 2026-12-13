@@ -9007,3 +9007,87 @@ msgstr "قرض — شطب ديون معدومة"
 #: apps/app_inventory/templates/app_inventory/inventory_movement_form.html:115
 msgid "Remove row"
 msgstr "إزالة الصف"
+
+msgid "Assets, liabilities and equity as of the selected end date."
+msgstr "الأصول والالتزامات وحقوق الملكية حتى تاريخ الانتهاء المحدد."
+
+msgid "Books for %(entity)s are locked through %(locked)s; entries cannot be dated on or before that date."
+msgstr "دفاتر %(entity)s مقفلة حتى %(locked)s؛ لا يمكن تأريخ القيود في ذلك التاريخ أو قبله."
+
+msgid "Books locked through"
+msgstr "الدفاتر مقفلة حتى"
+
+msgid "Capital contributed during the selected range"
+msgstr "رأس المال المساهم به خلال الفترة المحددة"
+
+msgid "Date %(date)s is before %(entity)s starts (%(floor)s); entries cannot be dated before the entity's start date."
+msgstr "التاريخ %(date)s يسبق بداية %(entity)s (%(floor)s)؛ لا يمكن تأريخ القيود قبل تاريخ بدء الكيان."
+
+msgid "End date is before start date; showing all time instead."
+msgstr "تاريخ الانتهاء يسبق تاريخ البدء؛ يتم عرض كل الفترات بدلاً من ذلك."
+
+msgid "Entries cannot be dated before this date."
+msgstr "لا يمكن تأريخ القيود قبل هذا التاريخ."
+
+msgid "Entries dated on or before this day are locked and cannot be created or re-dated. Leave empty for no lock."
+msgstr "القيود المؤرخة في هذا اليوم أو قبله مقفلة ولا يمكن إنشاؤها أو إعادة تأريخها. اتركه فارغًا لعدم القفل."
+
+msgid "Equity at beginning of the selected range"
+msgstr "حقوق الملكية في بداية الفترة المحددة"
+
+msgid "Equity at end of the selected range"
+msgstr "حقوق الملكية في نهاية الفترة المحددة"
+
+msgid "From the beginning"
+msgstr "من البداية"
+
+msgid "How cash moved during the selected range, by activity."
+msgstr "كيف تحركت الأموال خلال الفترة المحددة، حسب النشاط."
+
+msgid "How equity moved across the selected range."
+msgstr "كيف تغيرت حقوق الملكية خلال الفترة المحددة."
+
+msgid "Invalid date range; showing all time instead."
+msgstr "نطاق تواريخ غير صالح؛ يتم عرض كل الفترات بدلاً من ذلك."
+
+msgid "Last 12 months"
+msgstr "آخر 12 شهرًا"
+
+msgid "Locked-through date cannot be in the future."
+msgstr "لا يمكن أن يكون تاريخ القفل في المستقبل."
+
+msgid "Net profit / (loss) for the selected range"
+msgstr "صافي الربح / (الخسارة) للفترة المحددة"
+
+msgid "Realized result plus unsold stock value for the selected range."
+msgstr "النتيجة المحققة زائد قيمة المخزون غير المباع للفترة المحددة."
+
+msgid "Result for the selected range"
+msgstr "النتيجة للفترة المحددة"
+
+msgid "Revenue, costs and net profit / loss for the selected range."
+msgstr "الإيرادات والتكاليف وصافي الربح / الخسارة للفترة المحددة."
+
+msgid "Staff only: entries dated on or before this day are locked. Can only move forward."
+msgstr "للموظفين فقط: القيود المؤرخة في هذا اليوم أو قبله مقفلة. يمكن التقدم للأمام فقط."
+
+msgid "The date cannot be before either party's start date or inside a locked period."
+msgstr "لا يمكن أن يكون التاريخ قبل تاريخ بدء أي طرف أو داخل فترة مقفلة."
+
+msgid "The lock date can only move forward (currently %(current)s)."
+msgstr "يمكن تقدم تاريخ القفل للأمام فقط (الحالي %(current)s)."
+
+msgid "This entry is dated within the locked period of %(entity)s (locked through %(locked)s) and cannot be re-dated."
+msgstr "هذا القيد مؤرخ داخل الفترة المقفلة لـ %(entity)s (مقفل حتى %(locked)s) ولا يمكن إعادة تأريخه."
+
+msgid "This year"
+msgstr "هذا العام"
+
+msgid "Withdrawals during the selected range"
+msgstr "المسحوبات خلال الفترة المحددة"
+
+msgid "books locked through"
+msgstr "الدفاتر مقفلة حتى"
+
+msgid "today"
+msgstr "اليوم"

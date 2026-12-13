@@ -162,6 +162,25 @@
                     </div>
                 </div>
             </div>
+            {% if form.locked_through %}
+            <div class="row g-3 mb-4">
+                <div class="col-md-4">
+                    <label for="{{ form.locked_through.id_for_label }}" class="form-label fw-bold">
+                        {{ form.locked_through.label }}
+                    </label>
+                    {{ form.locked_through }}
+                    {% if form.locked_through.help_text %}
+                        <small class="d-block text-muted">{{ form.locked_through.help_text }}</small>
+                    {% endif %}
+                    {% if form.locked_through.errors %}
+                        <div class="invalid-feedback d-block">
+                            {{ form.locked_through.errors.0 }}
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+
             {% if form.errors%}
 
             <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">

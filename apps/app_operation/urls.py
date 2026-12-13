@@ -1,8 +1,8 @@
 """URL routing for the operation app.
 
 Wires up the operation list / detail / create / edit / reverse flows, the
-purchase and sale wizards, adjustment and invoice-item views, payment and
-repayment recording, and the financial-period views.
+purchase and sale wizards, adjustment and invoice-item views, and payment
+and repayment recording.
 """
 
 from django.urls import path
@@ -12,26 +12,6 @@ from apps.app_settlement.views import RecordSettlementView, ReverseSettlementVie
 from . import views
 
 urlpatterns = [
-    path(
-        "periods/<int:entity_pk>/",
-        views.PeriodListView.as_view(),
-        name="period_list_view",
-    ),
-    path(
-        "periods/<int:period_pk>/detail/",
-        views.PeriodDetailView.as_view(),
-        name="period_detail_view",
-    ),
-    path(
-        "periods/<int:period_pk>/close/",
-        views.PeriodCloseView.as_view(),
-        name="period_close_view",
-    ),
-    path(
-        "periods/<int:period_pk>/ledger/",
-        views.PeriodLedgerView.as_view(),
-        name="period_ledger_view",
-    ),
     path(
         "<int:person_pk>/list/",
         views.OperationListView.as_view(),

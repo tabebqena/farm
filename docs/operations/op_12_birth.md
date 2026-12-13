@@ -83,7 +83,7 @@ The tables below **register every file that implements this operation**. The spe
 | Concern | Implementing code |
 |---------|-------------------|
 | Fund balance never affected (no payment) | `Entity.balance_at` (no Birth tx types are payment types) |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 Inventory layer (birth-specific)
 
@@ -156,8 +156,7 @@ Entry points: model `BirthOperation.save()` (tests) or `Operation.create()` (vie
 | VC5 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | |
 | VC6 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | |
 | VC7 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | |
-| VC8 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | period suite |
-| VC9 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | period suite |
+| VC8 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC10 | Template is a giving-birth (or newborn) ANIMAL | template `nature == ANIMAL` (BIRTH allowed) | `ValidationError` | template rejected by `accepts_operation(BIRTH)` | `ProductTemplate.accepts_operation` | `test_non_animal_template_rejected_for_birth` |
 | VC11 | Mother is an ACTIVE female/mixed animal of the project (when a mother is picked) | mother in restricted queryset | form `ValidationError` | mother picker restricted | `InvoiceItemCreateForm` | |
 | VC12 | Newborn template present | `product_template` chosen (defaults to mother's `gives_birth_to`) | form `ValidationError` | `"Newborn template is required (or select a mother whose template has a 'gives birth to' template)."` | `InvoiceItemCreateForm.clean()` | `test_newborn_template_required_without_gives_birth_to` |
@@ -175,8 +174,7 @@ Entry points: model `BirthOperation.save()` (tests) or `Operation.create()` (vie
 | SC5 | Newborn status ACTIVE | each created product `status == ACTIVE` | `Product.status` | |
 | SC6 | Newborn attributes recorded | `gender`, `birth_date`, `mother` set on the newborn | birth flow `birth_attrs` | |
 | SC7 | Newborn template defaulted | newborn `product_template == mother.gives_birth_to` unless overridden | `InvoiceItemCreateForm.clean()` | |
-| SC8 | Inventory value increases once | `movement_state(product)` → `qty > 0`, `value = qty × carried cost`; `inventory_value()` includes the born value; `FinancialPeriod.end_assets` ▲ once (via inventory, not cash) | `movement_state` + `inventory_value` | |
-| SC9 | Period auto-assigned | `period` = the project's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | covered by period suite |
+| SC8 | Inventory value increases once | `movement_state(product)` → `qty > 0`, `value = qty × carried cost`; `inventory_value()` includes the born value; balance-sheet assets ▲ once (via inventory, not cash) | `movement_state` + `inventory_value` | |
 | SC10 | Fund balance unchanged | `balance_at()` unaffected (no payment) | `Entity.balance_at` | `test_project_fund_unchanged_by_birth` |
 
 ### 5.2 `reverse`
@@ -217,13 +215,12 @@ does not exist on the class). Payment-related code is never reachable.
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **destination project** (`_dest_role = "url"`) — `Operation.period_entity`. The System (virtual) has no periods and is exempt.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC9).
-- New operations dated inside a **closed** period are rejected (VC8).
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **destination project** (`_dest_role = "url"`) — `Operation.url_entity`. Virtual parties are exempt from the entry-date floor/lock.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -231,7 +228,7 @@ does not exist on the class). Payment-related code is never reachable.
 
 - System is the only allowed source; Project the only allowed destination — enforced at model (VC1/VC2).
 - No transactions → the project's fund balance, payables and receivables are **never** affected by a birth.
-- The born asset's value is carried **exactly once** in movement-based inventory value (`inventory_value()`); `FinancialPeriod.end_assets` = cash + movement-based inventory + loans + advances, so a birth increases `end_assets` exactly once, via inventory.
+- The born asset's value is carried **exactly once** in movement-based inventory value (`inventory_value()`); `reporting.balance_sheet` assets = cash + movement-based inventory + receivables, so a birth increases assets exactly once, via inventory.
 
 ---
 
@@ -256,7 +253,7 @@ does not exist on the class). Payment-related code is never reachable.
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=system · VC2 dest=project · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC8 not closed-period · VC9 covering period exists · VC10 template is ANIMAL (giving-birth/newborn) · VC11 mother active female/mixed · VC12 newborn template present · VC13 unique tag per entity · VC14 unit multiple
+**create — validation:** VC1 source=system · VC2 dest=project · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC10 template is ANIMAL (giving-birth/newborn) · VC11 mother active female/mixed · VC12 newborn template present · VC13 unique tag per entity · VC14 unit multiple
 
 **create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 auto inbound lines · SC4 lazy product creation · SC5 status ACTIVE · SC6 newborn attributes · SC7 newborn template defaulted · SC8 inventory value ▲ once · SC9 period assigned · SC10 fund balance unchanged
 
@@ -287,7 +284,7 @@ does not exist on the class). Payment-related code is never reachable.
 | ACTIVE status | `test_created_product_is_active` | SC5 |
 | Newborn attributes | `test_birth_sets_gender_birth_date_and_mother` · `test_birth_male_gender_recorded` · `test_birth_defaults_newborn_template_to_gives_birth_to` | SC6, SC7 |
 | Ledger / movement state | `test_create_writes_movement_and_issuance_ledger_entries` | SC8 |
-| Period assigned | `test_period_is_assigned_on_creation` | SC9 |
+| Period assigned | `test_no_period_is_assigned_on_creation` | SC9 |
 | Fund balance unchanged | `test_project_fund_unchanged_by_birth` | SC10 |
 | Immutability | `test_source_is_immutable_after_save` · `test_destination_is_immutable_after_save` · `test_amount_is_immutable_after_save` | IM1–IM3 |
 | Reversal — reversal record | `test_reverse_creates_reversal_record` · `test_reverse_marks_original_as_reversed` | SR1, SR2 |

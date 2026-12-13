@@ -9,7 +9,7 @@ Steps to widen a new operation:
   1. Read the operation's proxy class — copy every config flag into §1 (identity).
   2. Read the shared `Operation` engine, the base mixins/models, and the transaction
      types to confirm which shared engine clauses apply (immutability, one-shot,
-     balance check, reversal guards, period rules).
+     balance check, reversal guards, entry-date floor/lock rules).
   3. Read the create/reverse/pay view handlers, the validators, and the URL wiring
      to register the view contract.
   4. Read the operation's tests and map every branch to a pinning test. Add missing
@@ -105,7 +105,7 @@ Steps to widen a new operation:
 |---------|-------------------|
 | Balance derivation | `Entity.balance_at` |
 | Virtual-entity payment exemption | `Entity.can_pay` |
-| Open period auto-creation | `Entity.save()` |
+| Entry floor / books lock | `Entity.entry_floor` / `Entity.locked_through` |
 
 ### 2.5 View / UI layer
 
@@ -174,13 +174,13 @@ Steps to widen a new operation:
 
 ### 5.6 Immutability
 
-(source/destination/amount/period immutable after save)
+(source/destination/amount immutable after save)
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-(governing entity via `_source_role`/`_dest_role`, covering-period requirement, closed-period rejection, reversal exemption)
+(URL-role entity via `_source_role`/`_dest_role`, entry-floor and books-lock rejection for both parties, date-change lock freeze)
 
 ## 7. Entity roles & balance contract
 

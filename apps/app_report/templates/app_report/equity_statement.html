@@ -6,24 +6,21 @@
 {% block content %}
 <div class="container mt-4">
   {% include 'app_report/_report_header.html' with statement_title=_('Statement of Changes in Equity') %}
-  {% if not period %}
-    <div class="alert alert-info">{% trans 'No financial period is available for this entity yet.' %}</div>
-  {% else %}
   <div class="card border-0 shadow-sm">
     <div class="card-body">
       <div class="report-list">
         <div class="report-row">
-          <div class="report-label">{% trans 'Equity at beginning of period' %}</div>
+          <div class="report-label">{% trans 'Equity at beginning of the selected range' %}</div>
           <div class="report-value money">{{ statement.opening|money }}</div>
         </div>
 
         {% if statement.is_project %}
           <div class="report-row">
-            <div class="report-label">{% trans 'Capital contributed during the period' %}</div>
+            <div class="report-label">{% trans 'Capital contributed during the selected range' %}</div>
             <div class="report-value money">{{ statement.contributed_capital|money }}</div>
           </div>
           <div class="report-row">
-            <div class="report-label">{% trans 'Net profit / (loss) for the period' %}</div>
+            <div class="report-label">{% trans 'Net profit / (loss) for the selected range' %}</div>
             <div class="report-value money">
               {% if statement.retained_earnings >= 0 %}
                 <span class="text-success">{{ statement.retained_earnings|money_signed }}</span>
@@ -34,11 +31,11 @@
           </div>
         {% else %}
           <div class="report-row">
-            <div class="report-label">{% trans 'Capital contributed during the period' %}</div>
+            <div class="report-label">{% trans 'Capital contributed during the selected range' %}</div>
             <div class="report-value money text-success">{{ statement.contributions|money }}</div>
           </div>
           <div class="report-row">
-            <div class="report-label">{% trans 'Withdrawals during the period' %}</div>
+            <div class="report-label">{% trans 'Withdrawals during the selected range' %}</div>
             <div class="report-value money text-danger">({{ statement.withdrawals|money }})</div>
           </div>
         {% endif %}
@@ -55,7 +52,7 @@
         </div>
 
         <div class="report-row report-grand-total">
-          <div class="report-label">{% trans 'Equity at end of period' %}</div>
+          <div class="report-label">{% trans 'Equity at end of the selected range' %}</div>
           <div class="report-value money">
             {% if statement.closing >= 0 %}
               <span class="text-success">{{ statement.closing|money }}</span>
@@ -67,6 +64,5 @@
       </div>
     </div>
   </div>
-  {% endif %}
 </div>
 {% endblock %}

@@ -56,7 +56,7 @@ class PersonEditView(View):
             f"GET request - initializing person form for editing | "
             f"entity_id={entity.id} | entity_name={entity.name}"
         )
-        form = PersonForm(instance=entity)
+        form = PersonForm(instance=entity, user=request.user)
         context = {"form": form, "entity": entity, "is_edit": True}
         return render(request, "app_entity/person_form.html", context)
 
@@ -70,7 +70,7 @@ class PersonEditView(View):
             f"Processing person update | entity_id={entity.id} | "
             f"user={request.user.username}"
         )
-        form = PersonForm(request.POST, instance=entity)
+        form = PersonForm(request.POST, instance=entity, user=request.user)
         logger.debug(
             f"PersonForm instantiated with POST data for update | "
             f"fields_submitted={list(request.POST.keys())}"

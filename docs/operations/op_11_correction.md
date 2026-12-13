@@ -89,7 +89,7 @@ The tables below **register every file that implements this operation**. The spe
 | Real-entity fund balance = incoming payment txs − outgoing payment txs | `Entity.balance` → `balance_at` |
 | `is_system` / `is_person` / `is_project` role flags (used by `clean_source`/`clean_destination`) | `is_system`, `is_person`, `is_project` |
 | Virtual-entity payment exemption (system never balance-checked) | `Entity.can_pay` |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 View / UI layer
 
@@ -180,8 +180,7 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 | CC7 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `CorrectionCreditCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | CC8 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `CorrectionCreditCreateTest.test_officer_user_must_be_staff` |
 | CC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `CorrectionCreditCreateTest.test_officer_must_be_active` |
-| CC10 | Date not in a closed period (destination) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| CC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| CC10 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | CC12 | Balance exempt (system payer) | no balance check | never fails | — | `check_balance_on_payment=False` (explicit) + system is virtual | `CorrectionCreditCreateTest.test_check_balance_on_payment_is_disabled` |
 | CC13 | Tx entity-type contract | `source.is_system` and (`target.is_person` or `target.is_project`) | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by CC1/CC2 (model clean blocks first) |
 | CC14 | Tx operation-type allowed | document is `CORRECTION_CREDIT` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by CC1/CC2 |
@@ -198,7 +197,6 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 | CC20 | Destination fund ▲ amount | `destination.balance` increases by `amount` | `Entity.balance_at` | `CorrectionCreditCreateTest.test_project_fund_increases_by_correction_amount` · `test_destination_accepts_person_entity` |
 | CC21 | System (virtual) ▼ | system balance moves but is never enforced / never read for checks | `can_pay` virtual exemption | differential invariant |
 | CC22 | No invoice / no movements | `has_invoice=False`; no invoice items; no movement lines | `has_invoice=False` | config flag |
-| CC23 | Period auto-assigned | `period` = the destination entity's covering period (person or project; open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 
 ### 5.2 `reverse` — Correction Credit
 
@@ -247,8 +245,7 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 | CD7 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `CorrectionDebitCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | CD8 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `CorrectionDebitCreateTest.test_officer_user_must_be_staff` |
 | CD9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `CorrectionDebitCreateTest.test_officer_must_be_active` |
-| CD10 | Date not in a closed period (source) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| CD11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| CD10 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | CD12 | Balance exempt (admin tool) | no balance check — debit may drive the fund into deficit | never fails | — | `check_balance_on_payment=False` (explicit) | `CorrectionDebitCreateTest.test_check_balance_on_payment_is_disabled` · `test_debit_succeeds_even_with_insufficient_balance` |
 | CD13 | Tx entity-type contract | (`source.is_person` or `source.is_project`) and `target.is_system` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by CD1/CD2 (model clean blocks first) |
 | CD14 | Tx operation-type allowed | document is `CORRECTION_DEBIT` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by CD1/CD2 |
@@ -265,7 +262,6 @@ Entry points: model `CorrectionOperation.save()` with `operation_type=CORRECTION
 | CD20 | Source fund ▼ amount | `source.balance` decreases by `amount` | `Entity.balance_at` | `CorrectionDebitCreateTest.test_project_fund_decreases_by_correction_amount` · `test_source_accepts_person_entity` |
 | CD21 | System (virtual) ▲ | system balance moves but is never enforced / never read for checks | `can_pay` virtual exemption | differential invariant |
 | CD22 | No invoice / no movements | `has_invoice=False`; no invoice items; no movement lines | `has_invoice=False` | config flag |
-| CD23 | Period auto-assigned | `period` = the source entity's covering period (person or project; open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 
 ### 5.4 `reverse` — Correction Debit
 
@@ -319,13 +315,12 @@ There is **no standalone pay action** for either Correction variant:
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **Person or Project** in the URL (Credit: `_dest_role = "url"`; Debit: `_source_role = "url"`) — `Operation.period_entity`.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (CC11/CD11).
-- New operations dated inside a **closed** period are rejected (CC10/CD10) — `is_date_in_closed_period`.
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **Person or Project** in the URL (Credit: `_dest_role = "url"`; Debit: `_source_role = "url"`) — `Operation.url_entity`.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -357,7 +352,7 @@ There is **no standalone pay action** for either Correction variant:
 
 ## 9. Branch catalog (all possible branches)
 
-**Correction Credit — create validation:** CC1 source=system · CC2 dest=person/project · CC3 source active · CC4 dest active · CC5 source fund active · CC6 target fund active · CC7 amount>0 · CC8 officer staff · CC9 officer active · CC10 not closed-period · CC11 covering period exists · CC12 balance exempt · CC13 tx entity-type · CC14 tx op-type · CC15 no category
+**Correction Credit — create validation:** CC1 source=system · CC2 dest=person/project · CC3 source active · CC4 dest active · CC5 source fund active · CC6 target fund active · CC7 amount>0 · CC8 officer staff · CC9 officer active · CC12 balance exempt · CC13 tx entity-type · CC14 tx op-type · CC15 no category
 
 **Correction Credit — create effects:** CC16 issuance tx · CC17 payment tx · CC18 direction system→person/project · CC19 settled immediately · CC20 destination ▲ · CC21 system (virtual) ▼ · CC22 no invoice/movements · CC23 period assigned
 
@@ -365,7 +360,7 @@ There is **no standalone pay action** for either Correction variant:
 
 **Correction Credit — reverse effects:** CC29 reversal record · CC30 original reversed · CC31 identity copied · CC32 issuance counter-tx · CC33 payment counter-tx · CC34 type preserved · CC35 reversal owns no txs · CC36 destination fund restored · CC37 settlement cleared · CC38 reason in description · CC39 differential invariant
 
-**Correction Debit — create validation:** CD1 source=person/project · CD2 dest=system · CD3 source active · CD4 dest active · CD5 source fund active · CD6 target fund active · CD7 amount>0 · CD8 officer staff · CD9 officer active · CD10 not closed-period · CD11 covering period exists · CD12 balance exempt (may go into deficit) · CD13 tx entity-type · CD14 tx op-type · CD15 no category
+**Correction Debit — create validation:** CD1 source=person/project · CD2 dest=system · CD3 source active · CD4 dest active · CD5 source fund active · CD6 target fund active · CD7 amount>0 · CD8 officer staff · CD9 officer active · CD12 balance exempt (may go into deficit) · CD13 tx entity-type · CD14 tx op-type · CD15 no category
 
 **Correction Debit — create effects:** CD16 issuance tx · CD17 payment tx · CD18 direction person/project→system · CD19 settled immediately · CD20 source ▼ · CD21 system (virtual) ▲ · CD22 no invoice/movements · CD23 period assigned
 

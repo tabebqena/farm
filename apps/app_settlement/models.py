@@ -182,7 +182,7 @@ class ObligationSettlement(
         return op.amount_remaining_to_repay
 
     def clean(self):
-        """Validate kind/operation match, the amount cap and the closed period."""
+        """Validate kind/operation match, the amount cap and entry-date floor/lock."""
         expected_type = _KIND_OPERATION_TYPES.get(self.kind)
         if expected_type is None:
             raise ValidationError(_("Unknown write-off kind."))
@@ -205,12 +205,18 @@ class ObligationSettlement(
                 _("Cannot write off a reversed or reversal operation.")
             )
 
-        from apps.app_operation.models.period import is_date_in_closed_period
+        # Entry-date floor/lock for both parties (creation / date change).
+        from apps.app_entity.models import validate_entry_dates
 
-        if is_date_in_closed_period(op.period_entity, self.date):
-            raise ValidationError(
-                _("Cannot record a write-off dated within a closed financial period.")
+        _parties = (op.source, op.destination)
+        if self._state.adding:
+            validate_entry_dates(_parties, self.date)
+        elif self.pk and self.date is not None:
+            _original_date = (
+                type(self).all_objects.only("date").get(pk=self.pk).date
             )
+            if _original_date != self.date:
+                validate_entry_dates(_parties, self.date, old_value=_original_date)
 
         # The cap applies to new documents only: a reversal counter-document
         # mirrors the original amount and must never be re-capped (the original

@@ -6,9 +6,6 @@
 {% block content %}
 <div class="container mt-4">
   {% include 'app_report/_report_header.html' with statement_title=_('Balance Sheet') %}
-  {% if not period %}
-    <div class="alert alert-info">{% trans 'No financial period is available for this entity yet.' %}</div>
-  {% else %}
   <div class="card border-0 shadow-sm">
     <div class="card-body">
       <div class="report-list">
@@ -42,7 +39,7 @@
 
         <div class="report-row report-section"><div class="report-label">{% trans 'Equity' %}</div></div>
         <div class="report-row">
-          <div class="report-label"><a href="{% url 'equity_statement' entity.pk %}{% if period %}?period={{ period.pk }}{% endif %}">{% trans 'Equity (Assets &minus; Liabilities)' %}</a></div>
+          <div class="report-label"><a href="{% url 'equity_statement' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Equity (Assets &minus; Liabilities)' %}</a></div>
           <div class="report-value money">
             {% if statement.equity >= 0 %}
               <span class="text-success">{{ statement.equity|money }}</span>
@@ -59,6 +56,5 @@
       </div>
     </div>
   </div>
-  {% endif %}
 </div>
 {% endblock %}

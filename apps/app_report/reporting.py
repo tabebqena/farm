@@ -1,10 +1,11 @@
 """Computation helpers for the financial report pages.
 
 These helpers compose the model-derived properties (``Entity.balance_at``,
-``payables_at``, ``receivables_at``, ``profit_loss`` and the ``FinancialPeriod``
-metrics) with targeted ``Transaction`` queries for line-item breakdowns. They
-are read-only and must be test-pinned. Formulas follow
-``docs/specs/features/financial_reports.md`` §3.
+``payables_at``, ``receivables_at``, ``profit_loss``) with targeted
+``Transaction`` queries for line-item breakdowns. Every report is scoped by a
+plain date range ``[start, end]`` (both bounds inclusive, ``None`` =
+unbounded) rather than a persisted period row. They are read-only and must
+be test-pinned. Formulas follow ``docs/specs/features/financial_reports.md`` §3.
 """
 from datetime import date, timedelta
 from decimal import Decimal
@@ -107,11 +108,16 @@ def _plain_sum(qs):
     )
 
 
-def _period_filter(period):
-    """Build the common transaction filter dict for a financial period."""
-    filters = {"deleted_at__isnull": True, "date__date__gte": period.start_date}
-    if period.end_date is not None:
-        filters["date__date__lt"] = period.end_date
+def _range_filter(start=None, end=None):
+    """Build the common transaction filter dict for a date range.
+
+    ``start``/``end`` are inclusive dates; ``None`` leaves that side unbounded.
+    """
+    filters = {"deleted_at__isnull": True}
+    if start is not None:
+        filters["date__date__gte"] = start
+    if end is not None:
+        filters["date__date__lte"] = end
     return filters
 
 
@@ -151,10 +157,10 @@ def _signed_by_type(entity, direction, types, tx_valid):
 # ---------------------------------------------------------------------------
 
 
-def income_statement(period):
-    """Line-item breakdown of ``Entity.profit_loss`` for *period* (R5)."""
-    fund = period.entity
-    tx_valid = _period_filter(period)
+def income_statement(entity, start=None, end=None):
+    """Line-item breakdown of ``Entity.profit_loss`` for ``[start, end]`` (R5)."""
+    fund = entity
+    tx_valid = _range_filter(start, end)
     income_map = _signed_by_type(
         fund, "target", _INCOME_TYPES + _INCOME_DECREASE_TYPES, tx_valid
     )
@@ -189,8 +195,8 @@ def income_statement(period):
     }
 
 
-def current_result(period):
-    """Profit/loss for *period* including the change in unsold stock value.
+def current_result(entity, start=None, end=None):
+    """Profit/loss for ``[start, end]`` including the change in unsold stock value.
 
     The income statement is realized-only (a purchased animal is a cost today,
     while its value sits in inventory). This composes the two so a stock-heavy
@@ -199,13 +205,16 @@ def current_result(period):
 
         current result = realized P&L + (inventory_end - inventory_start)
 
-    ``inventory_start`` is the day before ``start_date`` so the opening position
-    is exclusive, matching ``FinancialPeriod.previous_balance``.
+    ``inventory_start`` is the day before ``start`` so the opening position
+    is exclusive; with no ``start`` (all time) the opening stock is zero.
     """
-    entity = period.entity
-    realized = income_statement(period)["net"]
-    inventory_start = inventory_value(entity, period.start_date - timedelta(days=1))
-    inventory_end = inventory_value(entity, period.as_of)
+    realized = income_statement(entity, start, end)["net"]
+    inventory_start = (
+        inventory_value(entity, start - timedelta(days=1))
+        if start is not None
+        else Decimal("0.00")
+    )
+    inventory_end = inventory_value(entity, end or date.today())
     inventory_change = inventory_end - inventory_start
     return {
         "realized": realized,
@@ -217,7 +226,7 @@ def current_result(period):
 
 
 def lifetime_result(entity):
-    """Profit/loss since the entity's first period, including current stock.
+    """Profit/loss since the entity started, including current stock.
 
     ``realized P&L (all time) + (today's inventory - opening inventory)``. This
     is the "how is the project doing overall" figure for a herd that is rarely
@@ -225,14 +234,10 @@ def lifetime_result(entity):
     """
     if not entity.is_project:
         return None
-    first_start = (
-        entity.financial_periods.order_by("start_date")
-        .values_list("start_date", flat=True)
-        .first()
-    )
+    floor = entity.entry_floor
     opening = (
-        inventory_value(entity, first_start - timedelta(days=1))
-        if first_start
+        inventory_value(entity, floor - timedelta(days=1))
+        if floor is not None
         else Decimal("0.00")
     )
     inventory_end = inventory_value(entity, date.today())
@@ -251,17 +256,16 @@ def lifetime_result(entity):
 # ---------------------------------------------------------------------------
 
 
-def _movement_scope_filter(period):
-    """Date filter for ``InventoryMovementLine`` rows in *period* (None = all time).
+def _movement_scope_filter(start=None, end=None):
+    """Date filter for ``InventoryMovementLine`` rows in ``[start, end]``.
 
-    Mirrors :func:`_period_filter`: ``[start, end)``; an open period has no
-    upper bound.
+    Mirrors :func:`_range_filter`: both bounds inclusive; ``None`` = unbounded.
     """
-    if period is None:
-        return {}
-    filters = {"date__gte": period.start_date}
-    if period.end_date is not None:
-        filters["date__lt"] = period.end_date
+    filters = {}
+    if start is not None:
+        filters["date__gte"] = start
+    if end is not None:
+        filters["date__lte"] = end
     return filters
 
 
@@ -273,8 +277,8 @@ def _animal_scope_lines(entity):
     )
 
 
-def _animal_population(entity, period):
-    """Number of animal heads present during *period* (``None`` = all time).
+def _animal_population(entity, start=None, end=None):
+    """Number of animal heads present during ``[start, end]`` (unbounded = all time).
 
     An animal is present when its first active inbound movement is inside the
     scope (or before it, for animals carried in) and it was not disposed of
@@ -311,18 +315,17 @@ def _animal_population(entity, period):
 
     population = Decimal("0.00")
     for pid, acquired in first_in.items():
-        if period is not None:
-            if period.end_date is not None and acquired >= period.end_date:
-                continue
-            disposed = last_out.get(pid)
-            if disposed is not None and disposed < period.start_date:
-                continue
+        if end is not None and acquired > end:
+            continue
+        disposed = last_out.get(pid)
+        if disposed is not None and start is not None and disposed < start:
+            continue
         population += quantity.get(pid, Decimal("0.00"))
     return population
 
 
-def _consumption_total(entity, period):
-    """Cost of products consumed by *entity* in *period*.
+def _consumption_total(entity, start=None, end=None):
+    """Cost of products consumed by *entity* in ``[start, end]``.
 
     Consumption is a stock event (no ``Transaction`` rows), so the value is the
     active ``CONSUMPTION`` movement quantity × the carried unit cost.
@@ -333,7 +336,7 @@ def _consumption_total(entity, period):
         operation__operation_type=OperationType.CONSUMPTION,
         operation__source=entity,
         product__entity=entity,
-        **_movement_scope_filter(period),
+        **_movement_scope_filter(start, end),
     )
     return sum(
         (line.quantity * line.product.unit_price for line in lines),
@@ -341,13 +344,9 @@ def _consumption_total(entity, period):
     )
 
 
-def _expense_total(entity, period):
-    """Reversal-aware expense cost booked against *entity* in *period*."""
-    tx_valid = (
-        _period_filter(period)
-        if period is not None
-        else {"deleted_at__isnull": True}
-    )
+def _expense_total(entity, start=None, end=None):
+    """Reversal-aware expense cost booked against *entity* in ``[start, end]``."""
+    tx_valid = _range_filter(start, end)
     types = [
         TransactionType.EXPENSE_ISSUANCE,
         TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
@@ -361,8 +360,8 @@ def _expense_total(entity, period):
     )
 
 
-def _sold_animal_rows(entity, period):
-    """Active animal sale lines for *entity* as the seller, in *period*."""
+def _sold_animal_rows(entity, start=None, end=None):
+    """Active animal sale lines for *entity* as the seller, in ``[start, end]``."""
     from apps.app_operation.models.operation_type import OperationType
 
     lines = (
@@ -372,7 +371,7 @@ def _sold_animal_rows(entity, period):
             operation__destination=entity,
             product__entity=entity,
             product__product_template__nature="ANIMAL",
-            **_movement_scope_filter(period),
+            **_movement_scope_filter(start, end),
         )
         .select_related("invoice_item", "product__product_template")
     )
@@ -399,10 +398,10 @@ def _sold_animal_rows(entity, period):
     return rows
 
 
-def sold_animal_profitability(entity, period=None):
-    """Profitability of animals sold in *period* (``None`` = all time) (R13).
+def sold_animal_profitability(entity, start=None, end=None):
+    """Profitability of animals sold in ``[start, end]`` (unbounded = all time) (R13).
 
-    The project's consumed products and period expenses are pooled and split
+    The project's consumed products and in-range expenses are pooled and split
     equally across every animal present in the scope; each sold animal carries
     that share against its own sale revenue and purchase cost::
 
@@ -413,14 +412,14 @@ def sold_animal_profitability(entity, period=None):
     Consumption is a stock event and purchases/expenses are already in the
     ledger, so this is an allocation view, not a restatement of ``profit_loss``.
     """
-    consumption = _consumption_total(entity, period)
-    expenses = _expense_total(entity, period)
+    consumption = _consumption_total(entity, start, end)
+    expenses = _expense_total(entity, start, end)
     pool = consumption + expenses
 
-    population = _animal_population(entity, period)
+    population = _animal_population(entity, start, end)
     rate = pool / population if population > 0 else Decimal("0.00")
 
-    rows = _sold_animal_rows(entity, period)
+    rows = _sold_animal_rows(entity, start, end)
     sales = {}
     totals = {
         "revenue": Decimal("0.00"),
@@ -473,10 +472,9 @@ def sold_animal_profitability(entity, period=None):
     }
 
 
-def balance_sheet(period):
-    """Intended full balance sheet as of ``period.as_of`` (R6)."""
-    entity = period.entity
-    as_of = period.as_of
+def balance_sheet(entity, as_of=None):
+    """Intended full balance sheet as of ``as_of`` (default today) (R6)."""
+    as_of = as_of or date.today()
     cash = entity.balance_at(as_of)
     receivables = entity.receivables_at(as_of)
     inventory = inventory_value(entity, as_of)
@@ -494,10 +492,9 @@ def balance_sheet(period):
     }
 
 
-def cash_flow(period):
-    """Cash-flow statement for *period* with operating/financing split (R7)."""
-    entity = period.entity
-    tx_valid = _period_filter(period)
+def cash_flow(entity, start=None, end=None):
+    """Cash-flow statement for ``[start, end]`` with operating/financing split (R7)."""
+    tx_valid = _range_filter(start, end)
 
     def category(types):
         incoming = _plain_sum(
@@ -508,8 +505,12 @@ def cash_flow(period):
         )
         return {"in": incoming, "out": outgoing, "net": incoming - outgoing}
 
-    opening = period.previous_balance
-    closing = entity.balance_at(period.as_of)
+    opening = (
+        entity.balance_at(start - timedelta(days=1))
+        if start is not None
+        else Decimal("0.00")
+    )
+    closing = entity.balance_at(end or date.today())
     return {
         "opening": opening,
         "operating": category(_OPERATING_TYPES),
@@ -520,29 +521,30 @@ def cash_flow(period):
     }
 
 
-def _opening_equity(period):
+def _opening_equity(entity, start=None):
     """Opening equity: cash + inventory + receivables - payables at start - 1 day.
 
-    The day-before is used so opening is a true opening position (the model's
-    ``*_previous`` properties are inclusive of the start date).
+    The day-before is used so opening is a true opening position. With no
+    ``start`` (all time) the opening position is zero.
     """
-    entity = period.entity
-    day_before = period.start_date - timedelta(days=1)
+    if start is None:
+        return Decimal("0.00")
+    day_before = start - timedelta(days=1)
+    previous_balance = entity.balance_at(day_before)
     if entity.is_project:
         return (
-            period.previous_balance
+            previous_balance
             + inventory_value(entity, day_before)
             + entity.receivables_at(day_before)
             - entity.payables_at(day_before)
         )
-    return period.previous_balance
+    return previous_balance
 
 
-def equity(period):
-    """Statement of changes in equity for *period* (R8)."""
-    entity = period.entity
-    tx_valid = _period_filter(period)
-    opening = _opening_equity(period)
+def equity(entity, start=None, end=None):
+    """Statement of changes in equity for ``[start, end]`` (R8)."""
+    tx_valid = _range_filter(start, end)
+    opening = _opening_equity(entity, start)
 
     if entity.is_project:
         contributed = _plain_sum(
@@ -554,8 +556,8 @@ def equity(period):
                 source=entity, type__in=_FINANCING_TYPES, **tx_valid
             )
         )
-        retained = income_statement(period)["net"]
-        closing = balance_sheet(period)["equity"]
+        retained = income_statement(entity, start, end)["net"]
+        closing = balance_sheet(entity, end)["equity"]
         return {
             "is_project": True,
             "opening": opening,
@@ -575,7 +577,7 @@ def equity(period):
             source=entity, type__in=_WITHDRAWAL_TYPES, **tx_valid
         )
     )
-    closing = entity.balance_at(period.as_of)
+    closing = entity.balance_at(end or date.today())
     return {
         "is_project": False,
         "opening": opening,

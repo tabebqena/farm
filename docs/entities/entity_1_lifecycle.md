@@ -23,9 +23,9 @@
 | Uniqueness (live-only) | `unique_entity_name_live` — one live `name` per entity | |
 | Virtual singletons | exactly one `SYSTEM`, exactly one `WORLD` (enforced in `clean()` on create) | |
 | Admin | `EntityClass` (registered `Entity`) — admin-only delete | |
-| Soft-delete auto relations | `contacts`, `stakeholders`, `memberships`, `financial_categories_entities_relations`, `financial_periods` | |
+| Soft-delete auto relations | `contacts`, `stakeholders`, `memberships`, `financial_categories_entities_relations` | |
 
-**Flat metadata fields:** `name` (required at form layer), `description`, project-only `feasibility_study` / `start_date` / `end_date`, optional `user` (OneToOne, PROTECT), `is_internal`, role flags `is_vendor` / `is_client` / `is_worker` / `is_shareholder`, `active`.
+**Flat metadata fields:** `name` (required at form layer), `description`, project-only `feasibility_study` / `start_date` / `end_date`, `locked_through` (books-lock cut-off), optional `user` (OneToOne, PROTECT), `is_internal`, role flags `is_vendor` / `is_client` / `is_worker` / `is_shareholder`, `active`.
 
 ---
 
@@ -60,8 +60,8 @@
 | Entity types + role flags drive every operation's `clean_source` / `clean_destination` / `clean` | all operation specs (`docs/operations`) |
 | `balance_at` / `can_pay` = the fund ledger used by payment-type txs | `Transaction` / every payment branch in operation specs |
 | `payables_at` / `receivables_at` = obligation read-model | Purchase/Sale/Expense/Worker Advance/Loan specs |
-| `profit_loss` = project P&L | `app_report` income statement, `FinancialPeriod.amount` |
-| `Entity.save()` keeps each real entity's open `FinancialPeriod` in sync | `FinancialPeriod` (period specs) |
+| `profit_loss` = project P&L | `app_report` income statement (date-range scoped) |
+| `entry_floor` / `locked_through` gate every entry date | `Entity.validate_writable_date` (all operation/tx/adjustment/movement specs) |
 | Virtual `SYSTEM` / `WORLD` singletons as operation counter-parties | e.g. Cash Injection (world), Correction Debit (system), Capital Loss (system) |
 | `Entity.objects.create` blocked without role/type via `Entity.create` | every app's test seeders + `seed` command |
 
@@ -84,20 +84,20 @@
 | Soft-delete guard + auto-delete + circular links | `app_entity.tests.test_soft_delete_guard` |
 | Admin delete integration | `app_entity.tests.test_admin_delete` |
 | Live-only name reuse | `app_entity.tests.test_soft_delete_unique_reuse` |
-| Period auto-create / virtual exemption | `app_operation.tests.period.test_financial_period_entity_period_auto_create` (+ operation suites) |
+| Entry floor / books lock | `PersonCreateViewTest.test_person_create_sets_entry_floor` · `app_operation.tests.period.test_downstream_entry_date_guards` |
 
 ---
 
 ## 3. Domain model & invariants
 
-- **One table, four kinds.** `entity_type` is a `TextChoices` on `Entity`: `person`, `project`, `system`, `world`. `system` + `world` are **virtual** (`is_virtual`), are singletons, and never get financial periods.
+- **One table, four kinds.** `entity_type` is a `TextChoices` on `Entity`: `person`, `project`, `system`, `world`. `system` + `world` are **virtual** (`is_virtual`), are singletons, and are exempt from the entry floor and books lock.
 - **Immutability.** `entity_type` and `user` cannot change after first save (`_immutable_fields`). The UI never edits them; changing them raises `"You can't edit this field …"` from `ImmutableMixin.save()`.
 - **Unique live name.** DB constraint `unique_entity_name_live` scopes name uniqueness to rows with `deleted_at IS NULL`, so a soft-deleted entity's name can be reused (the old `unique=True` is gone). Person/Project forms mirror this with a friendlier live-only duplicate check (see Person/Project contracts).
 - **Virtual singleton clean rules.** On create, `SYSTEM` forces `is_internal=True`; `WORLD` forces `is_internal=False`; a virtual entity clears every role flag (`is_vendor`, `is_worker`, `is_client`, `is_shareholder`). Only one `SYSTEM` and one `WORLD` may ever exist.
 - **Role flags are optional identity, not type.** `is_vendor` / `is_client` / `is_worker` / `is_shareholder` on a person/project are the flat "capability" flags that stakeholder assignment (and operations like Purchase/Sale/Worker Advance) read; they never override `entity_type`.
-- **Soft-delete / PROTECT semantics.** `Entity.delete()` is a soft delete (stamps `deleted_at`). The `BaseModel` guard blocks deletion while **live financial-history dependents** exist (products, operations, transactions and other records whose FK is PROTECT/CASCADE and which are *not* auto-declared). The *owned light rows* — `contacts`, `stakeholders`, `memberships` (target side), `financial_categories_entities_relations`, `financial_periods` — are declared in `_delete_auto_relations` and are **auto soft-deleted** with the entity (which also breaks circular person↔project links). Deleting an `Operation` also soft-deletes its ledger `Transaction`s (`HasRelatedTransactions._before_soft_delete`), so leaf-up cleanup works. Deletion is an **admin-only** action; no project UI view/form/button calls `Entity.delete()`. The admin delete page uses `SoftDeleteAdminGuardMixin` so tombstones and owned rows do not block (§5.7).
+- **Soft-delete / PROTECT semantics.** `Entity.delete()` is a soft delete (stamps `deleted_at`). The `BaseModel` guard blocks deletion while **live financial-history dependents** exist (products, operations, transactions and other records whose FK is PROTECT/CASCADE and which are *not* auto-declared). The *owned light rows* — `contacts`, `stakeholders`, `memberships` (target side), `financial_categories_entities_relations` — are declared in `_delete_auto_relations` and are **auto soft-deleted** with the entity (which also breaks circular person↔project links). Deleting an `Operation` also soft-deletes its ledger `Transaction`s (`HasRelatedTransactions._before_soft_delete`), so leaf-up cleanup works. Deletion is an **admin-only** action; no project UI view/form/button calls `Entity.delete()`. The admin delete page uses `SoftDeleteAdminGuardMixin` so tombstones and owned rows do not block (§5.7).
 - **`Entity.create()` factory is the sanctioned way to create entities** (used by every view, seeder and the wizard): it wraps creation in `transaction.atomic()`, applies canonical names for the singletons, saves once with `active=False`, then re-saves with the requested `active` value, so the open-period logic in `Entity.save()` runs with the final state.
-- **Open period sync lives in `Entity.save()`.** A real (non-virtual) entity gets an open `FinancialPeriod` on creation/activation when none exists; deactivating a real entity closes its open period (end today, min start+1 day).
+- **Entry floor & books lock live on `Entity`.** `entry_floor` is the entity's `start_date` (else its creation date); entries dated before it are rejected. `locked_through` (staff-set, forward-only in the UI) rejects entries dated on or before it, and an entry inside the locked zone cannot be re-dated at all. Virtual entities are exempt. See `Entity.validate_writable_date`.
 
 ---
 
@@ -142,8 +142,8 @@ Entry points: `Entity.create(entity_type, name=…, is_* flags, active=…)` —
 | SC2 | Correct type stored | `entity_type` as requested (person/project/system/world) | `Entity.create` | `PersonCreateViewTest.test_person_create_sets_correct_entity_type` |
 | SC3 | Virtual canonical names | `SYSTEM` → `"System"`, `WORLD` → `"World"` | `Entity.create` | no direct pinning test (gap; implied by seed/helpers) |
 | SC4 | Role/active flags applied | `is_*` flags and final `active` reflect the requested values | `Entity.create` (two-phase save) | `PersonCreateViewTest.test_person_create_with_all_roles` · `test_person_create_with_no_roles` · `test_person_create_sets_active_status` |
-| SC5 | Open period auto-created | real active person/project gets one open `FinancialPeriod`; its `start_date` is the entity's `start_date` when set, otherwise the creation date | `Entity.save()` | `PersonCreateViewTest.test_person_create_creates_financial_period` · `FinancialPeriodEntityPeriodAutoCreateTest` |
-| SC6 | Virtual entities get no period | world/system skip the period sync entirely | `Entity.save()` | `FinancialPeriodEntityPeriodAutoCreateTest.test_world_entity_does_not_get_period` · `test_system_entity_does_not_get_period` |
+| SC5 | Entry floor from start_date | real person/project: `entry_floor` = entity `start_date` when set, otherwise the creation date | `Entity.entry_floor` | `PersonCreateViewTest.test_person_create_sets_entry_floor` · `test_person_create_uses_submitted_start_date_as_floor` |
+| SC6 | Virtual entities exempt from floor/lock | world/system skip entry-date validation entirely | `Entity.validate_writable_date` | `DownstreamEntryDateGuardTest.test_helper_detects_locked_and_floor` |
 
 ### 5.2 `edit` / `update`
 
@@ -157,13 +157,11 @@ Person/project edits go through `PersonForm` / `ProjectForm` (their own contract
 
 ### 5.3 `activate` / `deactivate`
 
-Activation is a **data state** (`active`) edited through the person/project forms and seed, and it has a hard side effect in `Entity.save()`:
+Activation is a **data state** (`active`) edited through the person/project forms and seed. It has no period side effects (financial periods were removed); the entry-date floor/lock rules are independent of activation:
 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
-| AC1 | Deactivate a real entity with an open period | `active=False` on save | open `FinancialPeriod` closed (end = today, min start+1 day) | — (side effect) | `Entity.save()` | no direct pinning test in `app_entity` suite (gap) |
-| AC2 | Activate a real entity with no open period | `active=True` and no open period | new open `FinancialPeriod` created (start = today) | — (side effect) | `Entity.save()` | period suite (`FinancialPeriodEntityPeriodAutoCreateTest`) |
-| AC3 | World/system unaffected by activation state | entity virtual | period sync skipped | — | `Entity.save()` | `…test_world_entity_does_not_get_period` / `…test_system_entity_does_not_get_period` |
+| AC3 | World/system unaffected by activation state | entity virtual | entry floor/lock skipped | — | `Entity.validate_writable_date` | `DownstreamEntryDateGuardTest.test_helper_detects_locked_and_floor` |
 | AC4 | Inactive entity cannot pay | `active` required by `can_pay` | `can_pay(...) == False` | — | `Entity.can_pay` | operation balance suites (inactive-fund tests in op specs) |
 
 ### 5.4 `list` / `detail`
@@ -210,8 +208,8 @@ Validation/scoping branches:
 
 | # | Branch | Behavior | Enforced by | Pinned by test |
 |---|--------|----------|-------------|----------------|
-| AD1 | Bare entity deletable from admin | auto-created live `FinancialPeriod` does not block | `SoftDeleteAdminGuardMixin.get_deleted_objects` | `AdminDeleteGuardTests.test_bare_entity_is_deletable_from_admin` |
-| AD2 | Tombstoned owned rows do not block | soft-deleted period tombstone ignored | `BaseModel.get_delete_blockers` (via mixin) | `AdminDeleteGuardTests.test_tombstoned_owned_row_does_not_block_admin_delete` |
+| AD1 | Bare entity deletable from admin | no live dependents (owned rows auto-delete) | `SoftDeleteAdminGuardMixin.get_deleted_objects` | `AdminDeleteGuardTests.test_bare_entity_is_deletable_from_admin` |
+| AD2 | Tombstoned owned rows do not block | soft-deleted owned-row tombstone ignored | `BaseModel.get_delete_blockers` (via mixin) | `AdminDeleteGuardTests.test_tombstoned_owned_row_does_not_block_admin_delete` |
 | AD3 | Live operation still blocks | `Cannot delete` page shown, row stays live | `get_delete_blockers` (via mixin) | `AdminDeleteGuardTests.test_live_operation_still_blocks_admin_delete` |
 | AD4 | Entity deletable after operation deleted via admin | operation delete soft-deletes its transactions, clearing the blocker | `HasRelatedTransactions._before_soft_delete` | `AdminDeleteGuardTests.test_entity_deletable_after_operation_deleted_via_admin` |
 
@@ -229,7 +227,7 @@ Validation/scoping branches:
 - **Operations** treat `Entity` as source/destination/fund and consume `entity_type` + the `is_*` predicates (`is_person`, `is_project`, `is_virtual`, `is_internal`, `is_vendor`, `is_client`) in `clean_source`/`clean_destination`/`clean`; the virtual singletons (`SYSTEM`, `WORLD`) are the fixed counterparties of several operation types. Every operation spec in `docs/operations/` pins these branches.
 - **Transactions** are written against `source`/`target` funds; balances (`balance_at`, payment types only) and obligations (`payables_at`/`receivables_at`, issuance/adjustment types) derive from them.
 - **`Entity.can_pay`** exempts virtual and external (non-internal) funds from balance checks — the mechanism behind "external clients/vendors and world/system are never balance-blocked" in the operation specs. Operation guards pass `as_of` (the operation or payment date) so a backdated entry is checked against the funds available on that date, not later inflows; omitting it keeps the current-balance check.
-- **Periods**: `Entity.save()` keeps each real entity's open `FinancialPeriod` in sync (create on activation, close on deactivation); world/system never have periods — see `docs/operations` §6 of any op spec and the period feature docs.
+- **Books lock**: `locked_through` on `Entity` gates entry dates (staff-set, forward-only in the UI); reports are scoped by free date ranges, not persisted periods — see `docs/operations` §6 of any op spec and the financial-reports feature doc.
 - **Inventory**: `entity_detail` reads `inventory_value(entity, today)`; products are scoped to project entities (blocking deletion until cleared — DL1).
 
 ---
@@ -268,10 +266,10 @@ Validation/scoping branches:
 | List — combined | `EntityListCombinedFiltersTest.test_filter_by_type_and_activation` · `…_type_and_search` · `…_all_filters_combined` | LV6 |
 | List — context | `EntityListContextDataTest.test_context_contains_filter_values` · `…_search_query` | LV7 |
 | Detail GET | `EntityDetailViewTest` (`test_views_get_entity_detail_view.py`): authorized · with_stakeholders · navigation_keeps_operations_and_periods_links · nonexistent_404 · unauthenticated_redirected · context_has_financial_summary · reflects_payables · reflects_stock_value · financial_summary_links_and_balance | DV1–DV5 |
-| Create + period | `PersonCreateViewTest.test_person_create_creates_financial_period` | SC5 |
-| Period sync | `FinancialPeriodEntityPeriodAutoCreateTest.test_world_entity_does_not_get_period` · `…_system_entity_does_not_get_period` | SC6 / AC3 |
+| Create + entry floor | `PersonCreateViewTest.test_person_create_sets_entry_floor` | SC5 |
+| Floor/lock guard | `DownstreamEntryDateGuardTest.test_helper_detects_locked_and_floor` | SC6 / AC3 |
 | Soft-delete guard | `EntityGuardTests.test_delete_blocked_while_live_child_exists` · `test_auto_children_untouched_when_guard_blocks` · `test_leaf_up_delete_succeeds` · `test_get_delete_blockers_lists_dependents` | DL1–DL3 |
-| Auto-delete | `EntityAutoDeleteTests.test_auto_created_period_is_soft_deleted_with_entity` · `test_owned_contact_soft_deleted_with_entity` | DL4 |
+| Auto-delete | `EntityAutoDeleteTests.test_owned_contact_soft_deleted_with_entity` | DL4 |
 | Circular links | `CircularStakeholderTests.test_mutually_linked_entities_are_deletable` | DL5 |
 | Admin delete | `AdminDeleteGuardTests.test_bare_entity_is_deletable_from_admin` · `…_tombstoned_owned_row_does_not_block_admin_delete` · `…_live_operation_still_blocks_admin_delete` · `…_entity_deletable_after_operation_deleted_via_admin` (`test_admin_delete.py`) | AD1–AD4 |
 | Name reuse | `EntityNameReuseAfterSoftDeleteTests.test_soft_deleted_name_can_be_reused` · `test_live_duplicate_name_still_rejected` | DL6 / VC5 |

@@ -4,7 +4,7 @@
 editable fields.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -52,23 +52,20 @@ class OperationUpdateView(View):
 
         return operation, None
 
-    def _date_bounds(self, operation):
-        """Allowed (min, max) dates for the date input, or None when unconstrained."""
-        if not operation.period_id:
-            return None, None
-        period = operation.period
-        return period.start_date, (
-            period.end_date - timedelta(days=1) if period.end_date else None
-        )
-
     def _context(self, operation):
-        date_min, date_max = self._date_bounds(operation)
+        # Date bounds for the input: the earliest writable date across both
+        # party entities (floor/lock); model validation re-checks on save.
+        earliest = None
+        for entity in (operation.source, operation.destination):
+            candidate = entity.earliest_writable_date if entity else None
+            if candidate is not None and (earliest is None or candidate > earliest):
+                earliest = candidate
         return {
             "operation": operation,
             "config": PROXY_MAP.get(operation.operation_type),
             "is_update": True,
-            "date_min": date_min,
-            "date_max": date_max,
+            "date_min": earliest,
+            "date_max": None,
         }
 
     def get(self, request, *args, **kwargs):

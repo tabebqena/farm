@@ -3,7 +3,7 @@ Comprehensive tests for app_transaction Transaction model.
 Tests transaction properties, immutability, validation, and reversal.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -441,6 +441,13 @@ class TransactionReversalTests(TestCase):
 
     def test_reverse_with_custom_date(self):
         """reverse() should respect custom date parameter"""
+        # The custom (past) date must be on/after both funds' entry floors.
+        past_start = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
+        )
+        for entity in (self.tx.source, self.tx.target):
+            entity.start_date = past_start
+            entity.save()
         custom_date = timezone.now() - timedelta(days=5)
         reversal = self.tx.reverse(officer=self.officer, date=custom_date)
 

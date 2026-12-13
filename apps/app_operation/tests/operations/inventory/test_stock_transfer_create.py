@@ -233,8 +233,7 @@ class StockTransferCreateTest(TestCase):
             project=self.destination,
         )
 
-        period = self.destination.financial_periods.first()
-        result = reporting.current_result(period)
+        result = reporting.current_result(self.destination)
         self.assertEqual(result["realized"], Decimal("-55000.0000"))
         self.assertEqual(result["inventory_end"], Decimal("0.0000"))
         self.assertEqual(result["total"], Decimal("-55000.0000"))

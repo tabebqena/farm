@@ -17,8 +17,6 @@ WRITE_VIEW_NAMES = frozenset(
         "operation_update_view",
         "operation_reverse_view",
         "operation_hard_delete_view",
-        "period_create_view",
-        "period_close_view",
         "add_contact_info",
         "edit_contact_info",
         "add_stakeholder",
@@ -64,7 +62,6 @@ NAVIGATION_MAP = {
         "parent": (_("Entities"), "entity_list"),
         "related": [
             ("operations", _("Operations"), "operation_list_view", {"person_pk": "pk"}),
-            ("periods", _("Periods"), "period_list_view", {"entity_pk": "pk"}),
             ("reports", _("Reports"), "report_hub", {"entity_pk": "pk"}),
             ("edit", _("Edit"), "person_edit", {"pk": "pk"}),
         ],
@@ -76,7 +73,6 @@ NAVIGATION_MAP = {
         "related": [
             ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
             ("operations", _("Operations"), "operation_list_view", {"person_pk": "entity_pk"}),
-            ("periods", _("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
             ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
@@ -87,7 +83,6 @@ NAVIGATION_MAP = {
         "related": [
             ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
             ("operations", _("Operations"), "operation_list_view", {"person_pk": "entity_pk"}),
-            ("periods", _("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
             ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
@@ -98,7 +93,6 @@ NAVIGATION_MAP = {
         "related": [
             ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
             ("operations", _("Operations"), "operation_list_view", {"person_pk": "entity_pk"}),
-            ("periods", _("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
             ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
@@ -109,7 +103,6 @@ NAVIGATION_MAP = {
         "parent": (_("Entities"), "entity_list"),
         "related": [
             ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
-            ("periods", _("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
         ],
     },
     "income_statement": {
@@ -179,7 +172,6 @@ NAVIGATION_MAP = {
         "parent": (_("Entities"), "entity_list"),
         "related": [
             ("entity", _("Entity"), "entity_detail", {"pk": "person_pk"}),
-            ("periods", _("Periods"), "period_list_view", {"entity_pk": "person_pk"}),
             ("reports", _("Reports"), "report_hub", {"entity_pk": "person_pk"}),
             ("create_operation", _("Create Operation"), "operation_create_view", {"pk": "person_pk"}),
         ],
@@ -213,38 +205,6 @@ NAVIGATION_MAP = {
         "title": _("Create Operation"),
         "icon": "bi-plus-circle",
         "parent": (_("Operations"), "operation_list_view", {"person_pk": "pk"}),
-        "related": [],
-    },
-    # Period views
-    "period_list_view": {
-        "title": _("Periods"),
-        "icon": "bi-calendar-month",
-        "parent": (_("Entities"), "entity_list"),
-        "related": [
-            ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
-            ("operations", _("Operations"), "operation_list_view", {"person_pk": "entity_pk"}),
-            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
-            ("create_period", _("Create Period"), "period_create_view", {"entity_pk": "entity_pk"}),
-        ],
-    },
-    "period_detail_view": {
-        "title": _("Period Detail"),
-        "icon": "bi-calendar-check",
-        "parent": (_("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
-        "related": [
-            ("close_period", _("Close Period"), "period_close_view", {"period_pk": "pk"}),
-        ],
-    },
-    "period_create_view": {
-        "title": _("Create Period"),
-        "icon": "bi-plus-circle",
-        "parent": (_("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
-        "related": [],
-    },
-    "period_close_view": {
-        "title": _("Close Period"),
-        "icon": "bi-lock",
-        "parent": (_("Periods"), "period_list_view", {"entity_pk": "entity_pk"}),
         "related": [],
     },
     # Evaluation views
@@ -310,7 +270,6 @@ def get_navigation_context(
     view_kwargs,
     entity=None,
     person_pk=None,
-    period_pk=None,
     can_write=True,
 ):
     """
@@ -321,7 +280,6 @@ def get_navigation_context(
         view_kwargs: Dict of URL kwargs from the current view (e.g., {'pk': 123})
         entity: Optional Entity object for context
         person_pk: Optional person/entity PK
-        period_pk: Optional period PK
         can_write: When False (read-only account), write-flow related links are
             omitted from the navigation row.
 

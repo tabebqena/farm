@@ -92,7 +92,7 @@ The tables below **register every file that implements this operation**. The spe
 | Project payables = issuance/adjustment-increase txs − payment/adjustment-decrease txs | `Entity.payables` → `payables_at` |
 | Project receivables (unaffected by Expense) | `Entity.receivables` → `receivables_at` |
 | World (virtual) never balance-checked | `Entity.can_pay` |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 View / UI layer
 
@@ -176,8 +176,7 @@ Entry points: model `ExpenseOperation.save()` (tests/admin — plain amount, no 
 | VC7 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `ExpenseCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | VC8 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `ExpenseCreateTest.test_officer_user_must_be_staff` |
 | VC9 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `ExpenseCreateTest.test_officer_must_be_active` |
-| VC10 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| VC11 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| VC10 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC12 | Issuance balance exempt | no balance check on create (not one-shot; no payment at save) | never fails | — | `_is_one_shot_operation=False`; issuance is non-cash | structural (see `test_project_fund_balance_unchanged_after_save`) |
 | VC13 | ≥1 line required | at least one non-deleted line submitted | `ValidationError` | `"At least one expense line is required."` | `ExpenseOperation._save_lines` | `ExpenseLinesTest.test_no_lines_rejected` · `ExpenseCreateViewTests.test_post_with_no_lines_shows_error` |
 | VC13a | Line amount positive | each line `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `ExpenseLine.clean()` (`AmountCleanMixin`) | `ExpenseLinesTest.test_line_amount_must_be_positive` · `test_line_model_amount_must_be_positive` |
@@ -203,7 +202,6 @@ Entry points: model `ExpenseOperation.save()` (tests/admin — plain amount, no 
 | SC9 | Project receivables unchanged | `project.receivables == 0.00` | `Entity.receivables` | `ExpenseCreateTest.test_create_project_receivables_unchanged` |
 | SC10 | Line rows created | one `ExpenseLine` per submitted row, each with its own category | `ExpenseOperation._save_lines` | `ExpenseLinesTest.test_create_with_lines_creates_line_rows` |
 | SC11 | No invoice / no movements | `has_invoice=False`; lines are not invoice items; no movement lines | `has_invoice=False` | structural (covered by config flag) |
-| SC12 | Period auto-assigned | `period` = the project's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 | SC13 | Lines atomic with the operation | an invalid line rolls back the whole operation | `ExpenseOperation.create()` atomic block | `ExpenseLinesTest.test_invalid_lines_roll_back_the_operation` |
 | SC14 | Lines immutable | line `operation` / `amount` cannot change after save (amount feeds the immutable op amount) | `ExpenseLine` `_immutable_fields` | `ExpenseLinesTest.test_line_amount_is_immutable_after_save` · `test_line_operation_is_immutable_after_save` |
 | SC15 | Lines removed on hard delete | the grace-window undo also removes the expense lines | `Operation.hard_delete()` batches | `ExpenseLinesTest.test_hard_delete_removes_lines` |
@@ -301,13 +299,12 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source project** (`_source_role = "url"`) — `Operation.period_entity`.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC11).
-- New operations dated inside a **closed** period are rejected (VC10) — `is_date_in_closed_period`.
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source project** (`_source_role = "url"`) — `Operation.url_entity`.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -340,7 +337,7 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC10 not closed-period · VC11 covering period exists · VC12 issuance balance exempt · VC13 ≥1 line · VC13a line amount>0 · VC13b line category required · VC13c line description required · VC13d Σ lines == amount · VC14 tx entity-type · VC15 tx op-type · VC16 source≠target
+**create — validation:** VC1 source=project · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 issuance balance exempt · VC13 ≥1 line · VC13a line amount>0 · VC13b line category required · VC13c line description required · VC13d Σ lines == amount · VC14 tx entity-type · VC15 tx op-type · VC16 source≠target
 
 **create — effects:** SC1 issuance tx · SC2 no payment on save · SC3 amounts equal · SC4 direction project→world · SC5 non-cash (fund unchanged) · SC6 remaining == amount · SC7 not fully settled · SC8 payables ▲ · SC9 receivables unchanged · SC10 line rows created · SC11 no invoice/movements · SC12 period assigned · SC13 lines atomic with op · SC14 lines immutable · SC15 lines removed on hard delete
 

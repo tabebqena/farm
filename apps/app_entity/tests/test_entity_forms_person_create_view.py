@@ -9,7 +9,6 @@ from django.contrib.messages import get_messages
 from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.models import ProductTemplate
 from apps.app_inventory.tests.general import make_user
-from apps.app_operation.models.period import FinancialPeriod
 
 
 class PersonCreateViewTest(TestCase):
@@ -74,8 +73,8 @@ class PersonCreateViewTest(TestCase):
         entity = Entity.objects.get(name="Type Check Person")
         self.assertEqual(entity.entity_type, EntityType.PERSON)
 
-    def test_person_create_creates_financial_period(self):
-        """Test that person creation also creates initial financial period."""
+    def test_person_create_sets_entry_floor(self):
+        """Person creation sets the entry floor (default start date = today)."""
         self.client.login(username="officer_person", password="testpass")
         response = self.client.post(
             reverse("person_create"),
@@ -92,12 +91,10 @@ class PersonCreateViewTest(TestCase):
         )
 
         entity = Entity.objects.get(name="Period Check Person")
-        periods = FinancialPeriod.objects.filter(entity=entity)
-        self.assertEqual(periods.count(), 1)
-        self.assertIsNotNone(periods.first().start_date)
+        self.assertEqual(entity.entry_floor, date.today())
 
-    def test_person_create_uses_submitted_start_date_for_period(self):
-        """A submitted start date drives both entity.start_date and period start."""
+    def test_person_create_uses_submitted_start_date_as_floor(self):
+        """A submitted start date drives both entity.start_date and the entry floor."""
         start_date = date.today() - timedelta(days=30)
         self.client.login(username="officer_person", password="testpass")
         self.client.post(
@@ -112,8 +109,7 @@ class PersonCreateViewTest(TestCase):
 
         entity = Entity.objects.get(name="Backdated Person")
         self.assertEqual(entity.start_date.date(), start_date)
-        period = FinancialPeriod.objects.get(entity=entity)
-        self.assertEqual(period.start_date, start_date)
+        self.assertEqual(entity.entry_floor, start_date)
 
     def test_person_create_rejects_future_start_date(self):
         """A future start date is rejected and no person is created."""
@@ -133,7 +129,7 @@ class PersonCreateViewTest(TestCase):
         self.assertFalse(Entity.objects.filter(name="Future Person").exists())
 
     def test_person_create_defaults_start_date_to_today(self):
-        """When no start date is submitted the period opens today."""
+        """When no start date is submitted the entry floor is today."""
         self.client.login(username="officer_person", password="testpass")
         self.client.post(
             reverse("person_create"),
@@ -141,8 +137,7 @@ class PersonCreateViewTest(TestCase):
         )
 
         entity = Entity.objects.get(name="Dated Person")
-        period = FinancialPeriod.objects.get(entity=entity)
-        self.assertEqual(period.start_date, date.today())
+        self.assertEqual(entity.entry_floor, date.today())
 
     def test_person_create_form_defaults_start_date_to_today(self):
         """The create form shows today's date by default."""

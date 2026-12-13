@@ -149,10 +149,10 @@ class BirthCreateTest(TestCase):
         ):
             self.assertFalse(hasattr(op, member), member)
 
-    def test_period_is_assigned_on_creation(self):
-        """Birth still respects financial periods — a covering period is assigned."""
+    def test_no_period_is_assigned_on_creation(self):
+        """Operations carry no financial period anymore (removed field)."""
         op = self._birth()
-        self.assertIsNotNone(op.period, "A covering financial period must be assigned")
+        self.assertFalse(hasattr(op, "period"))
 
     def test_effective_amount_equals_amount(self):
         """Not adjustable → the effective amount is the plain amount."""

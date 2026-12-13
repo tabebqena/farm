@@ -226,7 +226,7 @@ class SaleSelectProductViewTest(TestCase):
         rows = response.context["templates"][0][1]
         self.assertTrue(rows[0]["added"])
         self.assertEqual(rows[0]["added_item_idx"], 0)
-        self.assertContains(response, "table-success")
+        self.assertContains(response, "bg-success")
         self.assertContains(response, "Added")
         self.assertContains(
             response,

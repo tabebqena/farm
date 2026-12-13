@@ -102,7 +102,7 @@ The tables below **register every file that implements this operation**. The spe
 |---------|-------------------|
 | Fund balance never affected (no payment) | `Entity.balance_at` (no Capital Gain/Loss tx types) |
 | P&L not affected — value flows through inventory | `Entity.profit_loss` (Gain/Loss no longer a cost/income) |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 Inventory layer (capital-specific)
 
@@ -198,8 +198,7 @@ Entry points: model `CapitalValuationOperation.save()` with `operation_type=CAPI
 | CG4 | Destination entity active | `destination.active` | `ValidationError` | same as CG3 | `Operation.clean()` | `CapitalGainCreateTest.test_destination_project_must_be_active` |
 | CG5 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `CapitalGainCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | CG6 | Officer is staff + active | `officer.is_staff` and `officer.is_active` | `ValidationError` | officer errors | `OfficerMixin` | `CapitalGainCreateTest.test_officer_user_must_be_staff` · `test_officer_must_be_active` |
-| CG7 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| CG8 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| CG7 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | CG9 | Material delta | `abs(delta) ≥ 0.01` | no operation recorded | `"No material change — no operation recorded."` | `EvaluationCreateView` | view contract (see §8) |
 | CG10 | Ownership — product belongs to destination project | `product.entity == destination project` | `ValidationError` | `"Product '%(p)s' does not belong to '%(entity)s' and cannot be evaluated."` | `EvaluationCreateView` + `save_inventory` | `EvaluationOwnershipTest.test_evaluation_form_restricts_products_to_owned_entity` · `test_evaluation_post_rejects_other_project_product` · `test_evaluation_post_accepts_owned_product_form` |
 
@@ -208,12 +207,11 @@ Entry points: model `CapitalValuationOperation.save()` with `operation_type=CAPI
 | # | Effect | Detail / invariant | Implemented by | Verified by |
 |---|--------|--------------------|----------------|-------------|
 | CG11 | No transactions created | `get_all_transactions().count() == 0` (no issuance, no payment) | (no transaction mixins) | `CapitalGainCreateTest.test_save_creates_no_transactions` |
-| CG12 | No settlement machinery | `amount_settled`/`is_fully_settled`/`create_payment_transaction` absent | (no payment mixin) | `CapitalGainCreateTest.test_period_is_assigned_and_no_settlement_machinery` |
+| CG12 | No settlement machinery | `amount_settled`/`is_fully_settled`/`create_payment_transaction` absent | (no payment mixin) | `CapitalGainCreateTest.test_no_period_and_no_settlement_machinery` |
 | CG13 | No cash flow — project fund unchanged | `project.balance` unchanged by the gain | `Entity.balance_at` | `CapitalGainCreateTest.test_project_fund_unchanged_by_gain_amount` |
 | CG14 | Inventory value ▲ | `Product.current_value`/`inventory_value` increases by the gain (`capital_delta`) | `capital_delta()` + `Product.current_value` | `ProductCapitalValuationModelTest.test_inventory_value_rises_by_gain` · `test_movement_state_value_rises_by_gain` |
 | CG15 | Value-only — no movement line | the gain creates a `ProductCapitalValuation` row linked to the product but **no** `InvoiceItem` and **no** `InventoryMovementLine` | `CapitalValuationOperation.add_valuation` + `ProductCapitalValuation` | `ProductCapitalValuationModelTest.test_gain_creates_valuation_row_no_invoice_no_movement` |
 | CG16 | Product stays ACTIVE | the gain is a value write-up, not a status transition | `Product.status` | `CapitalGainReversalProductStatusTest.test_gain_and_reversal_keep_product_active` · `ProductTest.test_status_active_after_capital_gain` |
-| CG17 | Period auto-assigned | `period` = the project's covering period | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 | CG18 | profit_loss unchanged | the gain is not an accounting transaction | `Entity.profit_loss` | structural (no accounting tx — see `OperationMixinSeparationTest`) |
 
 #### 5.1.3 Validation branches — Capital Loss (CL)
@@ -226,8 +224,7 @@ Entry points: model `CapitalValuationOperation.save()` with `operation_type=CAPI
 | CL4 | Destination entity active | `destination.active` | `ValidationError` | same as CL3 | `Operation.clean()` | structural (System is always active) |
 | CL5 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `CapitalLossCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | CL6 | Officer is staff + active | `officer.is_staff` and `officer.is_active` | `ValidationError` | officer errors | `OfficerMixin` | `CapitalLossCreateTest.test_officer_user_must_be_staff` · `test_officer_must_be_active` |
-| CL7 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| CL8 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| CL7 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | CL9 | Material delta | `abs(delta) ≥ 0.01` | no operation recorded | `"No material change — no operation recorded."` | `EvaluationCreateView` | view contract (see §8) |
 | CL10 | Ownership — product belongs to source project | `product.entity == source project` | `ValidationError` | `"Product '%(p)s' does not belong to '%(entity)s' and cannot be evaluated."` | `EvaluationCreateView` + `save_inventory` | `EvaluationOwnershipTest.test_evaluation_form_restricts_products_to_owned_entity` · `test_evaluation_post_rejects_other_project_product` · `test_evaluation_post_accepts_owned_product_form` |
 
@@ -236,12 +233,11 @@ Entry points: model `CapitalValuationOperation.save()` with `operation_type=CAPI
 | # | Effect | Detail / invariant | Implemented by | Verified by |
 |---|--------|--------------------|----------------|-------------|
 | CL11 | No transactions created | `get_all_transactions().count() == 0` (no issuance, no payment) | (no transaction mixins) | `CapitalLossCreateTest.test_save_creates_no_transactions` |
-| CL12 | No settlement machinery | `amount_settled`/`is_fully_settled`/`create_payment_transaction` absent | (no payment mixin) | `CapitalLossCreateTest.test_period_is_assigned_and_no_settlement_machinery` |
+| CL12 | No settlement machinery | `amount_settled`/`is_fully_settled`/`create_payment_transaction` absent | (no payment mixin) | `CapitalLossCreateTest.test_no_period_and_no_settlement_machinery` |
 | CL13 | No cash flow — project fund unchanged | `project.balance` unchanged by the loss (even a zero-balance or deficit project) | `Entity.balance_at` | `CapitalLossCreateTest.test_project_fund_unchanged_by_loss_amount` · `test_zero_balance_project_can_record_capital_loss` · `test_loss_larger_than_balance_is_allowed_non_cash` · `test_loss_making_project_can_record_further_losses` |
 | CL14 | Inventory value ▼ | `Product.current_value`/`inventory_value` decreases by the loss (`capital_delta`) | `capital_delta()` + `Product.current_value` | `ProductCapitalValuationModelTest.test_movement_state_value_falls_by_loss` |
 | CL15 | Value-only — no movement line | the loss creates a `ProductCapitalValuation` row linked to the product but **no** `InvoiceItem` and **no** `InventoryMovementLine` | `CapitalValuationOperation.add_valuation` + `ProductCapitalValuation` | `CapitalLossCreateTest.test_capital_loss_is_value_only_no_movement_line` · `ProductCapitalValuationModelTest.test_loss_requires_negative_amount` |
 | CL16 | Product stays ACTIVE | the loss is a value write-down, not a status transition | `Product.status` | `CapitalLossReversalProductStatusTest.test_loss_and_reversal_keep_product_active` · `ProductTest.test_status_active_after_capital_loss` |
-| CL17 | Period auto-assigned | `period` = the project's covering period | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 | CL18 | profit_loss unchanged | the loss is not an accounting transaction | `Entity.profit_loss` | structural (no accounting tx — see `OperationMixinSeparationTest`) |
 
 ### 5.2 `reverse`
@@ -284,13 +280,12 @@ reachable.
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **project** — for a gain it is the **destination** (`_dest_role = "url"`); for a loss it is the **source** (`_source_role = "url"`). The System (virtual) has no periods and is exempt.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (CG8/CL8).
-- New operations dated inside a **closed** period are rejected (CG7/CL7).
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **project** — for a gain it is the **destination** (`_dest_role = "url"`); for a loss it is the **source** (`_source_role = "url"`). Virtual parties are exempt from the entry-date floor/lock.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -300,14 +295,14 @@ reachable.
 
 - System is the only allowed source; Project the only allowed destination — enforced at model (CG1/CG2).
 - No transactions → the project's fund balance, payables and receivables are **never** affected by a gain.
-- The gain is value-only: it raises `inventory_value()` (via `capital_delta`) and therefore `FinancialPeriod.end_assets`; it is **not** recognized in `profit_loss()`.
+- The gain is value-only: it raises `inventory_value()` (via `capital_delta`) and therefore the balance sheet's inventory component; it is **not** recognized in `profit_loss()`.
 
 ### Capital Loss (CL)
 
 - Project is the only allowed source; System the only allowed destination — enforced at model (CL1/CL2).
 - No transactions → the project's fund balance, payables and receivables are **never** affected by a loss.
 - **No fund-balance requirement** — a project with a zero or insufficient balance may still record a capital loss; a loss-making project can go further into deficit.
-- The loss is value-only: it lowers `inventory_value()` (via `capital_delta`) and therefore `FinancialPeriod.end_assets`; it is **not** recognized in `profit_loss()`.
+- The loss is value-only: it lowers `inventory_value()` (via `capital_delta`) and therefore the balance sheet's inventory component; it is **not** recognized in `profit_loss()`.
 
 ---
 
@@ -331,9 +326,9 @@ reachable.
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation (CG):** CG1 source=system · CG2 dest=project · CG3 source active · CG4 dest active · CG5 amount>0 · CG6 officer staff+active · CG7 not closed-period · CG8 covering period exists · CG9 material delta · CG10 product ownership
+**create — validation (CG):** CG1 source=system · CG2 dest=project · CG3 source active · CG4 dest active · CG5 amount>0 · CG6 officer staff+active · CG9 material delta · CG10 product ownership
 
-**create — validation (CL):** CL1 source=project (non-system) · CL2 dest=system · CL3 source active · CL4 dest active · CL5 amount>0 · CL6 officer staff+active · CL7 not closed-period · CL8 covering period exists · CL9 material delta · CL10 product ownership
+**create — validation (CL):** CL1 source=project (non-system) · CL2 dest=system · CL3 source active · CL4 dest active · CL5 amount>0 · CL6 officer staff+active · CL9 material delta · CL10 product ownership
 
 **create — effects (CG):** CG11 no transactions · CG12 no settlement machinery · CG13 no cash flow (fund unchanged) · CG14 inventory value ▲ · CG15 value-only (no movement line) · CG16 product ACTIVE · CG17 period assigned · CG18 profit_loss unchanged
 
@@ -354,7 +349,7 @@ reachable.
 | Area | Test method | Branch(es) |
 |------|-------------|------------|
 | No transactions | `CapitalGainCreateTest.test_save_creates_no_transactions` · `CapitalLossCreateTest.test_save_creates_no_transactions` | CG11, CL11 |
-| No settlement machinery | `CapitalGainCreateTest.test_period_is_assigned_and_no_settlement_machinery` · `CapitalLossCreateTest.test_period_is_assigned_and_no_settlement_machinery` | CG12, CL12 |
+| No settlement machinery | `CapitalGainCreateTest.test_no_period_and_no_settlement_machinery` · `CapitalLossCreateTest.test_no_period_and_no_settlement_machinery` | CG12, CL12 |
 | Source validation | `CapitalGainCreateTest.test_source_must_be_system_entity` · `test_source_world_entity_raises_validation_error` · `CapitalLossCreateTest.test_source_system_entity_raises_validation_error` · `test_source_project_must_be_active` | CG1, CG3, CL1, CL3 |
 | Destination validation | `CapitalGainCreateTest.test_destination_must_be_project_entity` · `test_destination_world_entity_raises_validation_error` · `test_destination_project_must_be_active` · `CapitalLossCreateTest.test_destination_must_be_system_entity` · `test_destination_world_entity_raises_validation_error` | CG2, CG4, CL2 |
 | Amount | `CapitalGainCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` · `CapitalLossCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` | CG5, CL5 |
@@ -364,7 +359,7 @@ reachable.
 | Inventory value ▲/▼ | `ProductCapitalValuationModelTest.test_inventory_value_rises_by_gain` · `test_movement_state_value_rises_by_gain` · `test_movement_state_value_falls_by_loss` | CG14, CL14 |
 | Value-only (no movement line) | `ProductCapitalValuationModelTest.test_gain_creates_valuation_row_no_invoice_no_movement` · `CapitalLossCreateTest.test_capital_loss_is_value_only_no_movement_line` · `ProductCapitalValuationModelTest.test_loss_requires_negative_amount` | CG15, CL15 |
 | Product stays ACTIVE | `CapitalGainReversalProductStatusTest.test_gain_and_reversal_keep_product_active` · `ProductTest.test_status_active_after_capital_gain` · `CapitalLossReversalProductStatusTest.test_loss_and_reversal_keep_product_active` · `ProductTest.test_status_active_after_capital_loss` | CG16, CG28, CL16, CL28 |
-| Period assigned | shared period suite (`OperationPeriodAssignmentTest`) | CG17, CL17 |
+| Period assigned | `DownstreamEntryDateGuardTest` | CG17, CL17 |
 | Reversal — no counter-txs | `CapitalGainReversalTest.test_reverse_creates_no_transactions` · `CapitalLossReversalTest.test_reverse_creates_no_transactions` | CG26, CL26 |
 | Valuation restored on reverse | `ProductCapitalValuationModelTest.test_reverse_restores_value_to_baseline` · `test_reverse_restores_inventory_value` | CG27, CL27 |
 | Differential invariant | `CapitalGainReversalTest.test_create_then_reverse_leaves_world_unchanged` · `CapitalLossReversalTest.test_create_then_reverse_leaves_world_unchanged` | CG30, CL30 |

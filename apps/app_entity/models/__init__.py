@@ -9,7 +9,7 @@ entity's financial transactions.
 
 import typing
 from datetime import date as date_type
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -24,9 +24,6 @@ from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import ImmutableMixin
 from apps.app_base.models import BaseModel
 from apps.app_base.money import quantize_money
-
-if typing.TYPE_CHECKING:
-    from apps.app_operation.models.period import FinancialPeriod
 
 User = get_user_model()
 
@@ -335,16 +332,15 @@ class Entity(ImmutableMixin, BaseModel):
     # Reverse relations whose live rows are AUTO soft-deleted when this entity
     # is deleted (instead of blocking the deletion guard). These are owned
     # light rows — contact details, stakeholder/membership links, category
-    # relations, notes, and the auto-created financial periods. Financial
-    # history (products, operations, transactions) is NOT listed and therefore
-    # still blocks deletion until handled first.
+    # relations, and notes. Financial history (products, operations,
+    # transactions) is NOT listed and therefore still blocks deletion until
+    # handled first.
     _delete_auto_relations = (
         "contacts",
         "stakeholders",
         "memberships",
         "financial_categories_entities_relations",
         "notes",
-        "financial_periods",
     )
 
     entity_type = models.CharField(
@@ -361,6 +357,18 @@ class Entity(ImmutableMixin, BaseModel):
     feasibility_study = models.FileField(_("feasibility study"), null=True, blank=True)
     start_date = models.DateTimeField(_("start date"), null=True, blank=True)
     end_date = models.DateTimeField(_("end date"), null=True, blank=True)
+    # Books-lock cut-off: entries dated on or before this day are rejected
+    # (see ``validate_writable_date``). Staff-set via the entity edit form /
+    # admin; ``None`` means the books are unlocked.
+    locked_through = models.DateField(
+        _("books locked through"),
+        null=True,
+        blank=True,
+        help_text=_(
+            "Entries dated on or before this day are locked and cannot be "
+            "created or re-dated. Leave empty for no lock."
+        ),
+    )
 
     user = models.OneToOneField(
         to=User,
@@ -453,6 +461,10 @@ class Entity(ImmutableMixin, BaseModel):
         if self.start_date is not None and self.start_date.date() > date_type.today():
             logger.error("Start date cannot be in the future")
             raise ValidationError(_("Start date cannot be in the future."))
+
+        if self.locked_through is not None and self.locked_through > date_type.today():
+            logger.error("Locked-through date cannot be in the future")
+            raise ValidationError(_("Locked-through date cannot be in the future."))
 
         logger.debug(
             f"Entity validation passed | entity_type={self.entity_type} | "
@@ -679,9 +691,15 @@ class Entity(ImmutableMixin, BaseModel):
             - self._tx_sum_excluding_reversed("incoming", decrease_as_target, dt)
         )
 
-    def profit_loss(self, period: typing.Optional["FinancialPeriod"] = None) -> Decimal:
+    def profit_loss(
+        self,
+        start: typing.Optional[date_type] = None,
+        end: typing.Optional[date_type] = None,
+    ) -> Decimal:
         """
-        P&L for a project fund, driven entirely by issuance/adjustment transactions.
+        P&L for a project fund over ``[start, end]`` (both bounds inclusive;
+        ``None`` = unbounded), driven entirely by issuance/adjustment
+        transactions.
 
         Income  (target=fund): SALE_ISSUANCE, PURCHASE_ISSUANCE (project as vendor),
                                CORRECTION_CREDIT_ISSUANCE,
@@ -692,7 +710,7 @@ class Entity(ImmutableMixin, BaseModel):
 
         Capital Gain / Loss and Consumption are NOT accounting transactions anymore:
         they are stock events whose P&L effect flows through inventory value
-        (`stock.inventory_value()` / `FinancialPeriod.end_assets`) instead of P&L.
+        (`stock.inventory_value()`) instead of P&L.
 
         Reversal transactions are negated so that cross-period reversals land in the
         correct period with the correct sign.
@@ -706,13 +724,11 @@ class Entity(ImmutableMixin, BaseModel):
         # Include both originals and their reversals so that cross-period reversals
         # are counted with the correct sign in each period (reversals are negated below).
         tx_valid: typing.Dict[str, typing.Any] = dict(deleted_at__isnull=True)
-        if period:
-            # Use __date to compare the DateTimeField as a date, avoiding
-            # midnight-coercion issues when comparing against DateField values.
-            # [start_date, end_date) — end_date is excluded, so __lt not __lte.
-            tx_valid["date__date__gte"] = period.start_date
-            if period.end_date is not None:
-                tx_valid["date__date__lt"] = period.end_date
+        if start is not None:
+            tx_valid["date__date__gte"] = start
+        if end is not None:
+            # Both bounds inclusive (``end`` is a plain date).
+            tx_valid["date__date__lte"] = end
 
         # fund direction disambiguates edge cases naturally:
         # - target=fund + PURCHASE_ISSUANCE → project acting as vendor (income)
@@ -771,6 +787,84 @@ class Entity(ImmutableMixin, BaseModel):
 
         return self.receivables_at(date.today())
 
+    @property
+    def entry_floor(self) -> typing.Optional[date_type]:
+        """Earliest permissible domain (entry) date for this entity.
+
+        The entity's explicit ``start_date`` when set, else its creation
+        date. Virtual (system/world) entities are ungoverned accounting
+        counterparties and have no floor.
+        """
+        if self.is_virtual:
+            return None
+        if self.start_date is not None:
+            return self.start_date.date()
+        if self.created_at is not None:
+            return self.created_at.date()
+        return None
+
+    @property
+    def earliest_writable_date(self) -> typing.Optional[date_type]:
+        """First day a new entry may be dated: ``max(entry_floor, locked_through + 1)``."""
+        candidates = []
+        if self.entry_floor is not None:
+            candidates.append(self.entry_floor)
+        if self.locked_through is not None:
+            candidates.append(self.locked_through + timedelta(days=1))
+        return max(candidates) if candidates else None
+
+    def validate_writable_date(
+        self,
+        value: typing.Any,
+        *,
+        old_value: typing.Any = None,
+    ) -> None:
+        """Reject an entry date this entity may not be written on.
+
+        ``value`` is a date/datetime domain date. A date is unwritable when
+        it precedes ``entry_floor`` or falls on/before ``locked_through``.
+        When ``old_value`` is given (a date *change*), the old date falling
+        in the locked zone also rejects — an entry cannot be moved out of a
+        locked period to rewrite it. Virtual entities are exempt.
+        """
+        if self.is_virtual or value is None:
+            return
+
+        def _to_day(v):
+            return v.date() if isinstance(v, datetime) else v
+
+        day = _to_day(value)
+        if not isinstance(day, date_type):
+            return
+        floor = self.entry_floor
+        if floor is not None and day < floor:
+            raise ValidationError(
+                _(
+                    "Date %(date)s is before %(entity)s starts (%(floor)s); "
+                    "entries cannot be dated before the entity's start date."
+                )
+                % {"date": day, "entity": self, "floor": floor}
+            )
+        if self.locked_through is not None and day <= self.locked_through:
+            raise ValidationError(
+                _(
+                    "Books for %(entity)s are locked through %(locked)s; "
+                    "entries cannot be dated on or before that date."
+                )
+                % {"entity": self, "locked": self.locked_through}
+            )
+        if old_value is not None and self.locked_through is not None:
+            old_day = _to_day(old_value)
+            if isinstance(old_day, date_type) and old_day <= self.locked_through:
+                raise ValidationError(
+                    _(
+                        "This entry is dated within the locked period of "
+                        "%(entity)s (locked through %(locked)s) and cannot "
+                        "be re-dated."
+                    )
+                    % {"entity": self, "locked": self.locked_through}
+                )
+
     def can_pay(self, amount: Decimal, as_of: date_type | None = None) -> bool:
         """True if the entity is active and (for real internal funds) can cover *amount*.
 
@@ -801,53 +895,18 @@ class Entity(ImmutableMixin, BaseModel):
         return not self.is_virtual and self.is_internal
 
     def save(self, *args, **kwargs):
-        """Persist the entity and keep its open financial period in sync.
-
-        On activation/creation an open period is auto-created; on deactivation
-        the open period is closed.
-        """
+        """Persist the entity, audit the write, and audit books-lock changes."""
         is_new = self.pk is None
-        from apps.app_operation.models.period import FinancialPeriod
-        from apps.app_audit import context as provenance
-        from apps.app_audit import reasons
+        old_locked_through = None
+        if not is_new:
+            old_locked_through = (
+                Entity.all_objects.filter(pk=self.pk)
+                .values_list("locked_through", flat=True)
+                .first()
+            )
 
         with db_transaction.atomic():
             rv = super().save(*args, **kwargs)
-            if not (self.is_world or self.is_system):
-                open_period = self.financial_periods.filter(end_date__isnull=True).first()
-                if self.active and open_period is None:
-                    if self.start_date is not None and not self.financial_periods.exists():
-                        start_date = self.start_date.date()
-                    else:
-                        start_date = (
-                            self.created_at.date() if is_new else date_type.today()
-                        )
-                    with provenance.derived(
-                        reasons.ROLE_PERIOD, reasons.REASON_PERIOD_CREATED
-                    ):
-                        FinancialPeriod.objects.create(
-                            entity=self, start_date=start_date
-                        )
-                    logger.debug(
-                        f"Financial period created | entity_pk={self.pk} | "
-                        f"start_date={start_date} | "
-                        f"reason={'entity_activation' if not is_new else 'entity_creation'}"
-                    )
-                elif not self.active and open_period is not None:
-                    from datetime import timedelta
-                    end_date = date_type.today()
-                    if end_date <= open_period.start_date:
-                        end_date = open_period.start_date + timedelta(days=1)
-                    open_period.end_date = end_date
-                    with provenance.derived(
-                        reasons.ROLE_PERIOD, reasons.REASON_PERIOD_CLOSED
-                    ):
-                        open_period.save()
-                    logger.debug(
-                        f"Financial period closed | entity_pk={self.pk} | "
-                        f"period_pk={open_period.pk} | end_date={end_date} | "
-                        f"reason=entity_deactivation"
-                    )
 
             logger.debug(f"Entity saved | pk={self.pk}")
 
@@ -858,6 +917,12 @@ class Entity(ImmutableMixin, BaseModel):
                 f"name={self.name} | entity_type={self.entity_type} | "
                 f"is_internal={self.is_internal}"
             )
+            if not is_new and old_locked_through != self.locked_through:
+                audit_logger.info(
+                    f"entity_books_lock_changed | Entity:{self.pk} | "
+                    f"old_locked_through={old_locked_through} | "
+                    f"new_locked_through={self.locked_through}"
+                )
 
             return rv
 
@@ -874,3 +939,11 @@ class Entity(ImmutableMixin, BaseModel):
         )
 
         return super().delete(*args, **kwargs)
+
+
+def validate_entry_dates(entities, value, *, old_value=None):
+    """Validate ``value`` against each entity's floor/lock (see
+    :meth:`Entity.validate_writable_date`). ``None`` entities are skipped."""
+    for entity in entities:
+        if entity is not None:
+            entity.validate_writable_date(value, old_value=old_value)

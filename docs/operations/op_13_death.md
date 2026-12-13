@@ -75,7 +75,7 @@ The tables below **register every file that implements this operation**. The spe
 | Concern | Implementing code |
 |---------|-------------------|
 | Fund balance never affected (no payment) | `Entity.balance_at` (no Death tx types are payment types) |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 Inventory layer (death-specific)
 
@@ -147,8 +147,7 @@ Entry points: model `DeathOperation.save()` (tests) or `Operation.create()` (vie
 | VC5 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `DeathCreateTest.test_amount_zero_raises_validation_error`, `test_amount_negative_raises_validation_error` |
 | VC6 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `DeathCreateTest.test_officer_must_be_a_staff_user` |
 | VC7 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `DeathCreateTest.test_officer_must_be_active` |
-| VC8 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | period suite |
-| VC9 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | period suite |
+| VC8 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC10 | Template is die-able ANIMAL | `nature == ANIMAL` **and** `can_die=True` | `ValidationError` | template rejected by `accepts_operation(DEATH)` | `ProductTemplate.accepts_operation` | `DeathCreateInventoryTest.test_non_animal_template_rejected_for_death` (flow); shared `AcceptsOperationGatingTest.test_death_gated_by_can_die` (template) |
 | VC11 | Product linked (must be an existing asset) | `selected_product` present on the invoice item | form/`ValidationError` | missing-product error | `InvoiceItemSelectFormSet` + `save_inventory` | `DeathCreateInventoryTest.test_create_movement_line_uses_selected_product` |
 | VC12 | Product status eligible — ACTIVE (not SOLD/DEAD/CONSUMED/REMOVED) | `Product.status == ACTIVE` | `ValidationError` | `"Product '%(id)s' has status %(status)s and cannot be used in new operations."` | `Product.validate_active` + `save_inventory` | shared `test_product` (`test_validate_active_raises_for_dead_product`) |
@@ -161,15 +160,13 @@ Entry points: model `DeathOperation.save()` (tests) or `Operation.create()` (vie
 | # | Effect | Detail / invariant | Implemented by | Verified by |
 |---|--------|--------------------|----------------|-------------|
 | SC1 | No transactions created | `get_all_transactions().count() == 0` (no issuance, no payment) | (no transaction mixins) | `DeathCreateTest.test_save_creates_no_transactions` |
-| SC2 | No settlement machinery | `amount_settled`/`is_fully_settled`/`create_payment_transaction` absent | (no payment mixin) | `DeathCreateTest.test_period_is_assigned_and_no_settlement_machinery` |
+| SC2 | No settlement machinery | `amount_settled`/`is_fully_settled`/`create_payment_transaction` absent | (no payment mixin) | `DeathCreateTest.test_no_period_and_no_settlement_machinery` |
 | SC3 | Auto outbound movement lines | one movement line per item at item qty, valued at the product's carried cost | `_auto_create_inventory_movements` | `DeathCreateInventoryTest.test_create_auto_creates_outbound_movement_line`, `test_create_multiple_items_each_get_a_movement_line` |
 | SC4 | Status DEAD | the written-off product `status == DEAD` | `Product.status` | `DeathCreateInventoryTest.test_create_marks_product_dead` |
 | SC5 | Inventory value drops once | `inventory_value()` decreases by the carried cost | `movement_state` + `inventory_value` | `DeathCreateInventoryTest.test_create_drops_inventory_value_once`, `test_create_drops_movement_state_to_zero` |
-| SC6 | Period auto-assigned | `period` = the project's covering period | `Operation.save()` | `DeathCreateTest.test_period_is_assigned_and_no_settlement_machinery` |
 | SC7 | Fund balance unchanged | `balance_at()` unaffected (no payment) | `Entity.balance_at` | `DeathCreateInventoryTest.test_create_does_not_drain_fund_balance`, `test_create_leaves_payables_receivables_unchanged` |
 | SC8 | Product status DEAD | the written-off product's movement-based `status == DEAD` | `Product.status` | `DeathCreateInventoryTest.test_create_marks_product_dead` |
 | SC9 | Inventory value decreased once | `movement_state(product)` → net outbound; `inventory_value()` drops by the dead value; `end_assets` ▼ once (via inventory, not cash) | `movement_state` + `inventory_value` | `DeathCreateInventoryTest.test_create_drops_inventory_value_once` |
-| SC10 | Period auto-assigned | `period` = the project's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | `DeathCreateTest.test_period_is_assigned_and_no_settlement_machinery` |
 
 ### 5.2 `reverse`
 
@@ -210,13 +207,12 @@ does not exist on the class). Payment-related code is never reachable.
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source project** (`_source_role = "url"`) — `Operation.period_entity`. The System (virtual) has no periods and is exempt.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC9).
-- New operations dated inside a **closed** period are rejected (VC8).
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source project** (`_source_role = "url"`) — `Operation.url_entity`. Virtual parties are exempt from the entry-date floor/lock.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -224,7 +220,7 @@ does not exist on the class). Payment-related code is never reachable.
 
 - Project is the only allowed source; System the only allowed destination — enforced at model (VC1/VC2).
 - No transactions → the project's fund balance, payables and receivables are **never** affected by a death.
-- The dead asset's value leaves **exactly once** from movement-based inventory value (`inventory_value()`); `FinancialPeriod.end_assets` = cash + movement-based inventory + loans + advances, so a death reduces `end_assets` exactly once, via inventory.
+- The dead asset's value leaves **exactly once** from movement-based inventory value (`inventory_value()`); `reporting.balance_sheet` assets = cash + movement-based inventory + receivables, so a death reduces assets exactly once, via inventory.
 - System is **virtual**: `can_pay` always returns `True`, so deaths are never blocked by fund balance.
 
 ---
@@ -249,7 +245,7 @@ does not exist on the class). Payment-related code is never reachable.
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=system · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC8 not closed-period · VC9 covering period exists · VC10 die-able ANIMAL (`can_die`) · VC11 product linked · VC12 product status ACTIVE (not SOLD/DEAD/CONSUMED/REMOVED) · VC18 ownership · VC19 availability ≤ on-hand · VC20 unit multiple
+**create — validation:** VC1 source=project · VC2 dest=system · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC10 die-able ANIMAL (`can_die`) · VC11 product linked · VC12 product status ACTIVE (not SOLD/DEAD/CONSUMED/REMOVED) · VC18 ownership · VC19 availability ≤ on-hand · VC20 unit multiple
 
 **create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 auto outbound lines · SC4 status DEAD · SC5 inventory value ▼ once · SC6 period assigned · SC7 fund balance unchanged
 
@@ -266,11 +262,11 @@ does not exist on the class). Payment-related code is never reachable.
 | Area | Test method (plain name) | Branch(es) |
 |------|--------------------------|------------|
 | Config flags | `DeathCreateTest.test_has_category_config_is_false`, `test_can_pay_config_is_false`, `test_is_one_shot_operation_config_is_false`, `test_is_partially_payable_config_is_false` | flags |
-| No transactions | `DeathCreateTest.test_save_creates_no_transactions`, `test_period_is_assigned_and_no_settlement_machinery` | SC1, SC2 |
+| No transactions | `DeathCreateTest.test_save_creates_no_transactions`, `test_no_period_and_no_settlement_machinery` | SC1, SC2 |
 | Auto outbound lines | `DeathCreateInventoryTest.test_create_auto_creates_outbound_movement_line`, `test_create_movement_line_uses_selected_product`, `test_create_multiple_items_each_get_a_movement_line` | SC3 |
 | Status DEAD | `DeathCreateInventoryTest.test_create_marks_product_dead`; `DeathReversalTest.test_death_moves_product_to_dead_status` | SC4, SC8 |
 | Inventory value drops once | `DeathCreateInventoryTest.test_create_drops_inventory_value_once`, `test_create_drops_movement_state_to_zero` | SC5, SC9 |
-| Period assigned | `DeathCreateTest.test_period_is_assigned_and_no_settlement_machinery` | SC6, SC10 |
+| Period assigned | `DeathCreateTest.test_no_period_and_no_settlement_machinery` | SC6, SC10 |
 | Fund balance unchanged | `DeathCreateInventoryTest.test_create_does_not_drain_fund_balance`, `test_create_leaves_payables_receivables_unchanged` | SC7 |
 | Source validation | `DeathCreateTest.test_source_must_be_a_project_entity`, `test_source_world_entity_raises_validation_error`, `test_source_system_entity_raises_validation_error`, `test_source_must_be_active` | VC1, VC3 |
 | Destination validation | `DeathCreateTest.test_destination_must_be_system_entity`, `test_destination_person_entity_raises_validation_error` | VC2 |

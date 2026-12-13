@@ -77,7 +77,7 @@ APP_DESCRIPTIONS = {
     "app_operation": (
         "The business events recorded by users (sales, purchases, expenses, "
         "loans, transfers, births/deaths, consumption, corrections), their "
-        "expense lines, attachments and the financial periods."
+        "expense lines and attachments."
     ),
     "app_adjustment": (
         "Post-facto corrections applied to an invoice or a financial operation."
@@ -106,7 +106,7 @@ MODEL_ORDER = {
         "FinancialCategory",
         "FinancialCategoriesEntitiesRelations",
     ],
-    "app_operation": ["Operation", "ExpenseLine", "FinancialPeriod", "OperationAttachment"],
+    "app_operation": ["Operation", "ExpenseLine", "OperationAttachment"],
     "app_inventory": [
         "ProductTemplate",
         "Product",
@@ -120,13 +120,6 @@ MODEL_ORDER = {
         "InvoiceItemAdjustmentLine",
     ],
 }
-
-
-def _period_label(period) -> str:
-    """``2026-09-01 → open`` / ``… → 2026-10-31``."""
-    start = period.start_date.isoformat() if period.start_date else "?"
-    end = period.end_date.isoformat() if period.end_date else "open"
-    return f"{start} → {end}"
 
 
 # --------------------------------------------------------------------------- #
@@ -156,9 +149,6 @@ def _object_label(obj: Any) -> str:
     ``__str__`` is used when it is short and informative; generic fallbacks keep
     operation/product reprs from dominating a table cell.
     """
-    if obj._meta.label == "app_operation.FinancialPeriod":
-        return f"period {_period_label(obj)}"
-
     for attr in ("name", "username", "title", "codename"):
         value = getattr(obj, attr, None)
         if isinstance(value, str) and value.strip():
@@ -299,13 +289,6 @@ def _table(headers: Iterable[str], rows: Iterable[Iterable[str]]) -> list[str]:
     for row in rows:
         lines.append("| " + " | ".join(str(cell) for cell in row) + " |")
     return lines
-
-
-def _period_label(period) -> str:
-    """``2026-09-01 → open`` / ``… → 2026-10-31 (closed)``."""
-    start = period.start_date.isoformat() if period.start_date else "?"
-    end = period.end_date.isoformat() if period.end_date else "open"
-    return f"{start} → {end}"
 
 
 class Command(BaseCommand):
@@ -451,8 +434,7 @@ class Command(BaseCommand):
             "  **ProductTemplates**, **Products**, **InvoiceItems** and",
             "  **InventoryMovementLines**.",
             "- **Adjustments** correct an invoice or a financial operation after the",
-            "  fact, **FinancialPeriods** close an entity's books per period, and",
-            "  **Notes** hold free-text project/app notes.",
+            "  fact, and **Notes** hold free-text project/app notes.",
             "",
             "## How to read the tables",
             "",
@@ -579,7 +561,7 @@ class Command(BaseCommand):
             "| Participant | `app_entity.Entity` | people, projects, vendors, "
             "clients, and the virtual `System` / `World` funds | a bank balance |",
             "| Event header | `app_operation.Operation` | type, date, source, "
-            "destination, amount, officer, period | line items or ledger rows |",
+            "destination, amount, officer | line items or ledger rows |",
             "| Ledger | `app_transaction.Transaction` | one debit direction per "
             "row: money/obligation from `source` to `target` | a second row or "
             "a running balance |",
@@ -641,8 +623,8 @@ class Command(BaseCommand):
             "   (`clean_source` / `clean_destination`) checks the roles: a sale",
             "   source must be a client of the destination project, a purchase",
             "   destination a vendor, and so on.",
-            "2. `Operation.save()` assigns the running **financial period** that",
-            "   covers the operation `date` (and refuses if none covers it).",
+            "2. Entry dates are checked against each party's start date and",
+            "   books-lock date (`locked_through`) during validation.",
             "3. The operation row is saved (`full_clean()` runs on every save).",
             "4. The **issuance transaction** is written automatically in the same",
             "   database transaction (`origin = AUTO`).",
@@ -668,11 +650,9 @@ class Command(BaseCommand):
             "| `Entity.user` | → `User` | staff account linked to a person | 1:1, optional | entity setup |",
             "| `Stakeholder.parent` | → `Entity` | the project | N:1 | when a person is linked to a project |",
             "| `Stakeholder.target` | → `Entity` | the person in that role | N:1 | same |",
-            "| `FinancialPeriod.entity` | → `Entity` | the fund whose books it closes | N:1 | automatically when an entity is activated |",
             "| `Operation.source` | → `Entity` | payer / issuing fund | N:1 | with the operation |",
             "| `Operation.destination` | → `Entity` | receiver / receiving fund | N:1 | with the operation |",
             "| `Operation.category` | → `FinancialCategory` | spending category | N:1, optional | with expense-type operations |",
-            "| `Operation.period` | → `FinancialPeriod` | covering accounting period | N:1, optional | automatically from `date` |",
             "| `Transaction.content_type` + `object_id` | → `Operation` | the operation that produced the ledger row | N:1, generic | with the operation |",
             "| `Transaction.reversal_of` | → `Transaction` | the original it cancels | 1:1 | on reversal |",
             "| `InvoiceItem.operation` | → `Operation` | purchase/sale or stock event | N:1 | with the operation |",
@@ -738,7 +718,7 @@ class Command(BaseCommand):
             "| project profit / loss | income issuances (sale, purchase-as-vendor, correction credit) minus cost issuances (purchase, expense, sale-as-client, correction debit), reversal-aware |",
             "| stock on hand | from active `InventoryMovementLine` rows (inbound positive, outbound negative); reversed lines and their originals are excluded |",
             "| product status | derived from its movement lines (sold / dead / consumed), not a stored event |",
-            "| period status | `end_date` empty = open; a past `end_date` = closed |",
+            "| books lock | `Entity.locked_through` empty = unlocked; entries dated on/before it are rejected |",
             "",
             "### Rules for interpreting this data",
             "",
@@ -768,9 +748,8 @@ class Command(BaseCommand):
         return lines
 
     def render_financial_snapshot(self) -> list[str]:
-        """Derived balances/payables/receivables and the period calendar."""
+        """Derived balances/payables/receivables at export time."""
         from apps.app_entity.models import Entity
-        from apps.app_operation.models import FinancialPeriod
 
         currency = getattr(settings, "CURRENCY_SYMBOL", "")
         lines = [
@@ -845,31 +824,6 @@ class Command(BaseCommand):
         else:
             lines += ["No entities are recorded.", ""]
 
-        try:
-            periods = list(FinancialPeriod.objects.select_related("entity").order_by("id"))
-        except Exception:  # pragma: no cover - table absent
-            periods = []
-        if periods:
-            lines += [
-                "### Financial periods",
-                "",
-                "A period belongs to one entity; an empty end date means the period is",
-                "still open.",
-                "",
-            ]
-            lines += _table(
-                ["id", "entity", "period", "status"],
-                [
-                    [
-                        p.pk,
-                        f"{_object_label(p.entity)} (#{p.entity_id})",
-                        _period_label(p),
-                        "Open" if p.end_date is None else "Closed",
-                    ]
-                    for p in periods
-                ],
-            )
-            lines.append("")
         return lines
 
     # ------------------------------------------------------------------ #

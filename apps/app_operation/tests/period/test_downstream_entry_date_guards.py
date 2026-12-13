@@ -1,8 +1,9 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.test import Client, TestCase
+from django.utils import timezone
 from django.urls import reverse
 
 from apps.app_adjustment.models import Adjustment, AdjustmentType
@@ -18,7 +19,6 @@ from apps.app_inventory.tests.general import (
     make_user,
 )
 from apps.app_operation.models.operation_type import OperationType
-from apps.app_operation.models.period import FinancialPeriod, is_date_in_closed_period
 from apps.app_operation.models.proxies import (
     CorrectionOperation,
     PurchaseOperation,
@@ -27,15 +27,15 @@ from apps.app_operation.models.proxies import (
 
 TODAY = date.today()
 YESTERDAY = TODAY - timedelta(days=1)
-CLOSED_DAY = TODAY - timedelta(days=2)  # strictly inside [LAST_MONTH, YESTERDAY)
-LAST_MONTH = TODAY - timedelta(days=30)
+LOCKED_DAY = TODAY - timedelta(days=2)  # on/before locked_through, after start
+START = TODAY - timedelta(days=30)
 
 
-class DownstreamClosedPeriodGuardTest(TestCase):
+class DownstreamEntryDateGuardTest(TestCase):
     """
-    Payments, repayments, movements and adjustments whose date falls inside a
-    closed financial period of the operation's governing entity must be
-    rejected (Fix 5).
+    Payments, repayments, movements and adjustments dated on/before a party
+    entity's ``locked_through`` date (or before its start date) must be
+    rejected by the model-layer entry-date guard.
     """
 
     def setUp(self):
@@ -60,12 +60,15 @@ class DownstreamClosedPeriodGuardTest(TestCase):
         )
         self.template = make_product_template("Calves")
 
-        # The entity auto-creates an open period on creation; add a *closed*
-        # period [LAST_MONTH, YESTERDAY) so a date inside it is guarded while
-        # TODAY remains in the open one.
-        FinancialPeriod.objects.create(
-            entity=self.project, start_date=LAST_MONTH, end_date=YESTERDAY
-        )
+        # Backdate every party's start so LOCKED_DAY is after the floor but
+        # inside the lock zone, and lock the project's books through yesterday
+        # (TODAY stays writable).
+        past_start = timezone.make_aware(datetime.combine(START, datetime.min.time()))
+        for entity in (self.project, self.vendor, self.worker):
+            entity.start_date = past_start
+            entity.save()
+        self.project.locked_through = YESTERDAY
+        self.project.save()
 
     def _fund_project(self, amount=Decimal("1000.00")):
         """Give the project balance via a system → project Correction Credit."""
@@ -83,18 +86,27 @@ class DownstreamClosedPeriodGuardTest(TestCase):
     # Helper
     # ------------------------------------------------------------------
 
-    def test_helper_detects_closed_and_open_periods(self):
-        self.assertTrue(is_date_in_closed_period(self.project, CLOSED_DAY))
-        # The end date is excluded (half-open interval), and today is open.
-        self.assertFalse(is_date_in_closed_period(self.project, YESTERDAY))
-        self.assertFalse(is_date_in_closed_period(self.project, TODAY))
-        self.assertFalse(is_date_in_closed_period(None, TODAY))
+    def test_helper_detects_locked_and_floor(self):
+        project = self.project
+        # Inside the locked zone (including the lock date itself).
+        with self.assertRaises(ValidationError):
+            project.validate_writable_date(LOCKED_DAY)
+        with self.assertRaises(ValidationError):
+            project.validate_writable_date(YESTERDAY)
+        # Today is after the lock and allowed.
+        project.validate_writable_date(TODAY)
+        # Before the entity start (floor) is rejected.
+        with self.assertRaises(ValidationError):
+            project.validate_writable_date(START - timedelta(days=1))
+        # No date is a no-op, and virtual entities are exempt.
+        project.validate_writable_date(None)
+        self.world.validate_writable_date(START - timedelta(days=365))
 
     # ------------------------------------------------------------------
     # Payment / repayment
     # ------------------------------------------------------------------
 
-    def test_payment_rejected_in_closed_period(self):
+    def test_payment_rejected_in_locked_zone(self):
         op = make_operation(
             source=self.project,
             destination=self.vendor,
@@ -105,10 +117,10 @@ class DownstreamClosedPeriodGuardTest(TestCase):
         )
         with self.assertRaises(ValidationError):
             op.create_payment_transaction(
-                amount=Decimal("10.00"), officer=self.officer, date=CLOSED_DAY
+                amount=Decimal("10.00"), officer=self.officer, date=LOCKED_DAY
             )
 
-    def test_repayment_rejected_in_closed_period(self):
+    def test_repayment_rejected_in_locked_zone(self):
         self._fund_project()
         op = make_operation(
             source=self.project,
@@ -120,14 +132,14 @@ class DownstreamClosedPeriodGuardTest(TestCase):
         )
         with self.assertRaises(ValidationError):
             op.create_repayment_transaction(
-                amount=Decimal("10.00"), officer=self.officer, date=CLOSED_DAY
+                amount=Decimal("10.00"), officer=self.officer, date=LOCKED_DAY
             )
 
     # ------------------------------------------------------------------
     # Movement (view)
     # ------------------------------------------------------------------
 
-    def test_movement_rejected_in_closed_period(self):
+    def test_movement_rejected_in_locked_zone(self):
         op = make_operation(
             source=self.project,
             destination=self.vendor,
@@ -145,7 +157,7 @@ class DownstreamClosedPeriodGuardTest(TestCase):
         self.client.post(
             url,
             {
-                "date": CLOSED_DAY.isoformat(),
+                "date": LOCKED_DAY.isoformat(),
                 "notes": "",
                 "lines-TOTAL_FORMS": "1",
                 "lines-INITIAL_FORMS": "0",
@@ -157,14 +169,14 @@ class DownstreamClosedPeriodGuardTest(TestCase):
         )
         self.assertFalse(
             InventoryMovementLine.objects.filter(operation=op).exists(),
-            "No movement line should be created in a closed period",
+            "No movement line should be created in the locked zone",
         )
 
     # ------------------------------------------------------------------
     # Adjustment (view)
     # ------------------------------------------------------------------
 
-    def test_adjustment_rejected_in_closed_period(self):
+    def test_adjustment_rejected_in_locked_zone(self):
         op = make_operation(
             source=self.project,
             destination=self.vendor,
@@ -180,10 +192,10 @@ class DownstreamClosedPeriodGuardTest(TestCase):
                 "type": AdjustmentType.PURCHASE_DISCOUNT,
                 "amount": "10.00",
                 "reason": "test",
-                "date": CLOSED_DAY.isoformat(),
+                "date": LOCKED_DAY.isoformat(),
             },
         )
         self.assertFalse(
             Adjustment.objects.filter(operation=op).exists(),
-            "No adjustment should be created in a closed period",
+            "No adjustment should be created in the locked zone",
         )

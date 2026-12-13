@@ -172,7 +172,7 @@ class BackdatedPaymentBalanceCheckTest(BalanceCheckDateTestBase):
             is_internal=True,
             start_date=START,
         )
-        debtor = Entity.create(EntityType.PERSON, name="Debtor")
+        debtor = Entity.create(EntityType.PERSON, name="Debtor", start_date=START)
         self._seed_future_inflow(project)
 
         op = LoanOperation(

@@ -285,6 +285,19 @@ class Adjustment(
 
     def clean(self):
         """Allow adjustments only on PURCHASE/SALE/EXPENSE; require reasons for general types."""
+        # Entry-date floor/lock for both parties (creation / date change).
+        from apps.app_entity.models import validate_entry_dates
+
+        _op = self.operation_id and self.operation
+        _parties = (getattr(_op, "source", None), getattr(_op, "destination", None))
+        if self._state.adding:
+            validate_entry_dates(_parties, self.date)
+        elif self.pk and self.date is not None:
+            original_date = (
+                type(self).all_objects.only("date").get(pk=self.pk).date
+            )
+            if original_date != self.date:
+                validate_entry_dates(_parties, self.date, old_value=original_date)
         logger.debug(
             f"Adjustment.clean() for operation {self.operation.pk} | "
             f"type={self.type} | operation_type={self.operation.operation_type} | "
@@ -476,6 +489,19 @@ class InvoiceItemAdjustment(
 
     def clean(self):
         """Require a PURCHASE/SALE operation and a matching item type."""
+        # Entry-date floor/lock for both parties (creation / date change).
+        from apps.app_entity.models import validate_entry_dates
+
+        _op = self.operation_id and self.operation
+        _parties = (getattr(_op, "source", None), getattr(_op, "destination", None))
+        if self._state.adding:
+            validate_entry_dates(_parties, self.date)
+        elif self.pk and self.date is not None:
+            original_date = (
+                type(self).all_objects.only("date").get(pk=self.pk).date
+            )
+            if original_date != self.date:
+                validate_entry_dates(_parties, self.date, old_value=original_date)
         if self.operation.operation_type not in (
             OperationType.PURCHASE,
             OperationType.SALE,

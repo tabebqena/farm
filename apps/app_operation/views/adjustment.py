@@ -90,8 +90,7 @@ class RecordAccountingAdjustmentView(View):
     def _setup(self, pk):
         """Load + guard the operation. Returns ``(operation, response)``."""
         operation = get_object_or_404(Operation, pk=pk)
-        # Cast so proxy attributes (e.g. period_entity for the closed-period
-        # guard) are resolved from the concrete operation type.
+        # Cast so proxy attributes are resolved from the concrete operation type.
         operation = Operation.objects.cast(operation)
 
         # Guards: operation type and reversal status
@@ -136,20 +135,11 @@ class RecordAccountingAdjustmentView(View):
         )
 
     def _create_adjustment(self, operation, form, request):
-        """Closed-period guard + ``Adjustment`` build + ``full_clean`` + ``save``.
+        """``Adjustment`` build + ``full_clean`` + ``save`` (entry-date
+        floor/lock is enforced by ``Adjustment.clean``).
 
         Raises on any validation failure — the caller presents the error.
         """
-        # Reject adjustments dated inside a closed financial period.
-        from apps.app_operation.models.period import is_date_in_closed_period
-
-        if is_date_in_closed_period(
-            operation.period_entity, form.cleaned_data["date"]
-        ):
-            raise forms.ValidationError(
-                _("Cannot record an adjustment dated within a closed financial period.")
-            )
-
         # Create and save the adjustment
         adj = Adjustment(
             operation=operation,
@@ -286,16 +276,6 @@ class RecordItemAdjustmentView(View):
             date = date_field.clean(date)
         except forms.ValidationError as e:
             messages.error(request, _("Invalid date: {}").format(str(e)))
-            return self._render_item_adjustment(request, operation, items)
-
-        # Reject adjustments dated inside a closed financial period.
-        from apps.app_operation.models.period import is_date_in_closed_period
-
-        if is_date_in_closed_period(operation.period_entity, date):
-            messages.error(
-                request,
-                _("Cannot record an item adjustment dated within a closed financial period."),
-            )
             return self._render_item_adjustment(request, operation, items)
 
         # Parse the per-item changes from the POST fields

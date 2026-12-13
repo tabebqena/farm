@@ -143,7 +143,7 @@ at each other do not deadlock the guard (the owning side declares the cascade):
   intentionally leaves behind.
 
 Example — `Entity` auto-deletes its owned light rows (contacts, stakeholder /
-membership links, category relations, and the auto-created financial periods)
+membership links, category relations)
 while its financial history (products, operations, transactions) still blocks:
 
 ```python
@@ -153,7 +153,6 @@ class Entity(BaseModel):
         "stakeholders",
         "memberships",
         "financial_categories_entities_relations",
-        "financial_periods",
     )
 ```
 
@@ -173,7 +172,7 @@ itself.
 Django admin's own delete confirmation runs the database deletion collector,
 which sees **every** row (soft-deleted tombstones included) and every
 `on_delete=PROTECT` relation. Left alone, it would refuse deletes the guard
-allows — for example the auto-created `FinancialPeriod` would block deleting its
+allows — for example an owned contact row would block deleting its
 entity, and tombstones would be listed as protected.
 
 [`SoftDeleteAdminGuardMixin`](../../apps/app_base/admin_guard.py) re-points the

@@ -1347,6 +1347,23 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
 
     def clean(self):
         """Validate cross-field integrity."""
+        # Entry-date floor/lock for both operation parties (creation / date
+        # change; skipped while the operation is not yet assigned).
+        if self.operation_id:
+            from apps.app_entity.models import validate_entry_dates
+
+            _op = self.operation
+            _parties = (getattr(_op, "source", None), getattr(_op, "destination", None))
+            if self._state.adding:
+                validate_entry_dates(_parties, self.date)
+            elif self.pk and self.date is not None:
+                _original_date = (
+                    type(self).all_objects.only("date").get(pk=self.pk).date
+                )
+                if _original_date != self.date:
+                    validate_entry_dates(
+                        _parties, self.date, old_value=_original_date
+                    )
         # Ensure the invoice item belongs to the same operation (skip check when
         # operation is not yet assigned, e.g. during form validation before the
         # view sets line.operation).

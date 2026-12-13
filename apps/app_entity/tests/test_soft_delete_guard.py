@@ -13,12 +13,12 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
+from apps.app_entity.models import ContactInfo, Entity, EntityType, Stakeholder, StakeholderRole
 from apps.app_inventory.models import Product, ProductTemplate
 
 
 def _make_entity(name, entity_type=EntityType.PERSON):
-    """A normal (non-virtual) entity — auto-creates an open financial period."""
+    """A normal (non-virtual) entity."""
     return Entity.create(entity_type, name=name)
 
 
@@ -61,13 +61,15 @@ class EntityGuardTests(TestCase):
     def test_auto_children_untouched_when_guard_blocks(self):
         """A failed delete must not partially soft-delete auto children."""
         child = self._live_child_product()
-        period = self.parent.financial_periods.get()  # auto-created open period
+        contact = ContactInfo.objects.create(
+            entity=self.parent, contact_type="email", value="guard@example.test", label="work"
+        )
 
         with self.assertRaises(ValidationError):
             self.parent.delete()
 
-        period.refresh_from_db()
-        self.assertIsNone(period.deleted_at)
+        contact.refresh_from_db()
+        self.assertIsNone(contact.deleted_at)
         child.refresh_from_db()
         self.assertIsNone(child.deleted_at)
 
@@ -90,15 +92,6 @@ class EntityGuardTests(TestCase):
 
 class EntityAutoDeleteTests(TestCase):
     """Relations in ``_delete_auto_relations`` are soft-deleted with the parent."""
-
-    def test_auto_created_period_is_soft_deleted_with_entity(self):
-        entity = _make_entity("Auto Period Entity")
-        period = entity.financial_periods.get()
-
-        entity.delete()
-
-        period.refresh_from_db()
-        self.assertIsNotNone(period.deleted_at)
 
     def test_owned_contact_soft_deleted_with_entity(self):
         from apps.app_entity.models import ContactInfo

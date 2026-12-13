@@ -16,7 +16,7 @@ from django.db import OperationalError
 from django.test import TestCase
 
 from apps.app_base.management.commands.export_markdown import Command
-from apps.app_entity.models import Entity
+from apps.app_entity.models import ContactInfo, Entity
 
 User = get_user_model()
 
@@ -30,6 +30,14 @@ class ExportMarkdownCommandTest(TestCase):
         )
         cls.project = Entity.create(
             "project", name="Test Project", is_internal=True, is_vendor=True
+        )
+        # A contact row gives the export an FK reference to render as
+        # "Test Worker (#id)" (the entity table itself shows the plain name).
+        ContactInfo.objects.create(
+            entity=cls.worker,
+            contact_type="email",
+            value="worker@example.test",
+            label="work",
         )
 
     def export(self, **options) -> str:
@@ -77,7 +85,7 @@ class ExportMarkdownCommandTest(TestCase):
     def test_rows_render_foreign_keys_and_currency(self):
         document = self.export()
 
-        # FinancialPeriod.entity renders as "Test Worker (#id)".
+        # FK references render as "Test Worker (#id)".
         self.assertIn(f"Test Worker (#{self.worker.pk})", document)
         self.assertIn("0.00", document)
 

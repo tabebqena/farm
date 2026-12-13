@@ -200,8 +200,7 @@ Entry points: model `PurchaseOperation.save()` (tests) or the wizard → `Purcha
 | VC10 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `PurchaseCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | VC11 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `PurchaseCreateTest.test_officer_user_must_be_staff` |
 | VC12 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `PurchaseCreateTest.test_officer_must_be_active` |
-| VC13 | Date not in a closed period (source + destination) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| VC14 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| VC13 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC15 | Balance exempt @ create (issuance unguarded) | not one-shot; issuance is non-cash | never fails | — | `_is_one_shot_operation=False` | structural (see `test_project_fund_balance_unchanged_after_save`) |
 | VC16 | Tx entity-type contract | `source.is_project` and (`target.is_vendor` or `target.is_world`) | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 · `WorldPurchaseCreateTest.test_type_map_accepts_world_for_purchase` |
 | VC17 | Tx operation-type allowed | document is `PURCHASE` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
@@ -225,7 +224,6 @@ Entry points: model `PurchaseOperation.save()` (tests) or the wizard → `Purcha
 | SC11 | Vendor payables unchanged | `vendor.payables == 0` | `payables_at` | `PurchaseCreateTest.test_create_vendor_payables_unchanged` |
 | SC12 | Invoice items created | one `InvoiceItem` per session item, linked to product template | `create_from_session` | `PurchaseCreateFromSessionTest.test_create_from_session_basic` · `test_create_from_session_multiple_items` |
 | SC13 | Ledger / pending obligation | purchased-but-unreceived item = pending inbound (no movement lines) | `pending_items` | `PurchaseCreateFromSessionTest.test_create_from_session_ledger_entries_created` · `StockPendingItemsTest.test_pending_inbound_for_unreceived_purchase` |
-| SC14 | Period auto-assigned | `period` = covering period of the source project | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 
 ### 5.2 `reverse`
 
@@ -272,7 +270,7 @@ Standalone action — from the wizard (step 3, initial payment), later from the 
 | VP3 | Amount ≤ remaining (over-payment guard) | `amount <= amount_remaining_to_settle` | `ValidationError` | `"The paid amount … exceeds the remaining …"` | `validate_settlement_amount` | `PurchasePaymentTest.test_payment_exceeding_operation_amount_raises_validation_error` · `test_partial_payment_then_over_payment_raises_validation_error` |
 | VP4 | Negative blocked | `amount > 0` | `ValidationError` | same as VP2 | `validate_settlement_amount` | `PurchasePaymentTest.test_negative_payment_raises_validation_error` |
 | VP5 | Partial allowed — multiple payments | `max_payment_transaction_count == -1` | — | — | `LinkedPaymentTransactionMixin` | `PurchasePaymentTest.test_multiple_partial_payments_are_allowed` |
-| VP6 | Payment date not in a closed period | `period_entity` open on `date` | `ValidationError` | `"Cannot record a payment dated within a closed financial period."` | `create_payment_transaction` | shared period suite (`DownstreamClosedPeriodGuardTest.test_payment_rejected_in_closed_period`) |
+| VP6 | Payment date writable for both funds | `date` on/after both funds' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `create_payment_transaction` + `Transaction.clean` | `DownstreamEntryDateGuardTest.test_payment_rejected_in_locked_zone` |
 | VP7 | World counterparty must settle in full | if `counterparty_is_world` then `amount == amount_remaining_to_settle` (and, in `process_payment`, `== amount`) | `ValidationError` / `ValueError` | `"An operation whose counterparty is the World must be settled in full…"` | `create_payment_transaction` / `process_payment` | `WorldPurchaseCreateTest.test_process_payment_partial_rejected` · `test_create_payment_transaction_partial_rejected` |
 
 #### 5.3.2 Success effects
@@ -362,14 +360,13 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source project** (`_source_role = "url"`) — `Operation.period_entity`.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC14).
-- New operations dated inside a **closed** period are rejected (VC13) — `is_date_in_closed_period`.
-- **Payments** dated inside a closed period of the governing entity are rejected (VP6) — `create_payment_transaction`.
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source project** (`_source_role = "url"`) — `Operation.url_entity`.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- **Payments** dated before a fund's start date or inside its books-lock zone are rejected (VP6) — `create_payment_transaction`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -404,7 +401,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=vendor or World · VC3 dest not internal · VC4 dest active vendor stakeholder (skipped for World) · VC5 dest not a project · VC6 source active · VC7 dest active · VC8 source fund active · VC9 target fund active · VC10 amount>0 · VC11 officer staff · VC12 officer active · VC13 not closed-period · VC14 covering period · VC15 issuance balance exempt · VC16 tx entity-type · VC17 tx op-type · VC18 source≠target · VC19 World purchase fully paid at creation
+**create — validation:** VC1 source=project · VC2 dest=vendor or World · VC3 dest not internal · VC4 dest active vendor stakeholder (skipped for World) · VC5 dest not a project · VC6 source active · VC7 dest active · VC8 source fund active · VC9 target fund active · VC10 amount>0 · VC11 officer staff · VC12 officer active · VC15 issuance balance exempt · VC16 tx entity-type · VC17 tx op-type · VC18 source≠target · VC19 World purchase fully paid at creation
 
 **create — effects:** SC1 issuance tx only · SC2 no payment tx · SC3 direction project→vendor · SC4 amount matches · SC5 non-cash (fund unchanged) · SC6 remaining == amount · SC7 not fully settled · SC8 project payables ▲ · SC9 vendor receivables ▲ · SC10 project receivables unchanged · SC11 vendor payables unchanged · SC12 invoice items · SC13 ledger/pending obligation · SC14 period assigned
 
@@ -412,7 +409,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 
 **reverse — effects:** SR1 reversal record · SR2 original reversed · SR3 is_reversal · SR4 identity copied · SR5 counter-tx for issuance only (issuance + payment for World) · SR6 counter flips funds · SR7 project fund unchanged · SR8 payables restored · SR9 receivables restored · SR10 differential invariant · SR11 reversal owns no txs
 
-**pay — validation:** VP1 balance per payment · VP2 amount>0 · VP3 over-payment guard · VP4 negative blocked · VP5 partial/multiple allowed · VP6 closed-period blocked · VP7 World counterparty settles in full
+**pay — validation:** VP1 balance per payment · VP2 amount>0 · VP3 over-payment guard · VP4 negative blocked · VP5 partial/multiple allowed · VP6 writable entry date · VP7 World counterparty settles in full
 
 **pay — effects:** SP1 payment tx project→vendor · SP2 remaining ↓ · SP3 settled accumulates · SP4 full → fully settled · SP5 project fund ▼ · SP6 vendor fund ▲ · SP7 tx count
 

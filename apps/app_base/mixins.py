@@ -493,7 +493,7 @@ class LinkedPaymentTransactionMixin(
         """Create and save a payment transaction toward this record's settlement.
 
         Runs inside one atomic block, optionally balance-checks and locks the
-        payer fund, and enforces one-shot / closed-period / overpayment rules.
+        payer fund, and enforces one-shot / entry-date floor-lock / overpayment rules.
 
         *origin* is ``AUTO`` when the payment is part of the record's
         creation event (one-shot or paid-at-creation flows); later manual
@@ -518,17 +518,13 @@ class LinkedPaymentTransactionMixin(
         with db_transaction.atomic(), provenance.derived(
             reasons.ROLE_PAYMENT_TXN, reasons.REASON_AUTO_PAYMENT
         ):
-            # Reject payments dated inside a closed financial period of the
-            # operation's governing entity.
-            from apps.app_operation.models.period import is_date_in_closed_period
+            # Reject payments dated before a fund's start date or inside its
+            # books-lock zone (mirrored by the Transaction.clean backstop).
+            from apps.app_entity.models import validate_entry_dates
 
-            period_entity = getattr(self, "period_entity", None)
-            if period_entity and is_date_in_closed_period(period_entity, date):
-                raise ValidationError(
-                    _(
-                        "Cannot record a payment dated within a closed financial period."
-                    )
-                )
+            validate_entry_dates(
+                (self.payment_source_fund, self.payment_target_fund), date
+            )
 
             if self.check_balance_on_payment:
                 fund_model = self.payment_source_fund.__class__
@@ -732,8 +728,8 @@ class LinkedRePaymentTransactionMixin(
     ):
         """Create and save a repayment transaction back to the payer.
 
-        Validates the amount and rejects repayments dated inside a closed
-        financial period.
+        Validates the amount and rejects repayments dated before a fund's
+        start date or inside its books-lock zone.
         """
         from apps.app_transaction.models import Transaction
         from apps.app_audit import context as provenance
@@ -751,17 +747,13 @@ class LinkedRePaymentTransactionMixin(
         with db_transaction.atomic(), provenance.derived(
             reasons.ROLE_REPAYMENT_TXN, reasons.REASON_AUTO_REPAYMENT
         ):
-            # Reject repayments dated inside a closed financial period of the
-            # operation's governing entity.
-            from apps.app_operation.models.period import is_date_in_closed_period
+            # Reject repayments dated before a fund's start date or inside
+            # its books-lock zone (mirrored by the Transaction.clean backstop).
+            from apps.app_entity.models import validate_entry_dates
 
-            period_entity = getattr(self, "period_entity", None)
-            if period_entity and is_date_in_closed_period(period_entity, date):
-                raise ValidationError(
-                    _(
-                        "Cannot record a repayment dated within a closed financial period."
-                    )
-                )
+            validate_entry_dates(
+                (self.payment_source_fund, self.payment_target_fund), date
+            )
             return Transaction.create(
                 source=self.payment_target_fund,
                 target=self.payment_source_fund,

@@ -89,7 +89,7 @@ The tables below **register every file that implements this operation**. The spe
 | Balance derived from payment-type txs (`WORKER_ADVANCE_PAYMENT`, `WORKER_ADVANCE_REPAYMENT`) | `Entity.balance_at` |
 | Payables / receivables derivation | `Entity.payables_at`, `Entity.receivables_at` |
 | Real (non-virtual) funds balance-checked | `Entity.can_pay` |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 View / UI layer
 
@@ -184,8 +184,7 @@ Entry points: model `WorkerAdvanceOperation.save()` (tests) or `Operation.create
 | VC9 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `WorkerAdvanceCreateTest.test_officer_user_must_be_staff` |
 | VC10 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `WorkerAdvanceCreateTest.test_officer_must_be_active` |
 | VC11 | Project fund has sufficient balance | `payment_source_fund.can_pay(amount, as_of=operation_date)` | `ValidationError` | `"Insufficient funds: project fund balance (%(balance)s) as of %(date)s is less than the advance amount (%(amount)s)."` | `WorkerAdvanceOperation.clean_on_create()` | `WorkerAdvanceCreateTest.test_source_fund_insufficient_balance_raises_validation_error` · `test_metadata_edit_succeeds_after_source_fund_is_drained` |
-| VC12 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| VC13 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| VC12 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC14 | Tx entity-type contract | `source.is_project` and `target.is_worker` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1–VC3 (model clean blocks first) |
 | VC15 | Tx operation-type allowed | document is `WORKER_ADVANCE` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1–VC3 |
 | VC16 | Source ≠ destination | `source_id != destination_id` | `ValidationError` | `"Source and target funds must be different."` | `Transaction.clean()` | structural (project ≠ person) |
@@ -216,7 +215,7 @@ Entry point: model `op.create_repayment_transaction(amount, officer, date)` or v
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | VRp1 | Amount > 0 | `amount > 0` | `ValidationError` | `"The amount should be more than 0"` | `validate_repayement_amount` | `WorkerAdvanceRepaymentTest.test_zero_repayment_raises_validation_error` |
 | VRp2 | Amount ≤ remaining | `amount <= amount_remaining_to_repay` | `ValidationError` | `"The paid amount %(amount)s exceeds the remaining: %(remaining)s"` | `validate_repayement_amount` | `WorkerAdvanceRepaymentTest.test_repayment_exceeding_advance_amount_raises_validation_error` · `test_partial_repayment_then_over_repayment_raises_validation_error` |
-| VRp3 | Closed-period guard on repayment date | governing period open on `date` | `ValidationError` | `"Cannot record a repayment dated within a closed financial period."` | `create_repayment_transaction()` | shared period suite (`DownstreamClosedPeriodGuardTest.test_repayment_rejected_in_closed_period`) |
+| VRp3 | Repayment date writable for both funds | `date` on/after both funds' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `create_repayment_transaction()` + `Transaction.clean` | `DownstreamEntryDateGuardTest.test_repayment_rejected_in_locked_zone` |
 
 #### 5.2.2 Success effects
 
@@ -297,14 +296,13 @@ There is **no standalone pay action** for Worker Advance — the payment is part
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source project** (`_source_role = "url"`) — `Operation.period_entity`.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC13).
-- New operations dated inside a **closed** period are rejected (VC12) — `is_date_in_closed_period`.
-- **Repay** transactions are also rejected if dated inside a closed period of the governing entity (VRp3).
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source project** (`_source_role = "url"`) — `Operation.url_entity`.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- **Repay** transactions are also rejected if dated before either fund's start date or inside its books-lock zone (VRp3).
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -336,11 +334,11 @@ There is **no standalone pay action** for Worker Advance — the payment is part
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source=project · VC2 dest=person · VC3 dest=active worker stakeholder · VC4 source active · VC5 dest active · VC6 source fund active · VC7 target fund active · VC8 amount>0 · VC9 officer staff · VC10 officer active · VC11 project balance at create · VC12 not closed-period · VC13 covering period exists · VC14 tx entity-type (project→worker) · VC15 tx op-type (WorkerAdvance) · VC16 source≠dest
+**create — validation:** VC1 source=project · VC2 dest=person · VC3 dest=active worker stakeholder · VC4 source active · VC5 dest active · VC6 source fund active · VC7 target fund active · VC8 amount>0 · VC9 officer staff · VC10 officer active · VC11 project balance at create · VC14 tx entity-type (project→worker) · VC15 tx op-type (WorkerAdvance) · VC16 source≠dest
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 exactly two txs · SC4 project ▼ · SC5 worker ▲ · SC6 project receivables ▲ · SC7 worker payables ▲ · SC8 project payables unchanged · SC9 worker receivables unchanged · SC10 repayment-tracked from create · SC11 one-shot guard
 
-**repay — validation:** VRp1 amount>0 · VRp2 amount≤remaining · VRp3 not closed-period
+**repay — validation:** VRp1 amount>0 · VRp2 amount≤remaining · VRp3 writable entry date
 
 **repay — effects:** SRp1 `WORKER_ADVANCE_REPAYMENT` created · SRp2 exactly one · SRp3 worker ▼ · SRp4 project ▲ · SRp5 project receivables ▼ · SRp6 worker payables ▼ · SRp7 remaining ▼ · SRp8 multiple accumulate · SRp9 fully repayed · SRp10 receivables zeroed · SRp11 payables zeroed · SRp12 differential invariant
 

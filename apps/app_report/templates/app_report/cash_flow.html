@@ -6,9 +6,6 @@
 {% block content %}
 <div class="container mt-4">
   {% include 'app_report/_report_header.html' with statement_title=_('Cash Flow Statement') %}
-  {% if not period %}
-    <div class="alert alert-info">{% trans 'No financial period is available for this entity yet.' %}</div>
-  {% else %}
   <div class="card border-0 shadow-sm">
     <div class="card-body">
       <div class="report-list">
@@ -49,6 +46,5 @@
       </div>
     </div>
   </div>
-  {% endif %}
 </div>
 {% endblock %}

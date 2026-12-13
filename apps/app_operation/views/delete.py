@@ -30,7 +30,7 @@ class OperationHardDeleteView(View):
         operation = Operation.objects.cast(operation)
 
         reason = request.POST.get("reason", "").strip()
-        target = operation.period_entity
+        target = operation.url_entity
         redirect_url = (
             "entity_detail" if target is not None else "entity_list"
         )

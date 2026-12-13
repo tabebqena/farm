@@ -1,7 +1,7 @@
 
 """Core operation model and its mixins.
 
-Defines the shared :class:`Operation` base record (officer, dates, period,
+Defines the shared :class:`Operation` base record (officer, dates,
 amounts and related-transaction behaviour) that every concrete operation proxy
 subclasses, together with :class:`InventoryOperationMixin` for stock-bearing
 operations and the transaction / stock-event mixins used by the proxies.
@@ -14,7 +14,6 @@ from typing import List
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.logging_utils import audit_logger, logger
@@ -648,7 +647,7 @@ class Operation(
     This class holds only shared fields and shared behavior.
     """
 
-    _immutable_fields = {"source": {}, "destination": {}, "amount": {}, "period": {}}
+    _immutable_fields = {"source": {}, "destination": {}, "amount": {}}
     _amount_name = "amount"
     _adjustments_related_name = "adjustments"
 
@@ -670,13 +669,6 @@ class Operation(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="operations_supervised",
-    )
-    period = models.ForeignKey(
-        "app_operation.FinancialPeriod",
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="operations",
     )
     category = models.ForeignKey(
         "app_entity.FinancialCategory",
@@ -1110,20 +1102,6 @@ class Operation(
     # Reversal helpers
     # ------------------------------------------------------------------
 
-    def _reverse_period(self):
-        """Allow the reversal to set in a different period than the original.
-        Open periods are those with no end_date or a future end_date."""
-        from .period import FinancialPeriod
-
-        entity = self.period_entity
-        if entity:
-            return (
-                FinancialPeriod.objects.filter(entity=entity)
-                .filter(Q(end_date__isnull=True) | Q(end_date__gte=today_date.today()))
-                .first()
-            )
-        return None
-
     @property
     def _reversable_transaction_types(self) -> List[TransactionType]:
         """Transaction types that must be reversed together with the operation."""
@@ -1149,15 +1127,16 @@ class Operation(
         return rv
 
     # ------------------------------------------------------------------
-    # Period helpers
+    # URL-role helper
     # ------------------------------------------------------------------
 
     @property
-    def period_entity(self):
+    def url_entity(self):
         """
-        Returns the URL-role entity — the entity whose financial period this
-        operation belongs to. Determined by _source_role / _dest_role set on
-        each proxy class.
+        Returns the URL-role entity — the entity this operation is nested
+        under in URLs (e.g. the buyer for a purchase, the seller for a
+        sale). Determined by _source_role / _dest_role set on each proxy
+        class.
         """
         if self._source_role == "url":
             return self.source
@@ -1185,7 +1164,7 @@ class Operation(
     # ------------------------------------------------------------------
 
     def clean(self):
-        """Validate entity activity, closed periods, and category requirements."""
+        """Validate entity activity, entry-date floor/lock, and category requirements."""
         logger.debug(
             f"Operation.clean() ({self.operation_type}) | "
             f"is_new={self.pk is None} | pk={self.pk} | date={self.date}"
@@ -1207,52 +1186,28 @@ class Operation(
                     _("Entity '%(name)s' must be active to participate in this operation.")
                     % {"name": entity}
                 )
-        # Only block NEW, non-reversal operations from landing in a closed period.
-        if not self.pk and not getattr(self, "reversal_of_id", None):
-            from .period import is_date_in_closed_period
-
-            # Check both source and destination entities.
-            for entity in [self.source, self.destination]:
-                if entity and is_date_in_closed_period(entity, self.date):
-                    logger.error(
-                        f"Cannot create operation in closed period | "
-                        f"date={self.date} | entity={entity}"
-                    )
-                    raise ValidationError(
-                        _(
-                            "Cannot create an operation whose date falls within "
-                            "a closed financial period."
-                        )
-                    )
-        # Date edits on existing operations: the period is immutable, so the
-        # new date must stay inside the assigned period, and no date edit is
-        # allowed at all once that period is closed.
-        if self.pk and self.period_id:
+        # Entry-date floor/lock (per party entity): a new operation must be
+        # dated on/after each party's start date and after its books-lock
+        # date. Reversals are checked on their own (current) date — there is
+        # no blanket exemption.
+        if self._state.adding:
+            if self.date is not None:
+                for entity in (self.source, self.destination):
+                    if entity is not None:
+                        entity.validate_writable_date(self.date)
+        # Date edits on existing operations: the new date must be writable,
+        # and an entry dated inside a locked zone cannot be re-dated at all
+        # (moving it out would rewrite the locked history).
+        elif self.pk and self.date is not None:
             original_date = (
                 self.__class__.all_objects.only("date").get(pk=self.pk).date
             )
             if original_date != self.date:
-                if self.period.is_closed:
-                    logger.error(
-                        f"Cannot edit operation date in closed period | "
-                        f"operation_id={self.pk} | date={self.date} | period={self.period}"
-                    )
-                    raise ValidationError(
-                        _(
-                            "Cannot edit an operation whose financial period is "
-                            "closed."
+                for entity in (self.source, self.destination):
+                    if entity is not None:
+                        entity.validate_writable_date(
+                            self.date, old_value=original_date
                         )
-                    )
-                if self.date < self.period.start_date or (
-                    self.period.end_date and self.date >= self.period.end_date
-                ):
-                    logger.error(
-                        f"Operation date outside its financial period | "
-                        f"operation_id={self.pk} | date={self.date} | period={self.period}"
-                    )
-                    raise ValidationError(
-                        _("Operation date must stay within its financial period.")
-                    )
         # Category enforcement — only applies when the proxy opts in via the
         # class-level config (e.g. ExpenseOperation: has_category=True). When a
         # proxy declares a category, selecting one is mandatory.
@@ -1303,36 +1258,8 @@ class Operation(
             self.save(update_fields=update_fields)
 
     def save(self, *args, **kwargs):
-        """Auto-assign the covering financial period, then save and validate items."""
+        """Save the operation and validate its invoice items on creation."""
         is_new = self.pk is None
-
-        # Auto-assign the period that contains this operation's date (never creates one).
-        if (
-            self.pk is None
-            and self.period_id is None
-            and not getattr(self, "reversal_of_id", None)
-        ):
-            entity = self.period_entity
-            if entity:
-                from django.db.models import Q
-
-                from .period import FinancialPeriod
-
-                self.period = (
-                    FinancialPeriod.objects.filter(
-                        entity=entity,
-                        start_date__lte=self.date,
-                    )
-                    .filter(Q(end_date__isnull=True) | Q(end_date__gt=self.date))
-                    .first()
-                )
-                if self.period is None:
-                    raise ValidationError(
-                        _(
-                            "Cannot create an operation: no financial period "
-                            "covers this operation's date."
-                        )
-                    )
 
         def _validate_invoice_items(op):
             items = op.items.all()

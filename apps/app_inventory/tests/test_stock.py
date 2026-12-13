@@ -5,10 +5,11 @@ The stock module answers "what's physically available (qty, value)" and
 "what's inbound / outbound" directly from ``InventoryMovementLine`` (the
 physical events) plus ``InvoiceItem`` (contract obligations and capital).
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
 from apps.app_inventory.models import (
@@ -590,6 +591,14 @@ class CapitalReleaseOnDisposalTest(TestCase):
         self.assertEqual(inventory_value(self.project), Decimal("12.00"))
 
     def test_as_of_before_disposal_keeps_mark(self):
+        # The Jan/Feb 2026 movements predate the fixture entities' creation;
+        # backdate their start dates so the entry floor allows them.
+        past_start = timezone.make_aware(
+            datetime.combine(date(2025, 12, 1), datetime.min.time())
+        )
+        for party in (self.project, self.vendor, self.client):
+            party.start_date = past_start
+            party.save()
         product = self._animal()
         self._purchase(product, Decimal("1"), when=date(2026, 1, 1))
         self._gain(product, Decimal("50.00"), when=date(2026, 1, 1))

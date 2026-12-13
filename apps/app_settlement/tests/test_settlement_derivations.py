@@ -27,9 +27,7 @@ class SaleWriteOffDerivationsTest(SettlementTestBase):
 
     def test_income_statement_shows_separate_bad_debt_line(self):
         self._write_off(amount=Decimal("600.00"))
-        period = self.project.financial_periods.get(end_date__isnull=True)
-
-        statement = reporting.income_statement(period)
+        statement = reporting.income_statement(self.project)
         # Gross sale income is untouched; the loss is its own cost line.
         self.assertEqual(
             statement["income"][TransactionType.SALE_ISSUANCE], Decimal("1000.00")
@@ -42,9 +40,7 @@ class SaleWriteOffDerivationsTest(SettlementTestBase):
 
     def test_balance_sheet_reflects_the_loss_and_reconciles(self):
         self._write_off(amount=Decimal("600.00"))
-        period = self.project.financial_periods.get(end_date__isnull=True)
-
-        sheet = reporting.balance_sheet(period)
+        sheet = reporting.balance_sheet(self.project)
         self.assertEqual(sheet["receivables"], Decimal("400.00"))
         self.assertEqual(
             sheet["assets"], sheet["cash"] + sheet["receivables"] + sheet["inventory"]
@@ -128,18 +124,13 @@ class WorkerAdvanceWriteOffDerivationsTest(SettlementTestBase):
         # The advance receivable is gone; only the (unpaid) sale receivable in
         # the shared fixture remains.
         self.assertEqual(self.project.receivables, Decimal("1000.0000"))
-        period = self.project.financial_periods.get(end_date__isnull=True)
-        self.assertEqual(period.outstanding_worker_advance_paid, Decimal("0.00"))
 
     def test_worker_received_obligation_cleared_on_the_worker_period(self):
         self._write_off(
             operation=self.advance, amount=Decimal("1000.00"), reason="Worker left"
         )
 
-        worker_period = self.worker.financial_periods.get(end_date__isnull=True)
-        self.assertEqual(
-            worker_period.outstanding_worker_advance_received, Decimal("0.00")
-        )
+        self.assertEqual(self.worker.payables, Decimal("0.0000"))
 
     def test_recovery_is_capped_by_the_remainder(self):
         self._write_off(
@@ -157,22 +148,17 @@ class WorkerAdvanceWriteOffDerivationsTest(SettlementTestBase):
         self.advance.refresh_from_db()
         self.assertTrue(self.advance.is_fully_repayed)
 
-    def test_reversing_the_write_off_restores_the_period_asset(self):
+    def test_reversing_the_write_off_restores_the_advance_asset(self):
         settlement = self._write_off(
             operation=self.advance, amount=Decimal("1000.00"), reason="Worker left"
         )
-        period = self.project.financial_periods.get(end_date__isnull=True)
-        self.assertEqual(period.outstanding_worker_advance_paid, Decimal("0.00"))
+        self.assertEqual(self.project.receivables, Decimal("1000.0000"))
+        self.assertEqual(self.worker.payables, Decimal("0.0000"))
 
         settlement.reverse(officer=self.officer, reason="Advance recovered")
 
-        self.assertEqual(
-            period.outstanding_worker_advance_paid, Decimal("1000.00")
-        )
-        worker_period = self.worker.financial_periods.get(end_date__isnull=True)
-        self.assertEqual(
-            worker_period.outstanding_worker_advance_received, Decimal("1000.00")
-        )
+        self.assertEqual(self.project.receivables, Decimal("2000.0000"))
+        self.assertEqual(self.worker.payables, Decimal("1000.0000"))
 
     def test_partial_write_off_is_a_cost_for_the_project(self):
         before = self.project.profit_loss()
@@ -209,20 +195,14 @@ class LoanWriteOffDerivationsTest(SettlementTestBase):
         # Project: sale receivable 1000 (shared fixture) + loan remainder 200.
         self.assertEqual(self.project.receivables, Decimal("1200.0000"))
 
-        project_period = self.project.financial_periods.get(end_date__isnull=True)
-        self.assertEqual(
-            project_period.outstanding_loan_credited, Decimal("200.00")
-        )
-        debtor_period = self.debtor.financial_periods.get(end_date__isnull=True)
-        self.assertEqual(debtor_period.outstanding_loan_received, Decimal("200.00"))
+        self.assertEqual(self.debtor.payables, Decimal("200.0000"))
 
     def test_forgiveness_is_a_cost_line_for_the_project_creditor(self):
         before = self.project.profit_loss()
         self._forgive(Decimal("800.00"))
 
         self.assertEqual(self.project.profit_loss(), before - Decimal("800.00"))
-        period = self.project.financial_periods.get(end_date__isnull=True)
-        statement = reporting.income_statement(period)
+        statement = reporting.income_statement(self.project)
         self.assertEqual(
             statement["costs"][TransactionType.LOAN_BAD_DEBT_WRITE_OFF],
             Decimal("800.00"),
@@ -262,7 +242,3 @@ class LoanWriteOffDerivationsTest(SettlementTestBase):
         self.assertEqual(self.project.receivables, Decimal("2000.0000"))
         self.assertEqual(self.project.profit_loss(), before)
 
-        project_period = self.project.financial_periods.get(end_date__isnull=True)
-        self.assertEqual(
-            project_period.outstanding_loan_credited, Decimal("1000.00")
-        )

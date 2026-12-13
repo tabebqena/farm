@@ -15,7 +15,7 @@ export concerns. Keeping it here preserves the one-way dependency
     mapped; it is never re-created from an action.
 ``derived``
     The row is produced by business code during replay (ledger transactions,
-    financial periods, products). It has no natural key and is only mapped.
+    products). It has no natural key and is only mapped.
 """
 
 from dataclasses import dataclass
@@ -73,11 +73,6 @@ POLICIES: dict[str, Policy] = {
         ),
         mode="content",
         seeded=True,
-    ),
-    "app_operation.financialperiod": Policy(
-        label="app_operation.financialperiod",
-        natural=("entity", "start_date"),
-        mode="derived",
     ),
     "app_inventory.product": Policy(
         label="app_inventory.product",

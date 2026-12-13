@@ -38,7 +38,7 @@
 | Concern | Implementing code |
 |---------|-------------------|
 | Project = `Entity` row with type PROJECT | `Entity.create(entity_type=PROJECT, …)` |
-| Project-only derived financials (`profit_loss`, inventory, end-assets) | lifecycle contract §4 + `app_inventory` / `FinancialPeriod` |
+| Project-only derived financials (`profit_loss`, inventory, end-assets) | lifecycle contract §4 + `app_inventory` / `app_report` |
 | Open financial-period auto-creation | `Entity.save()` |
 | Product templates M2M | `entity.product_templates` (managed by wizard, step 3) |
 
@@ -67,7 +67,7 @@
 | Concern | Consumer |
 |---------|----------|
 | Project as operation source/destination/fund | nearly every operation spec (`docs/operations`) — the project is the farm unit of account |
-| Project-only reports (P&L, balance sheet, inventory value) | `app_report`, `FinancialPeriod.end_assets` |
+| Project-only reports (P&L, balance sheet, inventory value) | `app_report`, `reporting.balance_sheet` |
 | Product templates scoped to the project | `app_inventory` stock/ledger machinery |
 | Stakeholder links created by the wizard | Purchase (vendor), Sale (client), Worker Advance (worker), Project Funding/Refund (shareholder) |
 
@@ -100,7 +100,7 @@
 
 ## 4. Derived financial contract
 
-Projects use the shared read-model plus project-only derivations: `profit_loss` (raises for non-projects), movement-based inventory value, `FinancialPeriod` end-assets/end-liabilities. See [Entity lifecycle](entity_1_lifecycle.md) §4 and the period/report feature docs; deep branches are pinned by the operation/report suites.
+Projects use the shared read-model plus project-only derivations: `profit_loss` (raises for non-projects), movement-based inventory value, end-assets/end-liabilities via `app_report.reporting.balance_sheet`. See [Entity lifecycle](entity_1_lifecycle.md) §4 and the financial-reports feature doc; deep branches are pinned by the operation/report suites.
 
 ---
 
@@ -178,7 +178,7 @@ No project delete UI exists; admin-only soft delete with dependents guard (lifec
 ## 6. Consumers contract (cross-app)
 
 - Nearly every operation names a **project** as source or destination (`_source_role`/`_dest_role`) and drives the pickers from the project's stakeholder links — Purchase's vendors, Sale's clients, Worker Advance's workers, Project Funding/Refund's shareholders. Each op spec pins the required active-stakeholder shape.
-- Project funds are the only funds with `profit_loss`, movement-based inventory value, and closed-period end-assets — surfaced by `app_report` and `FinancialPeriod`.
+- Project funds are the only funds with `profit_loss`, movement-based inventory value, and balance-sheet end-assets — surfaced by `app_report`.
 - The wizard (step 3) and the wizard-summary template assignment write the project's `product_templates` M2M, which `app_inventory` reads to scope product creation to the project.
 
 ---

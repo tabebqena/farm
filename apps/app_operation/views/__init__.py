@@ -1,8 +1,8 @@
 """Public view namespace for the operation app.
 
 Re-exports the operation list / detail / create / edit / reverse views, the
-adjustment and invoice-item views, payment-recording views and the
-financial-period views so they can be imported from ``apps.app_operation.views``.
+adjustment and invoice-item views and payment-recording views so they can
+be imported from ``apps.app_operation.views``.
 """
 
 from .adjustment import (
@@ -49,12 +49,6 @@ from .export import (
 )
 from .invoice_items import InvoiceItemsListView
 from .list import AllOperationsListView, OperationListView
-from .period import (
-    PeriodCloseView,
-    PeriodDetailView,
-    PeriodLedgerView,
-    PeriodListView,
-)
 from .record_transaction import (
     RecordTransactionPaymentView,
     RecordTransactionRepaymentView,
@@ -79,10 +73,6 @@ __all__ = [
     "DeathCreateView",
     "ExpenseCreateView",
     "EvaluationCreateView",
-    "PeriodListView",
-    "PeriodDetailView",
-    "PeriodCloseView",
-    "PeriodLedgerView",
     "purchase_wizard_view",
     "cancel_purchase_wizard_view",
     "purchase_invoice_view",

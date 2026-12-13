@@ -56,7 +56,7 @@ class ProjectEditView(View):
             f"GET request - initializing project form for editing | "
             f"entity_id={entity.id} | entity_name={entity.name}"
         )
-        form = ProjectForm(instance=entity)
+        form = ProjectForm(instance=entity, user=request.user)
         context = {"form": form, "entity": entity, "is_edit": True}
         return render(request, "app_entity/project_form.html", context)
 
@@ -70,7 +70,7 @@ class ProjectEditView(View):
             f"Processing project update | entity_id={entity.id} | "
             f"user={request.user.username}"
         )
-        form = ProjectForm(request.POST, instance=entity)
+        form = ProjectForm(request.POST, instance=entity, user=request.user)
         logger.debug(
             f"ProjectForm instantiated with POST data for update | "
             f"fields_submitted={list(request.POST.keys())}"

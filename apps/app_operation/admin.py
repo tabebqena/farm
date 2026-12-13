@@ -1,7 +1,6 @@
 """Admin configuration for the operation app.
 
-Registers :class:`Operation` and :class:`FinancialPeriod` with custom admin
-classes.
+Registers :class:`Operation` (and its proxies) with custom admin classes.
 """
 
 from django.contrib import admin
@@ -14,7 +13,6 @@ from apps.app_entity.models import EntityType
 from .models.attachments import OperationAttachment
 from .models.expense_line import ExpenseLine
 from .models.operation import Operation
-from .models.period import FinancialPeriod
 from .models.proxies import PROXY_MAP
 
 
@@ -42,7 +40,6 @@ class OperationAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
             "Operation Details",
             {"fields": ("operation_type", "amount", "date", "description")},
         ),
-        ("Period", {"fields": ("period",)}),
         ("Officer", {"fields": ("officer",)}),
     )
 
@@ -109,19 +106,6 @@ def _register_operation_proxies():
 
 
 _register_operation_proxies()
-
-
-@admin.register(FinancialPeriod)
-class FinancialPeriodAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
-    """Admin for :class:`FinancialPeriod`, showing open/closed state."""
-
-    list_display = ("entity", "start_date", "end_date", "is_closed")
-    list_filter = ("end_date",)
-    readonly_fields = ("entity", "start_date")
-
-    @admin.display(boolean=True)
-    def is_closed(self, obj):
-        return obj.is_closed
 
 
 @admin.register(OperationAttachment)

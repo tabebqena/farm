@@ -168,8 +168,8 @@ def _patch_seed_timestamps(doc: dict, out) -> None:
     the seed's, not the source's. The bundle's seed section carries the
     original values; here they are written back onto the rows the natural-key
     resolution matched. Deliberately raw SQL: the alternative (ORM re-save)
-    would re-run business ``save()`` hooks — an ``Entity.save()`` syncs
-    financial periods — and fabricate rows the source never had, and it would
+    would re-run business ``save()`` hooks and
+    fabricate rows the source never had, and it would
     also re-stamp ``updated_at``. No provenance rows are touched (provenance
     tables are never compared).
     """

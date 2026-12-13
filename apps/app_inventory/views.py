@@ -8,7 +8,6 @@ movement creation, reversal and deferred-movement registration flows.
 from datetime import date as today_date
 
 from django.contrib import messages
-from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -769,16 +768,7 @@ class _InventoryMovementCreateView(View):
             if not date:
                 raise ValueError(_("Invalid date format."))
 
-            # Reject movements dated inside a closed financial period of the
-            # operation's governing entity.
-            from apps.app_operation.models.period import is_date_in_closed_period
-
-            if is_date_in_closed_period(operation.period_entity, date):
-                raise ValidationError(
-                    _(
-                        "Cannot record a movement dated within a closed financial period."
-                    )
-                )
+            # Entry-date floor/lock is enforced by InventoryMovementLine.clean.
             return date, notes
         except Exception as e:
             logger.exception("Movement POST parsing failed")
@@ -858,8 +848,7 @@ class _InventoryMovementCreateView(View):
             pk=operation_pk,
             error_message=_("Operation not found or has been deleted."),
         )
-        # Cast so proxy attributes (e.g. period_entity for the closed-period
-        # guard) are resolved from the concrete operation type.
+        # Cast so proxy attributes are resolved from the concrete operation type.
         operation = Operation.objects.cast(operation)
 
         if operation.operation_type != expected_type:

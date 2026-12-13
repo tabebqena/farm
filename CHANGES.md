@@ -15,6 +15,39 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — Financial periods removed; date-range reports + books lock (2.0.0)
+
+### Removed (breaking)
+- `FinancialPeriod` model, period list/detail/close/ledger pages and URLs,
+  and the `Operation.period` FK (with its auto-assignment, date-edit
+  confinement, and reversal-period machinery). Reports no longer select a
+  period row.
+- Closed-period interval guards (`is_date_in_closed_period`) at every call
+  site.
+
+### Changed
+- Reports are scoped by a free date range (`?start=&end=`, both inclusive,
+  default all-time) with All time / This year / Last 12 months presets.
+  `reporting.*` helpers and `Entity.profit_loss(start, end)` take plain
+  dates; balance-sheet/cash-flow/equity formulas are otherwise unchanged.
+- Entry-date protection is now two per-entity rules enforced at the model
+  layer (`Entity.validate_writable_date`): entries cannot be dated before
+  the entity's entry floor (`start_date`, else creation date) or on/before
+  its staff-set books-lock date (`Entity.locked_through`, forward-only in
+  the UI). Applies to Operations, Transactions, Adjustments,
+  InvoiceItemAdjustments, InventoryMovementLines and write-offs, for both
+  parties; virtual entities are exempt. An entry inside the locked zone
+  cannot be re-dated out of it; metadata-only edits still work.
+- `Entity.save()` no longer syncs an open period on activation/deactivation
+  (activation is a plain data state now).
+
+### Notes
+- No data migration: period rows were derivable ranges (no entity in the
+  local database had ever closed a period). Old `?period=` report links
+  fall back to all-time; period page URLs 404.
+
+---
+
 ## 2026-12-13 — Loan forgiveness (bad-debt write-off for loans)
 
 ### Added

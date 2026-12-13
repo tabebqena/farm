@@ -232,7 +232,7 @@ Entry points: movement form [`create_purchase_movement`](../../../apps/app_inven
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | RC1 | Officer staff | `request.user.is_staff` | redirect + message | `"You must be an officer to create inventory movements."` | [`_create_inventory_movement`](../../../apps/app_inventory/views.py:672) | [`test_non_staff_cannot_create_movement`](../../../apps/app_inventory/tests/test_inventory_movement.py:183) |
 | RC2 | Operation type is PURCHASE | `operation.operation_type == expected_type` | redirect + message | `"Inventory movements for this operation must use the PURCHASE flow."` | [`_create_inventory_movement`](../../../apps/app_inventory/views.py:687) | [`test_sale_movement_rejects_operation_mismatch`](../../../apps/app_inventory/tests/test_inventory_movement.py:686) |
-| RC3 | Movement date not in a closed period | `not is_date_in_closed_period(operation.period_entity, date)` | `ValidationError` | `"Cannot record a movement dated within a closed financial period."` | [`_create_inventory_movement`](../../../apps/app_inventory/views.py:710) | covered by period suite |
+| RC3 | Movement date writable for both operation parties | `date` on/after both parties' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `InventoryMovementLine.clean` | `DownstreamEntryDateGuardTest.test_movement_rejected_in_locked_zone` |
 | RC4 | Over-delivery guard | `already_moved + qty ≤ invoice_item.quantity` | `ValidationError` | `"Total moved quantity … would exceed the invoice item quantity."` | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1131) | [`test_quantity_exceeds_invoice_item`](../../../apps/app_inventory/tests/test_inventory_movement.py:245) |
 | RC5 | Unit consistency | `quantity % minimum_quantity == 0` | `ValidationError` | `"Quantity … must be a multiple of the minimum increment …"` | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1167) | [`test_movement_rejects_quantity_not_multiple_of_minimum`](../../../apps/app_inventory/tests/test_inventory_movement.py:546) |
 | RC6 | Item belongs to the operation | `invoice_item.operation == operation` | `ValidationError` | `"Invoice item does not belong to this operation."` | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1103) | [`test_movement_rejects_invoice_item_from_other_operation`](../../../apps/app_inventory/tests/test_inventory_movement.py:907) |
@@ -259,7 +259,7 @@ Entry points: [`create_sale_movement`](../../../apps/app_inventory/views.py:630)
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | DC1 | Officer staff | `request.user.is_staff` | redirect + message | same as RC1 | [`_create_inventory_movement`](../../../apps/app_inventory/views.py:672) | shared with RC1 |
 | DC2 | Operation type is SALE | `operation.operation_type == SALE` | redirect + message | `"…must use the SALE flow."` | [`_create_inventory_movement`](../../../apps/app_inventory/views.py:687) | [`test_sale_movement_rejects_operation_mismatch`](../../../apps/app_inventory/tests/test_inventory_movement.py:686) |
-| DC3 | Movement date not in a closed period | as RC3 | `ValidationError` | same as RC3 | [`_create_inventory_movement`](../../../apps/app_inventory/views.py:710) | covered by period suite |
+| DC3 | Movement date writable for both operation parties | `date` on/after both parties' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `InventoryMovementLine.clean` | `DownstreamEntryDateGuardTest.test_movement_rejected_in_locked_zone` |
 | DC4 | Ownership / location | moved product belongs to the seller (`operation.inventory_owner_entity`) | `ValidationError` | `"Product '…' does not belong to '…' and cannot be moved out of it."` | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1155) | [`test_sale_movement_rejects_product_owned_by_another_entity`](../../../apps/app_inventory/tests/test_inventory_movement.py:310) |
 | DC5 | Ownerless product rejected | `_outbound_owner_entity()` not `None` and product has an owner | `ValidationError` | same as DC4 | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1155) | [`test_sale_movement_rejects_product_without_owner`](../../../apps/app_inventory/tests/test_inventory_movement.py:327) |
 | DC6 | Availability | `qty ≤ movement_state(product, as_of=date)["quantity"]` | `ValidationError` | `"Insufficient stock: …"` | [`InventoryMovementLine._validate_availability`](../../../apps/app_inventory/models.py:1060) | [`test_sale_movement_rejects_qty_beyond_on_hand`](../../../apps/app_inventory/tests/test_inventory_movement.py:490) |
@@ -382,8 +382,8 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 
 ## 6. Period & financial-period contract
 
-- The movement's governing entity is the parent operation's `period_entity` (`Operation.period_entity`).
-- **Movements** dated inside a closed financial period of that entity are rejected (RC3/DC3) — enforced in `_create_inventory_movement` via `is_date_in_closed_period`.
+- The movement's parties are the parent operation's source and destination; its URL-role entity is `Operation.url_entity`.
+- **Movements** dated before a party's start date or inside its books-lock zone are rejected (RC3/DC3) — enforced by `InventoryMovementLine.clean` via `Entity.validate_writable_date`.
 - **Quick-consume** dates flow through `ConsumptionOperation.create(...)`, so the standard operation period guards apply (covering-period requirement, closed-period rejection, and the new positive-unit-price guard before the pipeline starts).
 - Reversals are exempt from the closed-period check and may land in a different open period (same exemption as operations).
 - **Inventory value as of a boundary** (`inventory_value(entity, as_of)`) applies `as_of` to capital valuations as well as movement lines, so a valuation recorded later cannot change an earlier period's opening/closing inventory value.
@@ -423,11 +423,11 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 
 ## 9. Branch catalog (all possible branches)
 
-**receive — validation:** RC1 staff · RC2 op type PURCHASE · RC3 not closed period · RC4 over-delivery guard · RC5 unit increment · RC6 item belongs to op · RC7 no availability gate on inbound
+**receive — validation:** RC1 staff · RC2 op type PURCHASE · RC3 writable entry date · RC4 over-delivery guard · RC5 unit increment · RC6 item belongs to op · RC7 no availability gate on inbound
 
 **receive — effects:** RS1 movement line(s) · RS2 individual → one line per head (lazy tagged product) · RS3 commodity → one line full qty · RS4 product ACTIVE, state == received · RS5 receive after partial sale allowed · RS6 remaining qty ↓
 
-**dispatch — validation:** DC1 staff · DC2 op type SALE · DC3 not closed period · DC4 ownership · DC5 ownerless rejected · DC6 availability · DC7 unreceived-sale exemption · DC8 over-delivery / unit
+**dispatch — validation:** DC1 staff · DC2 op type SALE · DC3 writable entry date · DC4 ownership · DC5 ownerless rejected · DC6 availability · DC7 unreceived-sale exemption · DC8 over-delivery / unit
 
 **dispatch — effects:** DS1 movement line · DS2 seller stock − · DS3 buyer receipt + · DS4 product SOLD · DS5 pending outbound ↓
 

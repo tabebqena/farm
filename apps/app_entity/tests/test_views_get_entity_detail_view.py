@@ -111,7 +111,7 @@ class EntityDetailViewTest(TestCase):
         self.assertEqual(response.context["inactive_stakeholders"], [])
 
     def test_entity_detail_navigation_keeps_operations_and_periods_links(self):
-        """Entity detail navigation keeps Operations/Periods links (regression)."""
+        """Entity detail navigation keeps Operations/Reports links (regression)."""
         self.client.login(username="officer_detail", password="testpass")
         url = reverse("entity_detail", kwargs={"pk": self.entity.pk})
         response = self.client.get(url)
@@ -123,7 +123,7 @@ class EntityDetailViewTest(TestCase):
         )
         self.assertContains(
             response,
-            reverse("period_list_view", kwargs={"entity_pk": self.entity.pk}),
+            reverse("report_hub", kwargs={"entity_pk": self.entity.pk}),
         )
 
     def test_nonexistent_entity_detail_returns_404(self):

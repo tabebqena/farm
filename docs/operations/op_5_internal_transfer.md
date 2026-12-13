@@ -87,7 +87,7 @@ The tables below **register every file that implements this operation**. The spe
 | `is_internal` flag (both sides must be internal — VC1/VC2) | `Entity.is_internal` |
 | `is_virtual` flag (system/world excluded — VC3/VC4) | `Entity.is_virtual` |
 | Balance enforcement: `can_pay` only balance-checks real (non-virtual) internal funds | `Entity.can_pay` |
-| Open financial period auto-created on entity creation | `Entity.save()` |
+| Entry floor (`start_date`, else creation date) + books lock (`locked_through`) | `Entity.entry_floor` / `Entity.validate_writable_date` |
 
 ### 2.5 View / UI layer
 
@@ -165,8 +165,7 @@ Entry points: model `InternalTransferOperation.save()` (tests) or `Operation.cre
 | VC9 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `InternalTransferCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | VC10 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `InternalTransferCreateTest.test_officer_user_must_be_staff` |
 | VC11 | Officer active | `officer.is_active` | `ValidationError` | `"Officer should be an active user."` | `OfficerMixin` | `InternalTransferCreateTest.test_officer_must_be_active` |
-| VC12 | Date not in a closed period (both entities) | no closed period contains `date` | `ValidationError` | `"Cannot create an operation whose date falls within a closed financial period."` | `Operation.clean()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_in_closed_period_raises`) |
-| VC13 | A covering financial period exists | `period_entity` has a period containing `date` | `ValidationError` | `"Cannot create an operation: no financial period covers this operation's date."` | `Operation.save()` | shared period suite (`OperationPeriodAssignmentTest.test_operation_raises_when_no_open_period`) |
+| VC12 | Date on/after each party's start and after its books-lock date | `date` >= both entities' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `Operation.clean()` | `DownstreamEntryDateGuardTest` |
 | VC14 | Balance checked at create (source pays) | `payment_source_fund.can_pay(amount, as_of=operation_date)` | `ValidationError` | `"Insufficient funds: source fund balance (%(balance)s) as of %(date)s is less than transfer amount (%(amount)s)."` | `Entity.can_pay` via `clean_on_create()` | `InternalTransferCreateTest.test_source_insufficient_balance_raises_validation_error` · `test_metadata_edit_succeeds_after_source_fund_is_drained` · `test_balance_check_dates.BackdatedCreationBalanceCheckTest.test_create_time_guard_uses_operation_date` |
 | VC15 | Tx entity-type contract | `source.is_virtual == False` and `target.is_virtual == False` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1–VC4 (model clean blocks first) |
 | VC16 | Tx operation-type allowed | document is `INTERNAL_TRANSFER` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1–VC4 |
@@ -184,7 +183,6 @@ Entry points: model `InternalTransferOperation.save()` (tests) or `Operation.cre
 | SC6 | Source fund ▼ amount | `source.balance` decreases by `amount` | `Entity.balance_at` | `InternalTransferCreateTest.test_source_balance_decreases_after_transfer` |
 | SC7 | Destination fund ▲ amount | `destination.balance` increases by `amount` | `Entity.balance_at` | `InternalTransferCreateTest.test_destination_balance_increases_after_transfer` |
 | SC8 | No invoice / no movements | `has_invoice=False`; no invoice items; no movement lines | `has_invoice=False` | config flag (`has_invoice=False`); no ledger/movement machinery in `post_save_tasks` |
-| SC9 | Period auto-assigned | `period` = the source's covering period (open period auto-created at entity creation) | `Operation.save()` + `Entity.save()` | shared period suite (`OperationPeriodAssignmentTest`) |
 
 ### 5.2 `reverse`
 
@@ -237,13 +235,12 @@ There is **no standalone pay action** for Internal Transfer:
 
 ---
 
-## 6. Period & financial-period contract
+## 6. Entry-date & books-lock contract
 
-- Every real (non-world/system) entity gets an **open** period on creation (start = creation date, `end_date=None`) — `Entity.save()`.
-- The operation's governing entity (`period_entity`) is the **source person** (`_source_role = "url"`) — `Operation.period_entity`.
-- On create, `period` is auto-assigned to the covering period; if none covers the date, creation fails (VC13).
-- New operations dated inside a **closed** period are rejected (VC12) — `is_date_in_closed_period`.
-- Reversals are **exempt** from the closed-period and covering-period checks and may land in a different open period (`_reverse_period`).
+- Every real (non-world/system) entity has an **entry floor** (its `start_date`, else its creation date) and an optional staff-set books lock (`locked_through`) — `Entity.entry_floor` / `Entity.validate_writable_date`.
+- The operation's URL-role entity (`url_entity`) is the **source person** (`_source_role = "url"`) — `Operation.url_entity`.
+- New operations dated before a party's start date or on/before its books-lock date (`locked_through`) are rejected — `Entity.validate_writable_date` via `Operation.clean`.
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption.
 
 ---
 
@@ -275,7 +272,7 @@ There is **no standalone pay action** for Internal Transfer:
 
 ## 9. Branch catalog (all possible branches)
 
-**create — validation:** VC1 source internal · VC2 dest internal · VC3 source not system/world · VC4 dest not system/world · VC5 source active · VC6 dest active · VC7 source fund active · VC8 target fund active · VC9 amount>0 · VC10 officer staff · VC11 officer active · VC12 not closed-period · VC13 covering period exists · VC14 balance checked at operation date (`clean_on_create`) · VC15 tx entity-type · VC16 tx op-type · VC17 source≠destination
+**create — validation:** VC1 source internal · VC2 dest internal · VC3 source not system/world · VC4 dest not system/world · VC5 source active · VC6 dest active · VC7 source fund active · VC8 target fund active · VC9 amount>0 · VC10 officer staff · VC11 officer active · VC14 balance checked at operation date (`clean_on_create`) · VC15 tx entity-type · VC16 tx op-type · VC17 source≠destination
 
 **create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction source→destination · SC5 settled immediately · SC6 source ▼ · SC7 destination ▲ · SC8 no invoice/movements · SC9 period assigned
 
