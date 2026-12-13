@@ -11,9 +11,15 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import Case, F, Sum, When
+from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.money import quantize_money
-from apps.app_inventory.stock import active_lines_queryset, inventory_value
+from apps.app_inventory.stock import (
+    active_lines_queryset,
+    inventory_value,
+    portfolio_queryset,
+    stock_value,
+)
 from apps.app_transaction.models import Transaction
 from apps.app_transaction.transaction_type import TransactionType
 
@@ -585,4 +591,387 @@ def equity(entity, start=None, end=None):
         "withdrawals": withdrawals,
         "other_changes": closing - opening - contributions + withdrawals,
         "closing": closing,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Basic numbers (R14): plain-language building blocks, bottom-up
+# ---------------------------------------------------------------------------
+#
+# Seven simple totals for one project, designed to be read without accounting
+# knowledge and to feed the statements above later:
+#
+# * ``sales`` / ``purchases`` / ``expenses`` are *flows* in ``[start, end]`` on
+#   the accrual (issuance) basis, shown as gross + adjustment increases -
+#   adjustment decreases = net, with a companion cash line (what was actually
+#   received / paid in the same range). Adjustment-decrease rows are recorded
+#   against the operation direction (the counterparty pays), so their sums are
+#   taken from the opposite side of the entity.
+# * ``inventory`` / ``payables`` / ``receivables`` / ``cash`` are *balances*
+#   as of ``end`` (else today); ``start`` does not affect them. The payables /
+#   receivables totals are ``Entity.payables_at`` / ``receivables_at`` and the
+#   components below partition exactly the same increase/decrease buckets, so
+#   they always reconcile to those totals.
+
+
+def _money(value):
+    return quantize_money(value) or Decimal("0.00")
+
+
+def _signed_type(entity, direction, tx_type, tx_valid):
+    """Reversal-aware signed sum for one type on one side of *entity*."""
+    return _money(
+        _signed_by_type(entity, direction, [tx_type], tx_valid).get(
+            tx_type, Decimal("0.00")
+        )
+    )
+
+
+def _cash_net(entity, tx_type, tx_valid, *, incoming):
+    """Net cash moved by one payment type in *entity*'s favour (or against it).
+
+    Reversal rows carry their own (swapped) direction, so netting the two
+    plain side sums gives the true cash effect in the range.
+    """
+    received = _plain_sum(
+        Transaction.objects.filter(target=entity, type=tx_type, **tx_valid)
+    )
+    paid = _plain_sum(
+        Transaction.objects.filter(source=entity, type=tx_type, **tx_valid)
+    )
+    return received - paid if incoming else paid - received
+
+
+def _accrual_flow(entity, tx_valid, *, gross, gross_direction, increase,
+                  increase_direction, decrease, decrease_direction, cash_type,
+                  cash_incoming, cash_key):
+    """One accrual flow with its adjustment split and companion cash line."""
+    gross_amount = _signed_type(entity, gross_direction, gross, tx_valid)
+    increase_amount = _signed_type(entity, increase_direction, increase, tx_valid)
+    decrease_amount = _signed_type(entity, decrease_direction, decrease, tx_valid)
+    return {
+        "gross": gross_amount,
+        "adjustment_increase": increase_amount,
+        "adjustment_decrease": decrease_amount,
+        "net": gross_amount + increase_amount - decrease_amount,
+        cash_key: _cash_net(entity, cash_type, tx_valid, incoming=cash_incoming),
+    }
+
+
+def _purchases_by_nature(entity, start, end):
+    """Invoice-item purchase totals in range, grouped by product nature.
+
+    Supplementary breakdown only: the headline purchases total comes from the
+    transaction ledger, so financial adjustments dated in the range (which
+    are not allocated to items) can make the two differ slightly.
+    """
+    from apps.app_inventory.models import InvoiceItem, ProductTemplate
+    from apps.app_operation.models.operation_type import OperationType
+
+    items = (
+        InvoiceItem.objects.filter(
+            operation__operation_type=OperationType.PURCHASE,
+            operation__source=entity,
+            operation__reversed_by__isnull=True,
+            operation__reversal_of__isnull=True,
+        )
+        .select_related("product_template")
+        .order_by("pk")
+    )
+    if start is not None:
+        items = items.filter(operation__date__gte=start)
+    if end is not None:
+        items = items.filter(operation__date__lte=end)
+    labels = dict(ProductTemplate.Nature.choices)
+    grouped = {}
+    for item in items:
+        nature = item.product_template.nature
+        row = grouped.setdefault(
+            nature,
+            {
+                "nature": nature,
+                "label": labels.get(nature, nature),
+                "value": Decimal("0.00"),
+            },
+        )
+        row["value"] += _money(item.adjusted_total_price)
+    return [grouped[nature] for nature in sorted(grouped)]
+
+
+def _expenses_by_category(entity, start, end):
+    """Expense-line totals in range, grouped by financial category."""
+    from apps.app_operation.models.expense_line import ExpenseLine
+    from apps.app_operation.models.operation_type import OperationType
+
+    lines = (
+        ExpenseLine.objects.filter(
+            operation__operation_type=OperationType.EXPENSE,
+            operation__source=entity,
+            operation__reversed_by__isnull=True,
+            operation__reversal_of__isnull=True,
+        )
+        .select_related("category")
+        .order_by("pk")
+    )
+    if start is not None:
+        lines = lines.filter(operation__date__gte=start)
+    if end is not None:
+        lines = lines.filter(operation__date__lte=end)
+    grouped = {}
+    for line in lines:
+        row = grouped.setdefault(
+            line.category_id,
+            {"label": line.category.name, "value": Decimal("0.00")},
+        )
+        row["value"] += _money(line.amount)
+    return sorted(grouped.values(), key=lambda row: row["value"], reverse=True)
+
+
+def _inventory_by_nature(entity, as_of):
+    """On-hand inventory value as of *as_of*, grouped by product nature."""
+    from apps.app_inventory.models import ProductTemplate
+
+    labels = dict(ProductTemplate.Nature.choices)
+    grouped = {}
+    for product in portfolio_queryset(entity, as_of=as_of):
+        nature = product.product_template.nature
+        row = grouped.setdefault(
+            nature,
+            {
+                "nature": nature,
+                "label": labels.get(nature, nature),
+                "quantity": Decimal("0"),
+                "value": Decimal("0.00"),
+            },
+        )
+        row["quantity"] += product.stock_quantity
+        row["value"] += _money(stock_value(product))
+    return [grouped[nature] for nature in sorted(grouped)]
+
+
+def _obligation_component(entity, as_of, *, inc_source=(), dec_source=(),
+                          inc_target=(), dec_target=()):
+    """One payables/receivables component, using the model's as-of buckets.
+
+    Mirrors ``Entity.payables_at`` / ``receivables_at`` exactly (same
+    reversal-aware sums), partitioned by economic counterpart, so the
+    components always add up to the model total.
+    """
+    total = Decimal("0.00")
+    for direction, types, sign in (
+        ("outgoing", inc_source, 1),
+        ("outgoing", dec_source, -1),
+        ("incoming", inc_target, 1),
+        ("incoming", dec_target, -1),
+    ):
+        if types:
+            total += sign * _money(
+                entity._tx_sum_excluding_reversed(direction, list(types), as_of)
+            )
+    return _money(total)
+
+
+_T = TransactionType
+_PAYABLE_COMPONENTS = [
+    (
+        "suppliers",
+        _("Suppliers"),
+        dict(
+            inc_source=(_T.PURCHASE_ISSUANCE, _T.PURCHASE_ADJUSTMENT_INCREASE),
+            dec_source=(_T.PURCHASE_PAYMENT,),
+            dec_target=(_T.PURCHASE_ADJUSTMENT_DECREASE,),
+        ),
+    ),
+    (
+        "expenses_due",
+        _("Expenses due"),
+        dict(
+            inc_source=(_T.EXPENSE_ISSUANCE, _T.EXPENSE_ADJUSTMENT_INCREASE),
+            dec_source=(_T.EXPENSE_PAYMENT,),
+            dec_target=(_T.EXPENSE_ADJUSTMENT_DECREASE,),
+        ),
+    ),
+    (
+        "clients_as_sellers",
+        _("Purchases from clients"),
+        dict(
+            inc_source=(_T.SALE_ISSUANCE, _T.SALE_ADJUSTMENT_INCREASE),
+            dec_source=(_T.SALE_COLLECTION,),
+            dec_target=(_T.SALE_ADJUSTMENT_DECREASE, _T.SALE_BAD_DEBT_WRITE_OFF),
+        ),
+    ),
+    (
+        "loans_received",
+        _("Loans received"),
+        dict(
+            inc_target=(_T.LOAN_PAYMENT,),
+            dec_source=(_T.LOAN_REPAYMENT,),
+            dec_target=(_T.LOAN_BAD_DEBT_WRITE_OFF,),
+        ),
+    ),
+    (
+        "worker_advances_received",
+        _("Worker advances received"),
+        dict(
+            inc_target=(_T.WORKER_ADVANCE_PAYMENT,),
+            dec_source=(_T.WORKER_ADVANCE_REPAYMENT,),
+            dec_target=(_T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,),
+        ),
+    ),
+    (
+        "project_refunds_due",
+        _("Project refunds due"),
+        dict(
+            inc_source=(_T.PROJECT_REFUND_ISSUANCE,),
+            dec_source=(_T.PROJECT_REFUND_PAYMENT,),
+        ),
+    ),
+    (
+        "stock_received",
+        _("Stock transfers received"),
+        dict(inc_source=(_T.STOCK_TRANSFER_ISSUANCE,)),
+    ),
+]
+
+_RECEIVABLE_COMPONENTS = [
+    (
+        "clients",
+        _("Clients"),
+        dict(
+            inc_target=(_T.SALE_ISSUANCE, _T.SALE_ADJUSTMENT_INCREASE),
+            dec_target=(_T.SALE_COLLECTION,),
+            dec_source=(_T.SALE_ADJUSTMENT_DECREASE, _T.SALE_BAD_DEBT_WRITE_OFF),
+        ),
+    ),
+    (
+        "vendors",
+        _("Vendors"),
+        dict(
+            inc_target=(_T.PURCHASE_ISSUANCE, _T.PURCHASE_ADJUSTMENT_INCREASE),
+            dec_target=(_T.PURCHASE_PAYMENT,),
+            dec_source=(_T.PURCHASE_ADJUSTMENT_DECREASE,),
+        ),
+    ),
+    (
+        "other",
+        _("Other receivables"),
+        dict(
+            inc_target=(
+                _T.EXPENSE_ISSUANCE,
+                _T.EXPENSE_ADJUSTMENT_INCREASE,
+                _T.PROJECT_REFUND_ISSUANCE,
+            ),
+            dec_target=(_T.EXPENSE_PAYMENT, _T.PROJECT_REFUND_PAYMENT),
+            dec_source=(_T.EXPENSE_ADJUSTMENT_DECREASE,),
+        ),
+    ),
+    (
+        "loans_given",
+        _("Loans given"),
+        dict(
+            inc_source=(_T.LOAN_PAYMENT,),
+            dec_target=(_T.LOAN_REPAYMENT,),
+            dec_source=(_T.LOAN_BAD_DEBT_WRITE_OFF,),
+        ),
+    ),
+    (
+        "worker_advances_given",
+        _("Worker advances given"),
+        dict(
+            inc_source=(_T.WORKER_ADVANCE_PAYMENT,),
+            dec_target=(_T.WORKER_ADVANCE_REPAYMENT,),
+            dec_source=(_T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,),
+        ),
+    ),
+    (
+        "stock_delivered",
+        _("Stock transfers delivered"),
+        dict(inc_target=(_T.STOCK_TRANSFER_ISSUANCE,)),
+    ),
+]
+
+
+def _obligation_components(entity, as_of, spec):
+    components = []
+    for key, label, buckets in spec:
+        amount = _obligation_component(entity, as_of, **buckets)
+        if amount:
+            components.append({"key": key, "label": label, "amount": amount})
+    return components
+
+
+def basic_numbers(entity, start=None, end=None):
+    """The seven basic project totals for ``[start, end]`` (R14).
+
+    Flows (sales / purchases / expenses) are accrual-based in the range with
+    a companion cash line; balances (inventory / payables / receivables /
+    cash) are as of ``end`` (else today). See the section header above.
+    """
+    tx_valid = _range_filter(start, end)
+    as_of = end or date.today()
+
+    sales = _accrual_flow(
+        entity,
+        tx_valid,
+        gross=_T.SALE_ISSUANCE,
+        gross_direction="target",
+        increase=_T.SALE_ADJUSTMENT_INCREASE,
+        increase_direction="target",
+        decrease=_T.SALE_ADJUSTMENT_DECREASE,
+        decrease_direction="source",
+        cash_type=_T.SALE_COLLECTION,
+        cash_incoming=True,
+        cash_key="cash_received",
+    )
+    purchases = _accrual_flow(
+        entity,
+        tx_valid,
+        gross=_T.PURCHASE_ISSUANCE,
+        gross_direction="source",
+        increase=_T.PURCHASE_ADJUSTMENT_INCREASE,
+        increase_direction="source",
+        decrease=_T.PURCHASE_ADJUSTMENT_DECREASE,
+        decrease_direction="target",
+        cash_type=_T.PURCHASE_PAYMENT,
+        cash_incoming=False,
+        cash_key="cash_paid",
+    )
+    purchases["by_nature"] = _purchases_by_nature(entity, start, end)
+    expenses = _accrual_flow(
+        entity,
+        tx_valid,
+        gross=_T.EXPENSE_ISSUANCE,
+        gross_direction="source",
+        increase=_T.EXPENSE_ADJUSTMENT_INCREASE,
+        increase_direction="source",
+        decrease=_T.EXPENSE_ADJUSTMENT_DECREASE,
+        decrease_direction="target",
+        cash_type=_T.EXPENSE_PAYMENT,
+        cash_incoming=False,
+        cash_key="cash_paid",
+    )
+    expenses["by_category"] = _expenses_by_category(entity, start, end)
+
+    return {
+        "sales": sales,
+        "purchases": purchases,
+        "expenses": expenses,
+        "inventory": {
+            "total": _money(inventory_value(entity, as_of)),
+            "by_nature": _inventory_by_nature(entity, as_of),
+        },
+        "payables": {
+            "total": _money(entity.payables_at(as_of)),
+            "components": _obligation_components(
+                entity, as_of, _PAYABLE_COMPONENTS
+            ),
+        },
+        "receivables": {
+            "total": _money(entity.receivables_at(as_of)),
+            "components": _obligation_components(
+                entity, as_of, _RECEIVABLE_COMPONENTS
+            ),
+        },
+        "cash": _money(entity.balance_at(as_of)),
+        "as_of": as_of,
     }

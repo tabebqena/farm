@@ -9091,3 +9091,132 @@ msgstr "الدفاتر مقفلة حتى"
 
 msgid "today"
 msgstr "اليوم"
+
+msgid "Basic Numbers"
+msgstr "الأرقام الأساسية"
+
+msgid "Basic Numbers is only available for project entities."
+msgstr "الأرقام الأساسية متاحة لمشروعات فقط."
+
+msgid "Suppliers"
+msgstr "الموردون"
+
+msgid "Expenses due"
+msgstr "مصروفات مستحقة"
+
+msgid "Purchases from clients"
+msgstr "مشتريات من عملاء"
+
+msgid "Loans received"
+msgstr "قروض مستلمة"
+
+msgid "Worker advances received"
+msgstr "سلف عمال مستلمة"
+
+msgid "Project refunds due"
+msgstr "مبالغ واجب ردها لأصحاب المشروع"
+
+msgid "Stock transfers received"
+msgstr "تحويلات مخزون مستلمة"
+
+msgid "Clients"
+msgstr "العملاء"
+
+msgid "Other receivables"
+msgstr "استحقاقات أخرى"
+
+msgid "Loans given"
+msgstr "قروض ممنوحة"
+
+msgid "Worker advances given"
+msgstr "سلف عمال ممنوحة"
+
+msgid "Stock transfers delivered"
+msgstr "تحويلات مخزون مسلمة"
+
+msgid "How to read this page"
+msgstr "كيف تقرأ هذه الصفحة"
+
+msgid "The main amounts below are on the accrual basis: sales, purchases and expenses are counted when they arise, after increase and decrease adjustments. The cash line under each amount shows what was actually received or paid in the selected period."
+msgstr "المبالغ الرئيسية أدناه على أساس الاستحقاق: تُحسب المبيعات والمشتريات والمصروفات عند نشوئها بعد تعديلات الزيادة والنقصان. وسطر النقد تحت كل مبلغ يبين ما قُبض أو دُفع فعلا خلال الفترة المختارة."
+
+msgid "Inventory, liabilities, receivables and cash are balances as of the end date. Open any amount to see the operations behind it with the same filters applied."
+msgstr "المخزون والالتزامات والاستحقاقات والنقد أرصدة قائمة حتى تاريخ النهاية. افتح أي مبلغ لترى العمليات المكونة له بالفلاتر نفسها مطبقة."
+
+msgid "Total Sales"
+msgstr "إجمالي المبيعات"
+
+msgid "Gross sales before adjustments"
+msgstr "إجمالي المبيعات قبل التعديلات"
+
+msgid "Add: adjustment increases"
+msgstr "يضاف: تعديلات الزيادة"
+
+msgid "Less: adjustment decreases and returns"
+msgstr "يخصم: تعديلات التخفيض والمردودات"
+
+msgid "Net sales (accrual)"
+msgstr "صافي المبيعات (استحقاق)"
+
+msgid "Received in cash during the period"
+msgstr "المقبوض نقدا خلال الفترة"
+
+msgid "Total Purchases"
+msgstr "إجمالي المشتريات"
+
+msgid "Gross purchases before adjustments"
+msgstr "إجمالي المشتريات قبل التعديلات"
+
+msgid "Less: adjustment decreases"
+msgstr "يخصم: تعديلات التخفيض"
+
+msgid "Net purchases (accrual)"
+msgstr "صافي المشتريات (استحقاق)"
+
+msgid "Purchases by product nature (invoice items)"
+msgstr "المشتريات حسب طبيعة الصنف (بنود الفواتير)"
+
+msgid "Paid in cash during the period"
+msgstr "المدفوع نقدا خلال الفترة"
+
+msgid "Total Expenses"
+msgstr "إجمالي المصروفات"
+
+msgid "Gross expenses before adjustments"
+msgstr "إجمالي المصروفات قبل التعديلات"
+
+msgid "Net expenses (accrual)"
+msgstr "صافي المصروفات (استحقاق)"
+
+msgid "Expenses by category (expense lines)"
+msgstr "المصروفات حسب التصنيف (بنود المصروف)"
+
+msgid "Inventory as of the end date"
+msgstr "المخزون حتى تاريخ النهاية"
+
+msgid "what the project owes others"
+msgstr "ما يدينه المشروع للغير"
+
+msgid "Total liabilities as of the end date"
+msgstr "إجمالي الالتزامات حتى تاريخ النهاية"
+
+msgid "Total Receivables"
+msgstr "إجمالي الاستحقاقات"
+
+msgid "what the project is owed by others"
+msgstr "ما يستحقه المشروع لدى الغير"
+
+msgid "Total receivables as of the end date"
+msgstr "إجمالي الاستحقاقات حتى تاريخ النهاية"
+
+msgid "Cash Balance"
+msgstr "الرصيد النقدي"
+
+msgid "Cash as of the end date"
+msgstr "النقد حتى تاريخ النهاية"
+
+msgid "Sales, purchases, expenses, inventory, liabilities, receivables and cash for the selected range."
+msgstr "المبيعات والمشتريات والمصروفات والمخزون والالتزامات والاستحقاقات والنقد في النطاق المختار."
+
+msgid "Note: the sum of the operations shown in a drill-down list may differ slightly from the net amount above when adjustments or reversals dated inside the period belong to earlier operations."
+msgstr "ملحوظة: قد يختلف مجموع العمليات الظاهرة في صفحة التفصيل قليلا عن المبلغ الصافي أعلاه عندما تقع تعديلات أو قيود عكسية مؤرخة داخل الفترة على عمليات سابقة عليها."

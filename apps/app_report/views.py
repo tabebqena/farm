@@ -15,6 +15,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views import View
 
@@ -127,6 +128,72 @@ class ReportsHubView(_ReportBaseView):
     """Financial Reports hub for an entity."""
 
     template_name = "app_report/report_hub.html"
+
+
+class BasicNumbersView(_ReportBaseView):
+    """Basic project numbers (R14): plain totals with drill-down links."""
+
+    template_name = "app_report/basic_numbers.html"
+
+    def get(self, request, *args, **kwargs):
+        """Render the basic numbers (project entities only)."""
+        entity, start, end = self._resolve(kwargs["entity_pk"])
+        if not entity.is_project:
+            raise PermissionDenied(
+                _("Basic Numbers is only available for project entities.")
+            )
+        context = self._base_context(entity, start, end)
+        context["statement"] = reporting.basic_numbers(entity, start, end)
+        context["links"] = self._drill_down_links(entity, start, end)
+        return render(request, self.template_name, context)
+
+    @staticmethod
+    def _drill_down_links(entity, start, end):
+        """Preset-filter drill-down URLs matching the page's own range.
+
+        Operations links use the operation list's existing ``types`` +
+        ``date_from``/``date_to`` filters; cash links use the payment
+        transactions page's ``type`` + ``start``/``end`` filters.
+        """
+
+        def operations_url(operation_type):
+            params = {"types": operation_type}
+            if start is not None:
+                params["date_from"] = start.isoformat()
+            if end is not None:
+                params["date_to"] = end.isoformat()
+            base = reverse(
+                "operation_list_view", kwargs={"person_pk": entity.pk}
+            )
+            return f"{base}?{urlencode(params)}"
+
+        def cash_url(tx_type):
+            params = {"type": tx_type}
+            if start is not None:
+                params["start"] = start.isoformat()
+            if end is not None:
+                params["end"] = end.isoformat()
+            base = reverse(
+                "entity_payment_transactions_list", args=[entity.pk]
+            )
+            return f"{base}?{urlencode(params)}"
+
+        return {
+            "sales_operations": operations_url("SALE"),
+            "purchases_operations": operations_url("PURCHASE"),
+            "expenses_operations": operations_url("EXPENSE"),
+            "sales_cash": cash_url("SALE_COLLECTION"),
+            "purchases_cash": cash_url("PURCHASE_PAYMENT"),
+            "expenses_cash": cash_url("EXPENSE_PAYMENT"),
+            "inventory": reverse("stock_detail", args=[entity.pk]),
+            "payables": reverse("entity_payables_list", args=[entity.pk]),
+            "receivables": reverse(
+                "entity_receivables_list", args=[entity.pk]
+            ),
+            "cash": reverse(
+                "entity_payment_transactions_list", args=[entity.pk]
+            ),
+        }
 
 
 class IncomeStatementView(_ReportBaseView):

@@ -1,0 +1,220 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load money %}
+{% block title %}{% trans 'Basic Numbers' %} - {{ entity.get_display_name }}{% endblock %}
+{% block extra_css %}{% include 'app_report/_report_styles.html' %}{% endblock %}
+{% block content %}
+<div class="container mt-4">
+  {% include 'app_report/_report_header.html' with statement_title=_('Basic Numbers') %}
+
+  <div class="alert alert-info no-print">
+    <div class="fw-bold mb-1">{% trans 'How to read this page' %}</div>
+    <p class="mb-1">
+      {% trans 'The main amounts below are on the accrual basis: sales, purchases and expenses are counted when they arise, after increase and decrease adjustments. The cash line under each amount shows what was actually received or paid in the selected period.' %}
+    </p>
+    <p class="mb-0">
+      {% trans 'Inventory, liabilities, receivables and cash are balances as of the end date. Open any amount to see the operations behind it with the same filters applied.' %}
+    </p>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="report-list">
+        <div class="report-row report-section">
+          <div class="report-label"><a href="{{ links.sales_operations }}">{% trans 'Total Sales' %}</a></div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Gross sales before adjustments' %}</div>
+          <div class="report-value money">{{ statement.sales.gross|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Add: adjustment increases' %}</div>
+          <div class="report-value money">{{ statement.sales.adjustment_increase|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Less: adjustment decreases and returns' %}</div>
+          <div class="report-value money">{{ statement.sales.adjustment_decrease|money }}</div>
+        </div>
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Net sales (accrual)' %}</div>
+          <div class="report-value money">{{ statement.sales.net|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label"><a href="{{ links.sales_cash }}">{% trans 'Received in cash during the period' %}</a></div>
+          <div class="report-value money">{{ statement.sales.cash_received|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="report-list">
+        <div class="report-row report-section">
+          <div class="report-label"><a href="{{ links.purchases_operations }}">{% trans 'Total Purchases' %}</a></div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Gross purchases before adjustments' %}</div>
+          <div class="report-value money">{{ statement.purchases.gross|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Add: adjustment increases' %}</div>
+          <div class="report-value money">{{ statement.purchases.adjustment_increase|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Less: adjustment decreases' %}</div>
+          <div class="report-value money">{{ statement.purchases.adjustment_decrease|money }}</div>
+        </div>
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Net purchases (accrual)' %}</div>
+          <div class="report-value money">{{ statement.purchases.net|money }}</div>
+        </div>
+        {% if statement.purchases.by_nature %}
+          <div class="report-row report-note"><div class="report-label">{% trans 'Purchases by product nature (invoice items)' %}</div></div>
+          {% for row in statement.purchases.by_nature %}
+            <div class="report-row">
+              <div class="report-label report-sub">{{ row.label }}</div>
+              <div class="report-value money">{{ row.value|money }}</div>
+            </div>
+          {% endfor %}
+        {% endif %}
+        <div class="report-row">
+          <div class="report-label"><a href="{{ links.purchases_cash }}">{% trans 'Paid in cash during the period' %}</a></div>
+          <div class="report-value money">{{ statement.purchases.cash_paid|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="report-list">
+        <div class="report-row report-section">
+          <div class="report-label"><a href="{{ links.expenses_operations }}">{% trans 'Total Expenses' %}</a></div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Gross expenses before adjustments' %}</div>
+          <div class="report-value money">{{ statement.expenses.gross|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Add: adjustment increases' %}</div>
+          <div class="report-value money">{{ statement.expenses.adjustment_increase|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Less: adjustment decreases' %}</div>
+          <div class="report-value money">{{ statement.expenses.adjustment_decrease|money }}</div>
+        </div>
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Net expenses (accrual)' %}</div>
+          <div class="report-value money">{{ statement.expenses.net|money }}</div>
+        </div>
+        {% if statement.expenses.by_category %}
+          <div class="report-row report-note"><div class="report-label">{% trans 'Expenses by category (expense lines)' %}</div></div>
+          {% for row in statement.expenses.by_category %}
+            <div class="report-row">
+              <div class="report-label report-sub">{{ row.label }}</div>
+              <div class="report-value money">{{ row.value|money }}</div>
+            </div>
+          {% endfor %}
+        {% endif %}
+        <div class="report-row">
+          <div class="report-label"><a href="{{ links.expenses_cash }}">{% trans 'Paid in cash during the period' %}</a></div>
+          <div class="report-value money">{{ statement.expenses.cash_paid|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="report-list">
+        <div class="report-row report-section">
+          <div class="report-label"><a href="{{ links.inventory }}">{% trans 'Inventory Value' %}</a></div>
+        </div>
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Inventory as of the end date' %}</div>
+          <div class="report-value money">{{ statement.inventory.total|money }}</div>
+        </div>
+        {% for row in statement.inventory.by_nature %}
+          <div class="report-row">
+            <div class="report-label report-sub">{{ row.label }} ({% trans 'Quantity' %}: {{ row.quantity }})</div>
+            <div class="report-value money">{{ row.value|money }}</div>
+          </div>
+        {% empty %}
+          <div class="report-row">
+            <div class="report-label text-muted">—</div>
+            <div class="report-value"></div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="report-list">
+        <div class="report-row report-section">
+          <div class="report-label"><a href="{{ links.payables }}">{% trans 'Total Liabilities' %}</a> <span class="text-muted">— {% trans 'what the project owes others' %}</span></div>
+        </div>
+        {% for row in statement.payables.components %}
+          <div class="report-row">
+            <div class="report-label report-sub">{{ row.label }}</div>
+            <div class="report-value money">{{ row.amount|money }}</div>
+          </div>
+        {% empty %}
+          <div class="report-row">
+            <div class="report-label text-muted">—</div>
+            <div class="report-value"></div>
+          </div>
+        {% endfor %}
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Total liabilities as of the end date' %}</div>
+          <div class="report-value money">{{ statement.payables.total|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="report-list">
+        <div class="report-row report-section">
+          <div class="report-label"><a href="{{ links.receivables }}">{% trans 'Total Receivables' %}</a> <span class="text-muted">— {% trans 'what the project is owed by others' %}</span></div>
+        </div>
+        {% for row in statement.receivables.components %}
+          <div class="report-row">
+            <div class="report-label report-sub">{{ row.label }}</div>
+            <div class="report-value money">{{ row.amount|money }}</div>
+          </div>
+        {% empty %}
+          <div class="report-row">
+            <div class="report-label text-muted">—</div>
+            <div class="report-value"></div>
+          </div>
+        {% endfor %}
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Total receivables as of the end date' %}</div>
+          <div class="report-value money">{{ statement.receivables.total|money }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="report-list">
+        <div class="report-row report-section">
+          <div class="report-label"><a href="{{ links.cash }}">{% trans 'Cash Balance' %}</a></div>
+        </div>
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Cash as of the end date' %}</div>
+          <div class="report-value money">{{ statement.cash|money }}</div>
+        </div>
+      </div>
+      <p class="small text-muted mt-3 mb-0">
+        {% trans 'Note: the sum of the operations shown in a drill-down list may differ slightly from the net amount above when adjustments or reversals dated inside the period belong to earlier operations.' %}
+      </p>
+    </div>
+  </div>
+</div>
+{% endblock %}

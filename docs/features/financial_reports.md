@@ -28,6 +28,7 @@ The reporting surface exposes **four accounting statements**, a **stock-inclusiv
 | R7 | Cash Flow Statement | date range | person + project | `[start, end]` | `app_report.reporting.cash_flow` |
 | R8 | Statement of Changes in Equity | date range | person + project | `[start, end]` | `app_report.reporting.equity` |
 | R13 | Sold-Animal Profitability | date range or all time | project only | `[start, end]` / all time | `app_report.reporting.sold_animal_profitability` |
+| R14 | Basic Numbers | date range flows + range-end balances | project only | `[start, end]` flows; balances as of `end` | `app_report.reporting.basic_numbers` |
 
 **Configuration / currency:**
 - Currency symbol: `settings.CURRENCY_SYMBOL` (default `"$"`) — every amount renders with this symbol.
@@ -83,6 +84,7 @@ The reporting surface exposes **four accounting statements**, a **stock-inclusiv
 | Payables page (running obligation) | `entity_payables_view` + `app_transaction/entity_payables.html` |
 | Receivables page (running obligation) | `entity_receivables_view` + `app_transaction/entity_receivables.html` |
 | Report hub | `reports_hub_view` + `app_report/report_hub.html` |
+| Basic Numbers page | `basic_numbers_view` + `app_report/basic_numbers.html` |
 | Income Statement page | `income_statement_view` + `app_report/income_statement.html` |
 | Current Profit & Loss page | `current_result_view` + `app_report/current_result.html` |
 | Sold-Animal Profitability page | `sold_animal_profitability_view` + `app_report/sold_animal_profitability.html` |
@@ -281,6 +283,52 @@ they consumed and the period's expenses?*
 - **Status:** implemented — `app_report.reporting.sold_animal_profitability`
   renders the page (R13).
 
+### 3.9 R14 — Basic Numbers (plain-language building blocks)
+
+Answers, for one project and without accounting vocabulary: *how much did we
+sell, buy and spend in this date range, what stock do we hold, what do we owe,
+what are we owed, and what cash do we have?*
+
+- **Scope:** project only, one entity. Inputs are the free date range
+  `[start, end]` (either bound may be absent = all time) from the shared
+  report header; balances are as of `end` (else today) and ignore `start`.
+- **Sales (accrual):** `SALE_ISSUANCE` with `target = entity` (project as
+  seller) **+** `SALE_ADJUSTMENT_INCREASE` (target side) **−**
+  `SALE_ADJUSTMENT_DECREASE` (recorded against the operation direction, so
+  summed on the `source = entity` side) — reversal-aware signed sums in
+  range, displayed as gross / increases / decreases / net. Companion cash
+  line: net `SALE_COLLECTION` cash in range (plain received − paid, so
+  reversal rows net out).
+- **Purchases (accrual):** mirror image on the `source = entity` side with
+  `PURCHASE_ISSUANCE` / `PURCHASE_ADJUSTMENT_INCREASE` /
+  `PURCHASE_ADJUSTMENT_DECREASE` (decrease summed on the target side), plus
+  a supplementary by-product-nature breakdown from purchase invoice items'
+  adjusted totals and a net `PURCHASE_PAYMENT` cash line.
+- **Expenses (accrual):** `EXPENSE_ISSUANCE` / `EXPENSE_ADJUSTMENT_INCREASE`
+  (source side) **−** `EXPENSE_ADJUSTMENT_DECREASE` (target side), with a
+  by-category breakdown from `ExpenseLine` rows and a net
+  `EXPENSE_PAYMENT` cash line. Feed consumption is a stock event, not an
+  expense row here (see R5b / the future standard income statement).
+- **Inventory / payables / receivables / cash (balances):** `inventory_value`
+  as of `end`; `Entity.payables_at` / `receivables_at` as of `end`, each
+  partitioned into economic components (suppliers, expenses due, purchases
+  from clients, loans received/given, worker advances received/given,
+  project refunds due, stock transfers received/delivered, other) using the
+  same as-of buckets so components always sum to the model totals; cash is
+  `balance_at(end)`.
+- **Guidance & drill-downs:** an explanation block heads the page (accrual
+  headline vs cash companion; balances as of the end date). Sales /
+  purchases / expenses headings link to the entity operations list preset
+  with `types=SALE|PURCHASE|EXPENSE` and the same `date_from`/`date_to`;
+  cash lines link to the payment-transactions page preset with `type=` and
+  the same `start`/`end` (that page accepts the optional range). A footnote
+  warns that drill-down operation sums can differ slightly from the net
+  card amount when adjustments/reversals dated in range belong to earlier
+  operations.
+- **Status:** implemented — `app_report.reporting.basic_numbers` +
+  `BasicNumbersView` (`reports/<entity_pk>/basic-numbers/`), first card on
+  the report hub for projects.
+
 ---
 
 ## 4. Entity-type applicability — what matters for persons vs projects
@@ -296,6 +344,7 @@ they consumed and the period's expenses?*
 | Balance Sheet | reduced — Assets = balance, Liabilities = 0, Equity = balance | ✓ — R6 full sheet (assets / liabilities / equity) |
 | Statement of Changes in Equity | equity = balance (injections − withdrawals) | equity = contributed capital + retained earnings (− distributions) |
 | Sold-Animal Profitability | ✗ — persons hold no animal stock | ✓ — equal-share allocation of consumed products + expenses to sold animals (R13) |
+| Basic Numbers | ✗ — person funds have no sales/purchases/stock cards | ✓ — plain accrual totals + cash companions + range-end balances (R14) |
 | Entry floor / books lock | ✓ — floor from `start_date`; optional staff-set `locked_through` | ✓ — same; reports use free date ranges (R5–R8) |
 | Loans / worker advances | ✓ — tracked via receivables/payables buckets | ✓ — inside `payables_at`/`receivables_at` buckets |
 
@@ -354,6 +403,7 @@ they consumed and the period's expenses?*
 | Currency | `settings.CURRENCY_SYMBOL` on every page |
 | Navigation | entries for payment transactions, payables, receivables, stock (project), and Reports (hub + four statements) |
 | Report hub | `reports/<int:entity_pk>/` — cards for the available statements (project: all four + Current Profit & Loss; person: Cash Flow + Equity) plus the operational pages |
+| Basic Numbers page | `reports/<int:entity_pk>/basic-numbers/` — guidance block, then Total Sales / Total Purchases / Total Expenses (accrual net + cash companion, preset-filtered operation/payment drill-down links), Inventory Value, Total Liabilities, Total Receivables, Cash Balance |
 | Income Statement page | `reports/<int:entity_pk>/income-statement/` — Revenue / Costs & Expenses / Net Profit with `?start=`/`?end=` date-range inputs (plus presets) and a link to Current Profit & Loss |
 | Current Profit & Loss page | `reports/<int:entity_pk>/current-result/` — Realized profit/loss, Change in stock value, **Current profit incl. unsold stock** for the selected range, then the since-project-start result, with `?start=`/`?end=` date-range inputs (plus presets) |
 | Sold-Animal Profitability page | `reports/<int:entity_pk>/sold-animal-profitability/` — consumed/expense pool, cost per animal, sold vs retained share, per-sale and per-animal primary and adjusted profit, with `?start=`/`?end=` date-range inputs (plus presets) |
@@ -389,6 +439,8 @@ they consumed and the period's expenses?*
 
 **R13 sold-animal profitability:** scope all-time or `[start, end]` · sold animal sale lines (active, project as seller) · revenue = adjusted sale unit price × heads · cost = carried unit price × heads · consumption pool = active consumption lines × carried cost · expense pool = reversal-aware expense transactions · population = heads present in scope · equal rate = pool ÷ population · sold share = rate × sold heads · adjusted = primary − sold share · retained share = pool − sold share · project only · zero population yields rate 0
 
+**R14 basic numbers:** accrual flows (sales/purchases/expenses) = gross issuance + adjustment increases − adjustment decreases, reversal-aware signed sums in `[start, end]`, decreases summed on the reversed side · companion cash lines = net plain payment-type cash in range · balances as of `end` = `inventory_value`, `payables_at`/`receivables_at` partitioned into components summing to the totals, `balance_at` · project only · drill-down links preset operation/payment filters to the same range
+
 ---
 
 ## 9. Test coverage matrix
@@ -404,3 +456,4 @@ they consumed and the period's expenses?*
 | P&L reversal invariance | consumption create/reverse tests (`test_consumption_*` — consumption does not change `profit_loss`) | R5 |
 | P&L date-range scope | `apps/app_report/tests.py` (`test_date_range_bounds_are_inclusive`) | R5 |
 | Sold-animal profitability | `SoldAnimalProfitabilityReportingTest` (equal-share pool incl. expenses, date-range scope, reversed sale/consumption/expense, zero population), `SoldAnimalProfitabilityViewTest` (render, default all-time, range scope, invalid range fallback, person 403, hub link, auth) | R13 |
+| Basic numbers | `BasicNumbersReportingTest` (accrual gross/increase/decrease/net + cash companions incl. reversal netting, range-vs-balance dates, obligation components reconciling to model totals, inventory/purchases by nature, expenses by category), `BasicNumbersViewTest` (render + guidance, preset operation-filter link applied by the list view, payment-page date range, person 403, hub link, auth) | R14 |

@@ -105,6 +105,14 @@ NAVIGATION_MAP = {
             ("entity", _("Entity"), "entity_detail", {"pk": "entity_pk"}),
         ],
     },
+    "basic_numbers": {
+        "title": _("Basic Numbers"),
+        "icon": "bi-calculator",
+        "parent": (_("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
+        "related": [
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
+        ],
+    },
     "income_statement": {
         "title": _("Income Statement"),
         "icon": "bi-graph-up-arrow",

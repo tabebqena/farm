@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
+from apps.app_entity.models.category import FinancialCategory
 from apps.app_inventory.models import InventoryMovementLine, ProductTemplate
 from apps.app_inventory.tests.general import (
     make_invoice_item,
@@ -20,6 +21,7 @@ from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import (
     CapitalValuationOperation,
     ConsumptionOperation,
+    ExpenseOperation,
     PurchaseOperation,
     SaleOperation,
 )
@@ -957,4 +959,293 @@ class SoldAnimalProfitabilityViewTest(SoldAnimalFixtureMixin, ReportBaseTestCase
         resp = self.client.get(
             reverse("sold_animal_profitability", args=[self.project.pk])
         )
+        self.assertEqual(resp.status_code, 302)
+
+
+class BasicNumbersReportingTest(ReportBaseTestCase):
+    """``basic_numbers`` (R14): accrual flows + cash companions + balances."""
+
+    def _seed_flows(self):
+        self._tx(self.person, self.project, TransactionType.PROJECT_FUNDING_PAYMENT, "1000.00")
+        # Sales: gross 100 + increase 10 - decrease 5; collected 70 in cash.
+        # (Decrease adjustments flow against the operation direction.)
+        self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
+        self._tx(self.client_entity, self.project, TransactionType.SALE_ADJUSTMENT_INCREASE, "10.00")
+        self._tx(self.project, self.client_entity, TransactionType.SALE_ADJUSTMENT_DECREASE, "5.00")
+        self._tx(self.client_entity, self.project, TransactionType.SALE_COLLECTION, "70.00")
+        # Purchases: gross 60 + increase 6 - decrease 4; paid 50 in cash.
+        self._tx(self.project, self.vendor, TransactionType.PURCHASE_ISSUANCE, "60.00")
+        self._tx(self.project, self.vendor, TransactionType.PURCHASE_ADJUSTMENT_INCREASE, "6.00")
+        self._tx(self.vendor, self.project, TransactionType.PURCHASE_ADJUSTMENT_DECREASE, "4.00")
+        self._tx(self.project, self.vendor, TransactionType.PURCHASE_PAYMENT, "50.00")
+        # Expenses: gross 20 + increase 2 - decrease 3; paid 15 in cash.
+        self._tx(self.project, self.world, TransactionType.EXPENSE_ISSUANCE, "20.00")
+        self._tx(self.project, self.world, TransactionType.EXPENSE_ADJUSTMENT_INCREASE, "2.00")
+        self._tx(self.world, self.project, TransactionType.EXPENSE_ADJUSTMENT_DECREASE, "3.00")
+        self._tx(self.project, self.world, TransactionType.EXPENSE_PAYMENT, "15.00")
+
+    def test_accrual_flows_with_adjustments_and_cash(self):
+        self._seed_flows()
+        stmt = reporting.basic_numbers(self.project)
+
+        sales = stmt["sales"]
+        self.assertEqual(sales["gross"], Decimal("100.00"))
+        self.assertEqual(sales["adjustment_increase"], Decimal("10.00"))
+        self.assertEqual(sales["adjustment_decrease"], Decimal("5.00"))
+        self.assertEqual(sales["net"], Decimal("105.00"))
+        self.assertEqual(sales["cash_received"], Decimal("70.00"))
+
+        purchases = stmt["purchases"]
+        self.assertEqual(purchases["gross"], Decimal("60.00"))
+        self.assertEqual(purchases["adjustment_increase"], Decimal("6.00"))
+        self.assertEqual(purchases["adjustment_decrease"], Decimal("4.00"))
+        self.assertEqual(purchases["net"], Decimal("62.00"))
+        self.assertEqual(purchases["cash_paid"], Decimal("50.00"))
+
+        expenses = stmt["expenses"]
+        self.assertEqual(expenses["gross"], Decimal("20.00"))
+        self.assertEqual(expenses["adjustment_increase"], Decimal("2.00"))
+        self.assertEqual(expenses["adjustment_decrease"], Decimal("3.00"))
+        self.assertEqual(expenses["net"], Decimal("19.00"))
+        self.assertEqual(expenses["cash_paid"], Decimal("15.00"))
+
+        # 1000 funding + 70 collected - 50 purchase paid - 15 expense paid.
+        self.assertEqual(stmt["cash"], Decimal("1005.00"))
+
+    def test_cash_companions_net_reversal_rows(self):
+        collection = self._tx(
+            self.client_entity, self.project, TransactionType.SALE_COLLECTION, "70.00"
+        )
+        self._tx(
+            self.project,
+            self.client_entity,
+            TransactionType.SALE_COLLECTION,
+            "70.00",
+            reversal_of=collection,
+        )
+        stmt = reporting.basic_numbers(self.project)
+        self.assertEqual(stmt["sales"]["cash_received"], Decimal("0.00"))
+
+    def test_flows_use_range_but_balances_use_end_date(self):
+        past_start = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
+        )
+        self.project.start_date = past_start
+        self.project.save()
+        self.client_entity.start_date = past_start
+        self.client_entity.save()
+        yesterday = timezone.now() - timedelta(days=1)
+        self._tx(
+            self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "70.00",
+            date=yesterday,
+        )
+        self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "30.00")
+
+        stmt = reporting.basic_numbers(self.project, start=date.today())
+        self.assertEqual(stmt["sales"]["net"], Decimal("30.00"))
+        # The receivable balance as of today includes yesterday's sale too.
+        self.assertEqual(stmt["receivables"]["total"], Decimal("100.00"))
+
+    def test_obligation_components_reconcile_to_model_totals(self):
+        self._seed_flows()
+        self._tx(self.person, self.project, TransactionType.LOAN_PAYMENT, "200.00")
+        self._tx(self.project, self.person, TransactionType.LOAN_REPAYMENT, "50.00")
+        self._tx(self.project, self.person, TransactionType.LOAN_PAYMENT, "80.00")
+        self._tx(self.person, self.project, TransactionType.LOAN_REPAYMENT, "30.00")
+
+        stmt = reporting.basic_numbers(self.project)
+        as_of = date.today()
+        self.assertEqual(
+            stmt["payables"]["total"], self.project.payables_at(as_of)
+        )
+        self.assertEqual(
+            sum(row["amount"] for row in stmt["payables"]["components"]),
+            stmt["payables"]["total"],
+        )
+        self.assertEqual(
+            stmt["receivables"]["total"], self.project.receivables_at(as_of)
+        )
+        self.assertEqual(
+            sum(row["amount"] for row in stmt["receivables"]["components"]),
+            stmt["receivables"]["total"],
+        )
+        payables_by_key = {
+            row["key"]: row["amount"] for row in stmt["payables"]["components"]
+        }
+        self.assertEqual(payables_by_key["loans_received"], Decimal("150.00"))
+        self.assertEqual(payables_by_key["suppliers"], Decimal("12.00"))
+        receivables_by_key = {
+            row["key"]: row["amount"] for row in stmt["receivables"]["components"]
+        }
+        self.assertEqual(receivables_by_key["loans_given"], Decimal("50.00"))
+        self.assertEqual(receivables_by_key["clients"], Decimal("35.00"))
+
+    def test_inventory_by_nature(self):
+        template = make_product_template("Basic Calves")
+        Stakeholder.objects.create(
+            parent=self.project,
+            target=self.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        op = make_operation(self.project, self.vendor, self.officer)
+        item = make_invoice_item(op, template, Decimal("5"), Decimal("100"))
+        product = make_product(
+            template, unit_price=Decimal("100"), quantity=5, entity=self.project
+        )
+        InventoryMovementLine.objects.create(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("5"),
+            date=date.today(),
+            officer=self.officer,
+        )
+
+        stmt = reporting.basic_numbers(self.project)
+        self.assertEqual(stmt["inventory"]["total"], Decimal("500.00"))
+        by_nature = stmt["inventory"]["by_nature"]
+        self.assertEqual(len(by_nature), 1)
+        self.assertEqual(by_nature[0]["nature"], ProductTemplate.Nature.ANIMAL)
+        self.assertEqual(by_nature[0]["quantity"], Decimal("5.00"))
+        self.assertEqual(by_nature[0]["value"], Decimal("500.00"))
+
+    def test_purchases_by_nature_and_expenses_by_category(self):
+        template = make_product_template("Basic Purchase Calves")
+        Stakeholder.objects.create(
+            parent=self.project,
+            target=self.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        purchase = make_operation(self.project, self.vendor, self.officer)
+        make_invoice_item(purchase, template, Decimal("2"), Decimal("50.00"))
+
+        from apps.app_operation.models.expense_line import ExpenseLine
+
+        category = FinancialCategory.objects.create(
+            name="Basic Vet Category", aspect="Medications"
+        )
+        expense_op = make_operation(
+            self.project,
+            self.world,
+            self.officer,
+            ExpenseOperation,
+            OperationType.EXPENSE,
+            amount=Decimal("20.00"),
+        )
+        ExpenseLine.objects.create(
+            operation=expense_op,
+            description="vet visit",
+            category=category,
+            amount=Decimal("20.00"),
+        )
+
+        stmt = reporting.basic_numbers(self.project)
+        by_nature = stmt["purchases"]["by_nature"]
+        self.assertEqual(len(by_nature), 1)
+        self.assertEqual(by_nature[0]["nature"], ProductTemplate.Nature.ANIMAL)
+        self.assertEqual(by_nature[0]["value"], Decimal("100.00"))
+        by_category = stmt["expenses"]["by_category"]
+        self.assertEqual(len(by_category), 1)
+        self.assertEqual(by_category[0]["label"], "Basic Vet Category")
+        self.assertEqual(by_category[0]["value"], Decimal("20.00"))
+
+
+class BasicNumbersViewTest(ReportBaseTestCase):
+    def setUp(self):
+        self.client.force_login(self.officer)
+
+    def test_project_page_renders_with_guidance_and_links(self):
+        self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
+        today = date.today().isoformat()
+        resp = self.client.get(
+            reverse("basic_numbers", args=[self.project.pk]),
+            {"start": today, "end": today},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Basic Numbers")
+        self.assertContains(resp, "How to read this page")
+        self.assertContains(resp, "Total Sales")
+        stmt = resp.context["statement"]
+        self.assertEqual(stmt["sales"]["net"], Decimal("100.00"))
+        links = resp.context["links"]
+        self.assertIn("types=SALE", links["sales_operations"])
+        self.assertIn(f"date_from={today}", links["sales_operations"])
+        self.assertIn(f"date_to={today}", links["sales_operations"])
+        self.assertIn("type=SALE_COLLECTION", links["sales_cash"])
+        self.assertIn(f"start={today}", links["sales_cash"])
+
+    def test_operations_link_applies_type_and_date_filters(self):
+        today = date.today().isoformat()
+        resp = self.client.get(
+            reverse("basic_numbers", args=[self.project.pk]),
+            {"start": today, "end": today},
+        )
+        url = resp.context["links"]["purchases_operations"]
+        Stakeholder.objects.create(
+            parent=self.project,
+            target=self.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        Stakeholder.objects.create(
+            parent=self.project,
+            target=self.client_entity,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+        make_operation(self.project, self.vendor, self.officer)
+        make_operation(
+            self.client_entity,
+            self.project,
+            self.officer,
+            SaleOperation,
+            OperationType.SALE,
+        )
+
+        listing = self.client.get(url)
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.context["filters"]["types"], ["PURCHASE"])
+        listed_types = {
+            item["operation"].operation_type
+            for item in listing.context["operations"]
+        }
+        self.assertEqual(listed_types, {OperationType.PURCHASE})
+
+    def test_cash_link_range_limits_payment_transactions(self):
+        past_start = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
+        )
+        self.project.start_date = past_start
+        self.project.save()
+        self.client_entity.start_date = past_start
+        self.client_entity.save()
+        self._tx(self.client_entity, self.project, TransactionType.SALE_COLLECTION, "70.00")
+        self._tx(
+            self.client_entity,
+            self.project,
+            TransactionType.SALE_COLLECTION,
+            "30.00",
+            date=timezone.now() - timedelta(days=1),
+        )
+        today = date.today().isoformat()
+        resp = self.client.get(
+            reverse("entity_payment_transactions_list", args=[self.project.pk]),
+            {"type": "SALE_COLLECTION", "start": today, "end": today},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["total_incoming"], Decimal("70.00"))
+
+    def test_person_forbidden(self):
+        resp = self.client.get(reverse("basic_numbers", args=[self.person.pk]))
+        self.assertEqual(resp.status_code, 403)
+
+    def test_hub_links_basic_numbers(self):
+        resp = self.client.get(reverse("report_hub", args=[self.project.pk]))
+        self.assertContains(resp, "Basic Numbers")
+
+    def test_unauthenticated_redirect(self):
+        self.client.logout()
+        resp = self.client.get(reverse("basic_numbers", args=[self.project.pk]))
         self.assertEqual(resp.status_code, 302)

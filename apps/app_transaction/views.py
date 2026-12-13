@@ -140,6 +140,18 @@ class EntityPaymentTransactionsView(View):
         )
         if selected_type in TransactionType.values:
             transactions = transactions.filter(type=selected_type)
+        # Optional inclusive date range (used by the Basic Numbers drill-down
+        # cash links so the listed rows match the displayed cash total).
+        # Unparseable bounds are ignored rather than failing the page.
+        for param, lookup in (("start", "date__date__gte"), ("end", "date__date__lte")):
+            raw = request.GET.get(param, "").strip()
+            if not raw:
+                continue
+            try:
+                bound = date.fromisoformat(raw)
+            except ValueError:
+                continue
+            transactions = transactions.filter(**{lookup: bound})
 
         # Annotate each transaction with its direction relative to this entity
         # and compute a running balance (incoming increases, outgoing decreases).

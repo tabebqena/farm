@@ -15,6 +15,41 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-14 — Basic Numbers page: plain project totals with drill-downs (2.1.0)
+
+### Added
+- `Basic Numbers` report page (`reports/<entity_pk>/basic-numbers/`, first
+  card on the project report hub): one page of plain-language totals for a
+  single project over the free date range — Total Sales, Total Purchases and
+  Total Expenses on the accrual basis (gross + adjustment increases −
+  adjustment decreases = net, reversal-aware), each with a companion cash
+  line for what was actually received/paid in the range; purchases broken
+  down by product nature and expenses by financial category. Range-end
+  balances: Inventory Value (by nature, with quantities), Total Liabilities
+  and Total Receivables (partitioned into counterpart components that
+  reconcile exactly to `payables_at`/`receivables_at`), and Cash Balance.
+  A guidance block at the top explains the accrual-vs-cash reading.
+- Drill-down links preset the destination filters to the same range:
+  sales/purchases/expenses open the entity operations list filtered by
+  `types=` + `date_from`/`date_to`; cash lines open the payment-transactions
+  page filtered by `type=` + `start`/`end`.
+
+### Changed
+- The payment-transactions page accepts optional inclusive `start`/`end`
+  date filters (unparseable bounds ignored), so its totals match the Basic
+  Numbers cash lines.
+
+### Notes
+- Contract recorded as R14 in
+  [`docs/features/financial_reports.md`](docs/features/financial_reports.md)
+  §3.9. Decrease adjustments are summed on their recorded (reversed)
+  direction side. The by-nature/by-category breakdowns are supplementary
+  (invoice items / expense lines) and can differ slightly from the ledger
+  headline totals when financial adjustments land in the range — the page
+  footnotes this.
+
+---
+
 ## 2026-12-13 — Financial periods removed; date-range reports + books lock (2.0.0)
 
 ### Removed (breaking)

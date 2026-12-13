@@ -11,6 +11,11 @@ urlpatterns = [
         name="report_hub",
     ),
     path(
+        "<int:entity_pk>/basic-numbers/",
+        views.BasicNumbersView.as_view(),
+        name="basic_numbers",
+    ),
+    path(
         "<int:entity_pk>/income-statement/",
         views.IncomeStatementView.as_view(),
         name="income_statement",
