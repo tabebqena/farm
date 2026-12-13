@@ -239,6 +239,7 @@ class _ObligationListView(View):
                 T.EXPENSE_ADJUSTMENT_DECREASE,
                 T.SALE_BAD_DEBT_WRITE_OFF,
                 T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
+                T.LOAN_BAD_DEBT_WRITE_OFF,
             ]
         else:  # receivables
             increase_source_types = [T.WORKER_ADVANCE_PAYMENT, T.LOAN_PAYMENT]
@@ -248,6 +249,7 @@ class _ObligationListView(View):
                 T.EXPENSE_ADJUSTMENT_DECREASE,
                 T.SALE_BAD_DEBT_WRITE_OFF,
                 T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
+                T.LOAN_BAD_DEBT_WRITE_OFF,
             ]
             increase_target_types = [
                 T.PURCHASE_ISSUANCE,

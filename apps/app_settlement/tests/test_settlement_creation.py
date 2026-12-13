@@ -9,9 +9,14 @@ from apps.app_adjustment.forms import AccountingAdjustmentForm
 from apps.app_adjustment.models import AdjustmentType
 from apps.app_entity.models import Entity, EntityType, StakeholderRole
 from apps.app_operation.models.operation_type import OperationType
-from apps.app_operation.models.proxies import PurchaseOperation, SaleOperation
+from apps.app_operation.models.proxies import (
+    LoanOperation,
+    PurchaseOperation,
+    SaleOperation,
+)
 from apps.app_operation.tests.base import (
     BaseOperationTestCase,
+    inject_person_fund,
     make_stakeholder,
     make_worker,
     make_worker_advance,
@@ -51,6 +56,8 @@ class SettlementTestBase(BaseOperationTestCase):
     def _kind_for(self, operation):
         if operation.operation_type == OperationType.SALE:
             return SettlementKind.SALE_BAD_DEBT_WRITE_OFF
+        if operation.operation_type == OperationType.LOAN:
+            return SettlementKind.LOAN_BAD_DEBT_WRITE_OFF
         return SettlementKind.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF
 
     def _write_off(
@@ -202,6 +209,116 @@ class WorkerAdvanceWriteOffCreationTest(SettlementTestBase):
         self._write_off(operation=self.advance, amount=Decimal("800.00"))
         self.advance.refresh_from_db()
         self.assertEqual(self.advance.amount_remaining_to_repay, Decimal("0.00"))
+
+
+def make_disbursed_loan(creditor, debtor, officer, amount, *, disburse=True):
+    """A saved loan, optionally disbursed in full (the repayable amount)."""
+    op = LoanOperation(
+        source=creditor,
+        destination=debtor,
+        amount=amount,
+        operation_type=OperationType.LOAN,
+        date=date.today(),
+        description="Test loan",
+        officer=officer,
+    )
+    op.save()
+    if disburse:
+        op.create_payment_transaction(
+            amount=amount, officer=officer, date=date.today()
+        )
+    return op
+
+
+class LoanWriteOffCreationTest(SettlementTestBase):
+    """Loan forgiveness: same document, creditor -> debtor, capped at disbursed."""
+
+    amount = Decimal("1000.00")
+
+    def setUp(self):
+        super().setUp()
+        self.debtor = Entity.create(EntityType.PERSON, name="Debtor Person")
+        self.loan = make_disbursed_loan(
+            self.project, self.debtor, self.officer, self.amount
+        )
+
+    def test_creates_loan_write_off_transaction(self):
+        settlement = self._write_off(
+            operation=self.loan, amount=Decimal("800.00"), reason="Debtor defaulted"
+        )
+
+        tx = settlement.get_all_transactions().get()
+        self.assertEqual(tx.type, TransactionType.LOAN_BAD_DEBT_WRITE_OFF)
+        self.assertEqual(tx.source, self.project)
+        self.assertEqual(tx.target, self.debtor)
+        self.assertEqual(tx.amount, Decimal("800.0000"))
+        self.assertNotIn(
+            tx.type,
+            TransactionType.payment_types(),
+            "a write-off must never move cash",
+        )
+
+    def test_undisbursed_loan_has_nothing_to_write_off(self):
+        undisbursed = make_disbursed_loan(
+            self.project, self.debtor, self.officer, self.amount, disburse=False
+        )
+
+        with self.assertRaises(ValidationError):
+            self._write_off(
+                operation=undisbursed,
+                amount=Decimal("1.00"),
+                reason="Debtor defaulted",
+            )
+
+    def test_cap_is_reduced_by_repayments(self):
+        self.loan.create_repayment_transaction(
+            amount=Decimal("200.00"), officer=self.officer, date=date.today()
+        )
+
+        with self.assertRaises(ValidationError):
+            self._write_off(
+                operation=self.loan,
+                amount=Decimal("800.01"),
+                reason="Debtor defaulted",
+            )
+
+        self._write_off(
+            operation=self.loan, amount=Decimal("800.00"), reason="Debtor defaulted"
+        )
+        self.loan.refresh_from_db()
+        self.assertEqual(self.loan.amount_remaining_to_repay, Decimal("0.00"))
+        self.assertTrue(self.loan.is_fully_repayed)
+
+    def test_kind_must_match_the_loan_operation(self):
+        with self.assertRaises(ValidationError):
+            self._write_off(
+                operation=self.loan,
+                amount=Decimal("100.00"),
+                reason="Debtor defaulted",
+                kind=SettlementKind.SALE_BAD_DEBT_WRITE_OFF,
+            )
+
+    def test_person_creditor_project_debtor_is_allowed(self):
+        """Loans allow any non-virtual pair: a person lender, a project debtor."""
+        creditor = Entity.create(EntityType.PERSON, name="Person Creditor")
+        inject_person_fund(self.world, creditor, Decimal("5000.00"), self.officer)
+        project_debtor = Entity.create(EntityType.PROJECT, name="Debtor Project")
+        loan = make_disbursed_loan(
+            creditor, project_debtor, self.officer, self.amount
+        )
+
+        settlement = self._write_off(
+            operation=loan,
+            amount=Decimal("1000.00"),
+            reason="Debtor defaulted",
+        )
+
+        tx = settlement.get_all_transactions().get()
+        self.assertEqual(tx.type, TransactionType.LOAN_BAD_DEBT_WRITE_OFF)
+        self.assertEqual(tx.source, creditor)
+        self.assertEqual(tx.target, project_debtor)
+        self.assertEqual(project_debtor.payables, Decimal("0.0000"))
+        self.assertEqual(creditor.receivables, Decimal("0.0000"))
 
 
 class LegacyAdjustmentFormTest(SettlementTestBase):

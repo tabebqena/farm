@@ -15,6 +15,36 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — Loan forgiveness (bad-debt write-off for loans)
+
+### Added
+- `SettlementKind.LOAN_BAD_DEBT_WRITE_OFF` and the non-cash transaction type
+  `LOAN_BAD_DEBT_WRITE_OFF`: a creditor (Person or Project) forgives a loan
+  through the same `app_settlement` document as sale/worker-advance write-offs
+  — capped at the amount actually disbursed minus repaid minus already
+  written off (an undisbursed loan has nothing to forgive), reason-required,
+  closed-period guarded, reversible. See
+  [`docs/features/settlement.md`](docs/features/settlement.md).
+- The "Write off uncollectible" flow now appears on the Loan detail page;
+  repayment after a partial forgiveness is capped at the unforgiven remainder,
+  and the loan cannot be reversed while a forgiveness is active.
+- `FinancialPeriod.outstanding_loan_credited` / `outstanding_loan_received`
+  subtract forgiven amounts, so a forgiven loan leaves the period
+  asset/liability.
+
+### Changed
+- `WorkerAdvanceWrittenOffMixin` generalized to `RepayableWrittenOffMixin`
+  (shared by Worker Advance and Loan; the old name remains as an alias).
+
+### Fixed
+- Period write-off sums are reversal-aware (`_net_write_off_sum`): reversing a
+  write-off now restores `outstanding_worker_advance_paid/received` and the
+  loan equivalents (previously the single-sided period sums kept the
+  write-off subtracted forever). Also translated a pre-existing missing
+  Arabic string ("Remove row") so the i18n audit is strict-clean again.
+
+---
+
 ## 2026-12-13 — Full-page review screenshots
 
 - Review captures are now full-page (CDP `captureBeyondViewport`) instead

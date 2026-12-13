@@ -2,7 +2,7 @@
 
 **Epic:** 12.1 — Repayable Operations
 **Type:** Multi-stage, repayable (`has_repayment=True`, `max_payment_count=-1`)
-**Actions:** `create`, `pay`, `repay`, `reverse`
+**Actions:** `create`, `pay`, `repay`, `write off (loan forgiveness)`, `reverse`
 **Contract status:** v2 (widened) — all branches recorded, business logic registered, test coverage mapped.
 
 > **Primary source of contract.** This document is the authoritative contract for the **Loan** operation.
@@ -40,6 +40,7 @@
 | `check_balance_on_payment` | `True` | each disbursement is balance-checked as of its payment date |
 | `has_category` | `False` | no financial category |
 | `has_repayment` / `repayment_label` | `True` / `"Loan Recovery"` | repay action present |
+| Bad-debt write-off (forgiveness) | `RepayableWrittenOffMixin` | the recoverable remainder = disbursed − repaid − written off; see [`settlement.md`](../features/settlement.md) |
 | `has_invoice` | `False` | no invoice items / no inventory movements |
 | `is_adjustable` | `False` | no accounting adjustment action |
 

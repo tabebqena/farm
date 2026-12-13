@@ -15,6 +15,7 @@ from apps.app_operation.tests.base import (
     make_worker_advance,
 )
 from apps.app_settlement.models import ObligationSettlement, SettlementKind
+from apps.app_settlement.tests.test_settlement_creation import make_disbursed_loan
 
 
 class SettlementViewTest(BaseOperationTestCase):
@@ -122,6 +123,35 @@ class SettlementViewTest(BaseOperationTestCase):
             reverse("record_settlement", kwargs={"pk": advance.pk})
         )
         self.assertEqual(response.status_code, 200)
+
+    def test_loan_write_off_page_renders_and_post_creates(self):
+        debtor = Entity.create(EntityType.PERSON, name="Debtor Person")
+        loan = make_disbursed_loan(
+            self.project, debtor, self.officer, Decimal("1000.00")
+        )
+        url = reverse("record_settlement", kwargs={"pk": loan.pk})
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+
+        response = self.client.post(
+            url,
+            {
+                "amount": "800.00",
+                "reason": "Debtor defaulted",
+                "date": date.today().isoformat(),
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse("operation_detail_view", kwargs={"pk": loan.pk}),
+        )
+        settlement = ObligationSettlement.objects.get(operation=loan)
+        self.assertEqual(settlement.kind, SettlementKind.LOAN_BAD_DEBT_WRITE_OFF)
+        self.assertEqual(settlement.amount, Decimal("800.0000"))
+
+        loan.refresh_from_db()
+        self.assertEqual(loan.amount_remaining_to_repay, Decimal("200.00"))
 
     def test_reverse_view_reverses_the_write_off(self):
         settlement = ObligationSettlement(

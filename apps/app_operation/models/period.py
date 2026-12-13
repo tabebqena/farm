@@ -199,6 +199,53 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
             ]
         ) or Decimal("0.00")
 
+    def _net_write_off_sum(self, tx_type, *, as_source: bool) -> Decimal:
+        """Net active bad-debt write-offs of *tx_type* on one side, as of end_date.
+
+        Originals are counted on their own side (``source`` for the creditor,
+        ``target`` for the debtor); a reversal counter-transaction swaps the
+        sides, so it is counted on the opposite side and subtracted. Without
+        this, reversing a write-off would leave the period asset/liability
+        permanently reduced. Each row is counted as of its own date, so a
+        reversal after ``end_date`` does not affect the snapshot.
+        """
+        from apps.app_transaction.models import Transaction
+
+        base_filters: dict = {"type": tx_type, "deleted_at__isnull": True}
+        if self.end_date is not None:
+            base_filters["date__date__lte"] = self.end_date
+        if as_source:
+            original_filters = {
+                **base_filters,
+                "source": self.entity,
+                "reversal_of__isnull": True,
+            }
+            reversal_filters = {
+                **base_filters,
+                "target": self.entity,
+                "reversal_of__isnull": False,
+            }
+        else:
+            original_filters = {
+                **base_filters,
+                "target": self.entity,
+                "reversal_of__isnull": True,
+            }
+            reversal_filters = {
+                **base_filters,
+                "source": self.entity,
+                "reversal_of__isnull": False,
+            }
+
+        def _sum(filters):
+            return quantize_money(
+                Transaction.objects.filter(**filters).aggregate(total=Sum("amount"))[
+                    "total"
+                ]
+            ) or Decimal("0.00")
+
+        return _sum(original_filters) - _sum(reversal_filters)
+
     @property
     def previous_balance(self) -> Decimal:
         """Entity fund balance as of start_date (beginning balance for this period)."""
@@ -335,7 +382,11 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
 
         loaned = self._outgoing_tx_sum([TransactionType.LOAN_PAYMENT], self.end_date)
         repaid = self._incoming_tx_sum([TransactionType.LOAN_REPAYMENT], self.end_date)
-        return loaned - repaid
+        # A forgiven loan written off is no longer an asset.
+        written_off = self._net_write_off_sum(
+            TransactionType.LOAN_BAD_DEBT_WRITE_OFF, as_source=True
+        )
+        return loaned - repaid - written_off
 
     @property
     def outstanding_worker_advance_paid(self) -> Decimal:
@@ -352,8 +403,8 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
             [TransactionType.WORKER_ADVANCE_REPAYMENT], self.end_date
         )
         # An unrecoverable advance written off is no longer an asset.
-        written_off = self._outgoing_tx_sum(
-            [TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF], self.end_date
+        written_off = self._net_write_off_sum(
+            TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF, as_source=True
         )
         return paid - recovered - written_off
 
@@ -395,7 +446,11 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
 
         received = self._incoming_tx_sum([TransactionType.LOAN_PAYMENT], self.end_date)
         repaid = self._outgoing_tx_sum([TransactionType.LOAN_REPAYMENT], self.end_date)
-        return received - repaid
+        # A forgiven loan no longer represents an obligation of the debtor.
+        written_off = self._net_write_off_sum(
+            TransactionType.LOAN_BAD_DEBT_WRITE_OFF, as_source=False
+        )
+        return received - repaid - written_off
 
     @property
     def outstanding_worker_advance_received(self) -> Decimal:
@@ -412,8 +467,8 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
             [TransactionType.WORKER_ADVANCE_REPAYMENT], self.end_date
         )
         # A written-off advance no longer represents an obligation of the worker.
-        written_off = self._incoming_tx_sum(
-            [TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF], self.end_date
+        written_off = self._net_write_off_sum(
+            TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF, as_source=False
         )
         return received - repaid - written_off
 

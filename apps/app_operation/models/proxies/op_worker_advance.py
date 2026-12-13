@@ -12,12 +12,12 @@ from apps.app_operation.models.operation import (
     OneShotTransactionMixin,
     Operation,
 )
-from apps.app_settlement.mixins import WorkerAdvanceWrittenOffMixin
+from apps.app_settlement.mixins import RepayableWrittenOffMixin
 from apps.app_transaction.transaction_type import TransactionType
 
 
 class WorkerAdvanceOperation(
-    WorkerAdvanceWrittenOffMixin,
+    RepayableWrittenOffMixin,
     OneShotTransactionMixin,
     LinkedRePaymentTransactionMixin,
     Operation,

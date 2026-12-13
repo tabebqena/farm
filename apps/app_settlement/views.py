@@ -1,7 +1,7 @@
 """Views for recording and reversing bad-debt write-offs.
 
 :class:`RecordSettlementView` records an :class:`ObligationSettlement` against
-a sale or a worker advance; :class:`ReverseSettlementView` reverses it through
+a sale, a worker advance or a loan; :class:`ReverseSettlementView` reverses it through
 the shared reversal orchestration.
 """
 
@@ -33,7 +33,7 @@ def _remaining_collectible(operation, kind):
 
 
 class RecordSettlementView(View):
-    """Record a bad-debt write-off on a Sale or Worker Advance."""
+    """Record a bad-debt write-off on a Sale, Worker Advance or Loan."""
 
     def _setup(self, pk):
         """Load + guard the operation. Returns ``(operation, kind, remaining, response)``."""

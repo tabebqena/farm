@@ -8995,3 +8995,15 @@ msgstr "لم يتم شطب أي مبالغ لهذه العملية."
 #: apps/app_operation/templates/app_operation/snippets/detail/invoice_settlement_summary.html
 msgid "Written off (uncollectible)"
 msgstr "المشطوب (ديون معدومة)"
+
+#: apps/app_settlement/models.py
+msgid "Loan: bad debt write-off"
+msgstr "قرض: شطب ديون معدومة"
+
+#: apps/app_transaction/transaction_type.py
+msgid "Loan — bad debt write-off"
+msgstr "قرض — شطب ديون معدومة"
+
+#: apps/app_inventory/templates/app_inventory/inventory_movement_form.html:115
+msgid "Remove row"
+msgstr "إزالة الصف"

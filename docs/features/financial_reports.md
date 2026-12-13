@@ -152,7 +152,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
     - source increase: `PURCHASE_ISSUANCE`, `PURCHASE_ADJUSTMENT_INCREASE`, `SALE_ISSUANCE`, `SALE_ADJUSTMENT_INCREASE`, `EXPENSE_ISSUANCE`, `EXPENSE_ADJUSTMENT_INCREASE`, `PROJECT_REFUND_ISSUANCE`
     - source decrease: `PURCHASE_PAYMENT`, `SALE_COLLECTION`, `EXPENSE_PAYMENT`, `WORKER_ADVANCE_REPAYMENT`, `LOAN_REPAYMENT`, `PROJECT_REFUND_PAYMENT`
     - target increase: `WORKER_ADVANCE_PAYMENT`, `LOAN_PAYMENT`
-    - target decrease: `PURCHASE_ADJUSTMENT_DECREASE`, `SALE_ADJUSTMENT_DECREASE`, `EXPENSE_ADJUSTMENT_DECREASE`, `SALE_BAD_DEBT_WRITE_OFF`, `WORKER_ADVANCE_BAD_DEBT_WRITE_OFF`
+    - target decrease: `PURCHASE_ADJUSTMENT_DECREASE`, `SALE_ADJUSTMENT_DECREASE`, `EXPENSE_ADJUSTMENT_DECREASE`, `SALE_BAD_DEBT_WRITE_OFF`, `WORKER_ADVANCE_BAD_DEBT_WRITE_OFF`, `LOAN_BAD_DEBT_WRITE_OFF`
   - **receivables = the mirror buckets** (the same transaction sets, with source/target and increase/decrease swapped — a receivable for one side is the counterpart of the other's payable).
 - **Reversal handling:** `_tx_sum_excluding_reversed` — reversal rows excluded; originals reversed before `as_of` excluded, reversed after `as_of` still counted.
 - **Status:** implemented — `Entity.payables_at` / `receivables_at` (+ drill-down pages R10/R11, §3.7).
@@ -168,7 +168,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
   - `date ∈ [period.start_date, period.end_date)` (when the period is open, `date ≥ period.start_date`):
   - define `signed(amount) = amount` if `reversal_of IS NULL` else `−amount` (a reversal cancels its original in the same or later period). A reversal row swaps source/target, so it is matched on **either** side of the fund and subtracted.
   - **income =** `Σ signed(target = fund ∧ type ∈ {SALE_ISSUANCE, CORRECTION_CREDIT_ISSUANCE, PURCHASE_ISSUANCE (project as vendor), SALE_ADJUSTMENT_INCREASE, PURCHASE_ADJUSTMENT_INCREASE})` **−** `Σ signed(target = fund ∧ type ∈ {SALE_ADJUSTMENT_DECREASE, PURCHASE_ADJUSTMENT_DECREASE})`
-  - **costs =** `Σ signed(source = fund ∧ type ∈ {PURCHASE_ISSUANCE, EXPENSE_ISSUANCE, CORRECTION_DEBIT_ISSUANCE, SALE_ISSUANCE (project as client), PURCHASE_ADJUSTMENT_INCREASE, SALE_ADJUSTMENT_INCREASE, EXPENSE_ADJUSTMENT_INCREASE, SALE_BAD_DEBT_WRITE_OFF, WORKER_ADVANCE_BAD_DEBT_WRITE_OFF})` **−** `Σ signed(source = fund ∧ type ∈ {PURCHASE_ADJUSTMENT_DECREASE, SALE_ADJUSTMENT_DECREASE, EXPENSE_ADJUSTMENT_DECREASE})`
+  - **costs =** `Σ signed(source = fund ∧ type ∈ {PURCHASE_ISSUANCE, EXPENSE_ISSUANCE, CORRECTION_DEBIT_ISSUANCE, SALE_ISSUANCE (project as client), PURCHASE_ADJUSTMENT_INCREASE, SALE_ADJUSTMENT_INCREASE, EXPENSE_ADJUSTMENT_INCREASE, SALE_BAD_DEBT_WRITE_OFF, WORKER_ADVANCE_BAD_DEBT_WRITE_OFF, LOAN_BAD_DEBT_WRITE_OFF})` **−** `Σ signed(source = fund ∧ type ∈ {PURCHASE_ADJUSTMENT_DECREASE, SALE_ADJUSTMENT_DECREASE, EXPENSE_ADJUSTMENT_DECREASE})`
   - **P&L = income − costs**
 - **Deliberately excluded:** Capital Gain, Capital Loss, Consumption are **not** accounting transactions — their value effect flows through inventory value (`stock.inventory_value` / `FinancialPeriod.end_assets`), not P&L.
 - **Reversal handling:** originals **and** reversals are included with the correct sign (reversals negated), so cross-period reversals land in the right period.

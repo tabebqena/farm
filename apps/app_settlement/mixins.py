@@ -69,8 +69,13 @@ class SaleWrittenOffMixin(WrittenOffMixin):
         )
 
 
-class WorkerAdvanceWrittenOffMixin(WrittenOffMixin):
-    """Settlement semantics for a Worker Advance: recovery stops at the remainder."""
+class RepayableWrittenOffMixin(WrittenOffMixin):
+    """Settlement semantics for repayable operations (Worker Advance, Loan).
+
+    Recovery/repayment stops at the non-written-off remainder, and an
+    operation counts as fully repaid once repayments plus write-offs cover
+    the amount actually disbursed.
+    """
 
     @property
     def amount_remaining_to_repay(self):
@@ -79,3 +84,7 @@ class WorkerAdvanceWrittenOffMixin(WrittenOffMixin):
     @property
     def is_fully_repayed(self) -> bool:
         return self.amount_repayed + self.written_off_amount >= self.repayable_amount
+
+
+#: Backwards-compatible alias (the mixin now serves loans as well).
+WorkerAdvanceWrittenOffMixin = RepayableWrittenOffMixin

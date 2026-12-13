@@ -360,6 +360,16 @@ class TransactionType(models.TextChoices):
         _("Worker advance — bad debt write-off"),
     )
 
+    # Source: Creditor (Person or Project) | Destination: Debtor (Person or Project)
+    # Flow: The creditor forgives an unrecoverable loan. No cash moves.
+    # Source balance: No change.
+    # Source receivables: Decrease
+    # Target payables: Decrease
+    LOAN_BAD_DEBT_WRITE_OFF = (
+        "LOAN_BAD_DEBT_WRITE_OFF",
+        _("Loan — bad debt write-off"),
+    )
+
     # --- Stock transfer (non-cash inter-project transfer at cost) ---
     # Source: Destination Project (receiver/payer)
     # Target: Source Project (giver/payee)
@@ -485,6 +495,7 @@ class TransactionType(models.TextChoices):
                 cls.CORRECTION_DEBIT_ISSUANCE,
                 cls.SALE_BAD_DEBT_WRITE_OFF,
                 cls.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
+                cls.LOAN_BAD_DEBT_WRITE_OFF,
                 cls.BIRTH_ISSUANCE,
                 cls.DEATH_ISSUANCE,
                 cls.CONSUMPTION_ISSUANCE,
@@ -564,6 +575,8 @@ def _build_tx_entity_type_map():
         # Bad-debt write-off: project (creditor) → client / worker (debtor)
         T.SALE_BAD_DEBT_WRITE_OFF: (is_project, is_client),
         T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: (is_project, is_worker),
+        # Loan forgiveness: creditor → debtor, any non-virtual entities
+        T.LOAN_BAD_DEBT_WRITE_OFF: (not_virtual, not_virtual),
         # Corrections: system ↔ person/project
         T.CORRECTION_CREDIT_ISSUANCE: (is_system, is_person_or_project),
         T.CORRECTION_CREDIT_PAYMENT: (is_system, is_person_or_project),
@@ -646,6 +659,7 @@ def _build_tx_operation_map():
         T.CONSUMPTION_PAYMENT: Consump,
         T.SALE_BAD_DEBT_WRITE_OFF: Sale,
         T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: WorkerAdv,
+        T.LOAN_BAD_DEBT_WRITE_OFF: Loan,
         T.CORRECTION_CREDIT_ISSUANCE: CorrCr,
         T.CORRECTION_CREDIT_PAYMENT: CorrCr,
         T.CORRECTION_DEBIT_ISSUANCE: CorrDb,

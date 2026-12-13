@@ -40,9 +40,9 @@ from apps.app_transaction.models import TransactionType
 class SettlementKind(models.TextChoices):
     """Closed catalog of supported bad-debt write-off kinds.
 
-    Only financial receivables are in scope. The stock-transfer settlement and
-    loan write-off are deliberately deferred: they need their own direction
-    and P&L treatment and are not part of this narrow scope.
+    Only financial receivables are in scope. The stock-transfer settlement is
+    deliberately deferred: it needs its own direction and P&L treatment and is
+    not part of this scope.
     """
 
     SALE_BAD_DEBT_WRITE_OFF = (
@@ -52,6 +52,10 @@ class SettlementKind(models.TextChoices):
     WORKER_ADVANCE_BAD_DEBT_WRITE_OFF = (
         "ADV_BAD_DEBT",
         _("Worker advance: bad debt write-off"),
+    )
+    LOAN_BAD_DEBT_WRITE_OFF = (
+        "LOAN_BAD_DEBT",
+        _("Loan: bad debt write-off"),
     )
 
 
@@ -63,12 +67,16 @@ _KIND_TRANSACTION_TYPES = {
     SettlementKind.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: (
         TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF
     ),
+    SettlementKind.LOAN_BAD_DEBT_WRITE_OFF: (
+        TransactionType.LOAN_BAD_DEBT_WRITE_OFF
+    ),
 }
 
 #: The parent operation type each kind may settle.
 _KIND_OPERATION_TYPES = {
     SettlementKind.SALE_BAD_DEBT_WRITE_OFF: OperationType.SALE,
     SettlementKind.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: OperationType.WORKER_ADVANCE,
+    SettlementKind.LOAN_BAD_DEBT_WRITE_OFF: OperationType.LOAN,
 }
 
 
@@ -91,7 +99,7 @@ class ObligationSettlement(
     """A bad-debt write-off against one operation's collectible obligation.
 
     The settlement writes exactly one non-cash transaction from the creditor
-    (the project) to the debtor (client / worker), reducing the creditor's
+    to the debtor (client / worker / loan debtor), reducing the creditor's
     receivables and the debtor's payables by ``amount``. It never moves cash
     and never changes the operation's declared amount.
     """
@@ -145,10 +153,10 @@ class ObligationSettlement(
 
     @property
     def payment_source_fund(self):
-        """The creditor fund that owned the receivable (the project)."""
+        """The creditor fund that owned the receivable."""
         op = self._cast_operation()
         # Sale: source=client (debtor), destination=project (creditor).
-        # Worker advance: source=project (creditor), destination=worker (debtor).
+        # Worker advance / loan: source=creditor, destination=debtor.
         return op.destination if self.is_sale_write_off else op.source
 
     @property

@@ -77,6 +77,7 @@ def _profit_loss_cost_types():
             # Bad-debt write-off: a realized loss on the project (source side).
             TransactionType.SALE_BAD_DEBT_WRITE_OFF,
             TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
+            TransactionType.LOAN_BAD_DEBT_WRITE_OFF,
             TransactionType.STOCK_TRANSFER_ISSUANCE,  # receiver = payer
         ],
         [
@@ -630,6 +631,7 @@ class Entity(ImmutableMixin, BaseModel):
             # Bad-debt write-off: the debtor's obligation is extinguished.
             T.SALE_BAD_DEBT_WRITE_OFF,
             T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
+            T.LOAN_BAD_DEBT_WRITE_OFF,
         ]
         return (
             self._tx_sum_excluding_reversed("outgoing", increase_as_source, dt)
@@ -650,6 +652,7 @@ class Entity(ImmutableMixin, BaseModel):
             # Bad-debt write-off: the creditor's receivable is extinguished.
             T.SALE_BAD_DEBT_WRITE_OFF,
             T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
+            T.LOAN_BAD_DEBT_WRITE_OFF,
         ]
         increase_as_target = [
             T.PURCHASE_ISSUANCE,

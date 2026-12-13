@@ -11,10 +11,11 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.app_entity.models import EntityType
 from apps.app_operation.models.operation import Operation, RepayableTransactionMixin
+from apps.app_settlement.mixins import RepayableWrittenOffMixin
 from apps.app_transaction.transaction_type import TransactionType
 
 
-class LoanOperation(RepayableTransactionMixin, Operation):
+class LoanOperation(RepayableWrittenOffMixin, RepayableTransactionMixin, Operation):
     """Concrete operation proxy for a loan.
 
     Records an amount lent by one entity to another and tracks the outstanding

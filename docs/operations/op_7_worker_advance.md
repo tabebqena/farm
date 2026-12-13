@@ -40,7 +40,7 @@
 | `check_balance_on_payment` | `False` | balance enforced in proxy `clean_on_create()` at create, not per payment (metadata/date edits do not re-check it) |
 | `has_category` | `False` | no financial category |
 | `has_repayment` / `repayment_label` | `True` / `"Advance Repayment"` | repay action present |
-| Bad-debt write-off | `WorkerAdvanceWrittenOffMixin` | the recoverable remainder = disbursed − repaid − written off; see [`settlement.md`](../features/settlement.md) |
+| Bad-debt write-off | `RepayableWrittenOffMixin` (shared with Loan) | the recoverable remainder = disbursed − repaid − written off; see [`settlement.md`](../features/settlement.md) |
 | `has_invoice` | `False` | no invoice items / no inventory movements |
 | `creates_assets` | `False` | no asset creation |
 
