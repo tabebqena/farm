@@ -365,6 +365,12 @@ body {
 /* ================================================================
    Utilities
    ================================================================ */
+/* Bootstrap 5 has no min-width utility; templates use this (a Tailwind
+   habit) to let flex children shrink and truncate instead of overflowing. */
+.min-w-0 {
+    min-width: 0;
+}
+
 .ls-wide {
     letter-spacing: 0.05em;
 }

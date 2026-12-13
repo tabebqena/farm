@@ -62,7 +62,13 @@ class TraceDetailView(LoginRequiredMixin, DetailView):
         saves = list(self.object.saves.select_related("actor").order_by("pk"))
         context["all_saves"] = saves
         context["derived_saves"] = [save for save in saves if save.is_derived]
-        context["payload_items"] = sorted((self.object.payload or {}).items())
+        # Payload values are scalars for ordinary fields but lists for
+        # multi-value fields (a QueryDict in another life). Normalise to lists
+        # so the template loops once per field, not once per character.
+        context["payload_items"] = [
+            (key, value if isinstance(value, (list, tuple)) else [value])
+            for key, value in sorted((self.object.payload or {}).items())
+        ]
         return context
 
 

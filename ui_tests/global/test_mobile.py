@@ -14,21 +14,32 @@ Run serially (the UI suite is not parallel-safe), e.g.::
 
     .venv/bin/python manage.py test ui_tests.global.test_mobile --keepdb
 """
+import os
+import re
 from datetime import date
 from decimal import Decimal
 
 from selenium.webdriver.common.by import By
 
+from django.urls import reverse
+
+from apps.app_audit.models import ActionTrace, SaveKind, SaveLog, TraceStatus
+from apps.app_entity.models.category import FinancialCategoriesEntitiesRelations
+from apps.app_note.models import Note, NoteScope, NoteVisibility
 from apps.app_operation.models.operation_type import OperationType
+from apps.app_operation.models.period import FinancialPeriod
 from apps.app_operation.models.proxies import CashWithdrawalOperation, LoanOperation
+from apps.app_transaction.models import Transaction
 from ui_tests.base import (
     MOBILE_VIEWPORT,
+    SCREENSHOTS_DIR,
     UiTestCase,
     inject_person_fund,
     make_person,
     make_worker,
 )
 from ui_tests.operations.helpers import (
+    make_category,
     make_moved_product,
     make_product_template,
 )
@@ -41,7 +52,6 @@ class MobileLayoutUiTests(UiTestCase):
     # baseline is explicit and nothing is silently forgiven; each entry moves
     # into ``PAGES`` when its phase lands.
     KNOWN_OVERFLOW = {
-        "entity list": "Phase 3b — entity_list.html card header flex row",
         "create operation form": "Phase 3d — generic_form.html footer buttons",
         "expense create form": "Phase 3d — generic_form.html footer buttons",
         "birth form": "Phase 3d — generic_form.html footer buttons",
@@ -51,16 +61,30 @@ class MobileLayoutUiTests(UiTestCase):
     PAGES = [
         ("entity list", "entity_list", ()),
         ("entity detail", "entity_detail", ("__project__",)),
+        ("add note form", "note_create", ()),
+        ("profile edit", "profile_edit", ()),
         ("operation list", "operation_list_view", ("__project__",)),
         ("all operations", "all_operations_list_view", ()),
         ("operation detail", "operation_detail_view", ("__operation__",)),
+        ("payment transactions", "entity_payment_transactions_list", ("__project__",)),
+        ("payables", "entity_payables_list", ("__project__",)),
+        ("receivables", "entity_receivables_list", ("__project__",)),
+        ("transaction detail", "transaction_detail", ("__transaction__",)),
         ("period list", "period_list_view", ("__project__",)),
+        ("period detail", "period_detail_view", ("__period__",)),
+        ("period ledger", "period_ledger_view", ("__period__",)),
         ("reports hub", "report_hub", ("__project__",)),
         ("balance sheet", "balance_sheet", ("__project__",)),
         ("notes", "note_list", ()),
         ("profile", "profile", ()),
         ("change password", "password_change", ()),
         ("audit activity", "audit_activity", ()),
+        ("audit trace", "audit_trace_detail", ("__trace__",)),
+        (
+            "audit record history",
+            "audit_record_history",
+            ("app_entity", "entity", "__project_str__"),
+        ),
         ("create operation form", "operation_create_view", ("__project__", "cash-withdrawal")),
         ("expense create form", "expense_create_view", ("__project__",)),
         ("birth form", "birth_create_view", ("__project__",)),
@@ -69,8 +93,14 @@ class MobileLayoutUiTests(UiTestCase):
         ("stock history", "stock_history", ("__project__",)),
         ("product detail", "product_detail", ("__product__",)),
         ("product template detail", "product_template_detail", ("__template__",)),
+        ("product templates list", "entity_product_templates_list", ("__project__",)),
         ("adjustments list", "adjustments_list_view", ("__project__",)),
         ("invoice items", "invoice_items_list_view", ("__purchase__",)),
+        (
+            "category relation detail",
+            "category_relation_detail_view",
+            ("__category_relation__",),
+        ),
     ]
 
     def setUp(self):
@@ -122,6 +152,47 @@ class MobileLayoutUiTests(UiTestCase):
         )
         self.loan.save()
 
+        Note.objects.create(
+            title="Feed delivery follow-up",
+            body="The feed supplier promised delivery before the weekend. " * 8,
+            scope=NoteScope.APP,
+            visibility=NoteVisibility.VISIBLE,
+            author=self.officer,
+        )
+
+        self.period = FinancialPeriod.objects.filter(entity=self.project).first()
+        if self.period is None:
+            self.period = FinancialPeriod(
+                entity=self.project, start_date=date(2026, 1, 1)
+            )
+            self.period.save()
+
+        self.trace = ActionTrace.objects.create(
+            actor=self.officer,
+            method="POST",
+            path="/en/entities/",
+            action="Created entity",
+            status=TraceStatus.SUCCESS,
+            payload={"name": self.project.name, "amount": "150.00"},
+        )
+        SaveLog.objects.create(
+            trace=self.trace,
+            actor=self.officer,
+            app_label="app_entity",
+            model="entity",
+            object_id=str(self.project.pk),
+            object_repr=self.project.name,
+            kind=SaveKind.CREATE,
+            new_shape={"name": self.project.name},
+        )
+
+        self.transaction = Transaction.objects.first()
+
+        category = make_category(self.project, "Feed")
+        self.category_relation = FinancialCategoriesEntitiesRelations.objects.get(
+            entity=self.project, category=category
+        )
+
         self.template = make_product_template(
             self.project, name="Feed Mix Premium"
         )
@@ -142,6 +213,11 @@ class MobileLayoutUiTests(UiTestCase):
             "__template__": self.template.pk,
             "__purchase__": self.purchase.pk,
             "__purchase_detail__": self.purchase.pk,
+            "__period__": self.period.pk,
+            "__trace__": self.trace.pk,
+            "__transaction__": self.transaction.pk,
+            "__category_relation__": self.category_relation.pk,
+            "__project_str__": str(self.project.pk),
         }
         return tuple(lookup.get(a, a) for a in args)
 
@@ -155,7 +231,23 @@ class MobileLayoutUiTests(UiTestCase):
         self.login_as_officer()
         for label, name, args in self.PAGES:
             with self.subTest(page=label):
-                self.goto(name, *self._args(args))
+                resolved = self._args(args)
+                self.goto(name, *resolved)
+                # A redirect or a 500 would also "fit" the viewport; make sure
+                # the page under test is actually the one rendered.
+                self.assertIn(
+                    reverse(name, args=resolved),
+                    self.driver.current_url,
+                    f"{label} redirected away from its route",
+                )
+                body = self.driver.find_element(By.TAG_NAME, "body").text
+                self.assertNotIn("Traceback", body, f"{label} rendered an error page")
+                self.assertNotIn("Server Error", body, f"{label} rendered a 500 page")
+                if os.environ.get("FARM_UI_CAPTURE_MOBILE"):
+                    slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+                    self.driver.save_screenshot(
+                        str(SCREENSHOTS_DIR / f"mobile_{slug}.png")
+                    )
                 if label in self.KNOWN_OVERFLOW:
                     # Documented debt, owned by a later phase.
                     continue

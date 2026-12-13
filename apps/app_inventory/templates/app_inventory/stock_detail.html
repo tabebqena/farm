@@ -33,7 +33,7 @@
     {# Live Stock — the single, paginated per-product display             #}
     {# ------------------------------------------------------------------ #}
     <div class="card shadow-sm mb-4">
-      <div class="card-header fw-bold d-flex justify-content-between align-items-center">
+      <div class="card-header fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>{% trans 'Live Stock' %}</span>
         <span class="badge bg-success rounded-pill">{{ paginator.count }}</span>
       </div>
@@ -86,7 +86,7 @@
         {% for entry in physically_present_products %}
           {% with p=entry.product tmpl=entry.product.product_template %}
             <div class="card shadow-sm mb-3">
-              <div class="card-header d-flex justify-content-between align-items-center bg-white">
+              <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 bg-white">
                 <span class="fw-bold">{{ tmpl.name }}</span>
                 <span class="badge bg-secondary">{{ tmpl.get_nature_display }}</span>
               </div>

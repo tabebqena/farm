@@ -1,6 +1,7 @@
-# Mobile-friendly pass — Phases 0–2
+# Mobile-friendly pass — Phases 0–3c
 
-Status: **Phases 0, 1 and 2 implemented** (2026-12-12). Phases 3–6 remain.
+Status: **Phases 0, 1, 2 and 3a–3c implemented** (2026-12-13).
+Remaining: 3d (forms/wizards), 3e (reports/dense tables), 4–6.
 
 ## Goal and acceptance criteria
 
@@ -110,7 +111,6 @@ above (rendering unchanged on desktop).
 
 | Page | Owner |
 |---|---|
-| Entity list card header (7px) | Phase 3b |
 | Generic form footer buttons — create operation, expense and birth forms (25–97px) | Phase 3d |
 
 ## Phase 2 — shared components (implemented)
@@ -153,6 +153,48 @@ Fixed once in the reusable pieces instead of per page.
   green.
 - Existing desktop UI tests still green; `manage.py check` clean.
 
+## Phase 3a–3c — auth, lists and detail pages (implemented)
+
+The coverage net now loads every page in these groups on a phone **and**
+asserts it actually rendered: the final URL must still be the requested route
+(no silent redirect) and the body may not be a 500 page. That matters because
+a redirect or error page would otherwise "fit" the viewport.
+
+- **3a — auth/simple**: login, password change/done, profile, profile edit,
+  notes list and the add-note form.
+- **3b — lists**: entity list, operation list, all-operations list, period
+  list, payment transactions, payables, receivables, adjustments, invoice
+  items, product-template list.
+- **3c — details**: entity detail, operation detail (loan and purchase),
+  transaction detail, period detail and ledger, audit activity/trace/record
+  history, product/stock/template detail, category relation detail, reports
+  hub/balance sheet.
+
+Fixes made in this sweep:
+
+- **`.min-w-0` utility**: seven templates used the Tailwind name, which
+  Bootstrap does not define, so flex children could not shrink. Defining it
+  removed the entity-list overflow and fixed truncation in entity detail,
+  operation detail, note cards and the entity/fund prompt cards.
+- **Audit trace payload**: `payload_items` was `sorted(payload.items())`, and
+  the template loops `{% for value in values %}`. A scalar string therefore
+  rendered one `<div>` per character, collapsing the value column. The view
+  now normalises scalars to single-item lists (multi-value fields keep their
+  lists), with a regression test.
+- **Transaction detail**: the "Flow Direction" row and the source → target row
+  wrap instead of the badge overlapping its label.
+- **Operation action bar**: the header row wraps, and the grace-window delete
+  form grows to fill the row so its reason input is not a narrow island
+  between icon buttons.
+
+### Phase 3a–3c verification
+
+- `ui_tests.global.test_mobile` covers 34 routes (see `PAGES`), now with route
+  and error-page assertions plus an opt-in screenshot mode
+  (`FARM_UI_CAPTURE_MOBILE=1`, writes `test_screenshots/mobile_*.png`).
+- Audit views suite green, including the new payload regression test.
+- Existing desktop UI tests stay green.
+
 ## How to run the mobile suite
 
 ```bash
@@ -169,8 +211,11 @@ FARM_UI_CHROME_PROFILE="$HOME/snap/chromium/common/oc-profile" \
 
 ## Remaining work
 
-- **Phase 3** — page sweeps: auth/list pages, detail pages, forms and wizards
-  (highest risk), report/table conversion via `_report_styles.html`.
+- **Phase 3d** — forms and wizards: generic form footer, sale/purchase wizards
+  and add-item pages, payment/repayment and adjustment forms, the
+  inventory-movement `<table>` form, quick-consume, project-setup wizard.
+- **Phase 3e** — reports and dense tables via `_report_styles.html`
+  (5 unwrapped report tables, print CSS preserved).
 - **Phase 4** — remaining JS/touch interactions (formset cloned rows,
   note-collapse targets).
 - **Phase 5** — re-verify every page in Arabic RTL.

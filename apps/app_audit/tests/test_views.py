@@ -52,6 +52,24 @@ class AuditViewTests(TestCase):
         self.assertContains(response, "100")
         self.assertContains(response, "AUTO_ISSUANCE")
 
+    def test_trace_detail_scalar_payload_renders_once(self):
+        """A scalar payload value is one cell value, not one per character."""
+        trace = ActionTrace.objects.create(
+            actor=self.user,
+            method="POST",
+            path="/entities/",
+            action="scalar_payload",
+            payload={"name": "UI Test Farm", "amount": "150.00"},
+        )
+        response = self.client.get(
+            reverse("audit_trace_detail", args=[trace.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["payload_items"],
+            [("amount", ["150.00"]), ("name", ["UI Test Farm"])],
+        )
+
     def test_record_history(self):
         response = self.client.get(
             reverse("audit_record_history", args=["app_operation", "operation", "7"])

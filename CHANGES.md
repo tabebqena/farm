@@ -15,6 +15,33 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — Mobile-friendly list and detail pages
+
+Phases 3a–3c of the mobile-friendly pass: auth/simple pages, lists, and
+detail pages now render and behave on a phone.
+
+### Added
+- Mobile coverage for 35 routes, with assertions that each page actually
+  rendered (no redirect, no 500) — a redirect secretly "fits" any viewport.
+  Opt-in screenshots via `FARM_UI_CAPTURE_MOBILE=1`.
+- Regression test for the audit trace payload rendering.
+
+### Fixed
+- `.min-w-0` was used in seven templates but never defined (Bootstrap has no
+  such utility), so flex children could not shrink. Defining it removes the
+  entity-list overflow and fixes truncation in entity detail, operation
+  detail, note cards and the entity/fund prompt cards.
+- [Audit trace](apps/app_audit/views.py): scalar payload values were iterated
+  character by character, collapsing the value column to one letter per line.
+  The view now normalises scalars to single-item lists.
+- [Transaction detail](apps/app_transaction/templates/app_transaction/transaction_detail.html):
+  the flow-direction row wraps instead of the type badge overlapping its label.
+- [Operation action bar](apps/app_operation/templates/app_operation/snippets/address_bar.html):
+  the header wraps and the grace-window delete form fills the row, so its
+  reason input is usable on a phone.
+
+---
+
 ## 2026-12-12 — Mobile-friendly shared components
 
 Phase 2 of the mobile-friendly pass: the reusable pieces now behave on a
