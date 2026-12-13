@@ -351,7 +351,11 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
         recovered = self._incoming_tx_sum(
             [TransactionType.WORKER_ADVANCE_REPAYMENT], self.end_date
         )
-        return paid - recovered
+        # An unrecoverable advance written off is no longer an asset.
+        written_off = self._outgoing_tx_sum(
+            [TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF], self.end_date
+        )
+        return paid - recovered - written_off
 
     @property
     def end_assets(self) -> Optional[Decimal]:
@@ -407,7 +411,11 @@ class FinancialPeriod(ImmutableMixin, BaseModel):
         repaid = self._outgoing_tx_sum(
             [TransactionType.WORKER_ADVANCE_REPAYMENT], self.end_date
         )
-        return received - repaid
+        # A written-off advance no longer represents an obligation of the worker.
+        written_off = self._incoming_tx_sum(
+            [TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF], self.end_date
+        )
+        return received - repaid - written_off
 
     @property
     def end_liabilities(self) -> Decimal:

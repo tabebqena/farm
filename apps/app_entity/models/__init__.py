@@ -74,6 +74,9 @@ def _profit_loss_cost_types():
             TransactionType.PURCHASE_ADJUSTMENT_INCREASE,
             TransactionType.SALE_ADJUSTMENT_INCREASE,  # project as client
             TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
+            # Bad-debt write-off: a realized loss on the project (source side).
+            TransactionType.SALE_BAD_DEBT_WRITE_OFF,
+            TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
             TransactionType.STOCK_TRANSFER_ISSUANCE,  # receiver = payer
         ],
         [
@@ -90,17 +93,23 @@ def _fund_transaction_sum(fund, *, direction, types, tx_valid):
     ``direction`` is ``"target"`` (the fund receives → income) or ``"source"``
     (the fund pays → cost). Reversal transactions are negated so cross-period
     reversals land in the correct period with the correct sign.
+
+    A reversal counter-transaction swaps source and target, so it is matched
+    on **either** side of the fund and subtracted; matching it on the original
+    direction alone would leave the original's amount uncancelled.
     """
-    from django.db.models import Case, F, Sum, When
+    from django.db.models import Case, F, Q, Sum, When
 
     from apps.app_transaction.models import Transaction
 
+    original = Q(reversal_of__isnull=True, **{direction: fund})
+    reversal = Q(reversal_of__isnull=False) & (
+        Q(source=fund) | Q(target=fund)
+    )
     return (
-        Transaction.objects.filter(
-            **{direction: fund},
-            type__in=types,
-            **tx_valid,
-        ).aggregate(
+        Transaction.objects.filter(type__in=types, **tx_valid)
+        .filter(original | reversal)
+        .aggregate(
             total=Sum(
                 Case(
                     When(reversal_of__isnull=False, then=-F("amount")),
@@ -618,6 +627,9 @@ class Entity(ImmutableMixin, BaseModel):
             T.PURCHASE_ADJUSTMENT_DECREASE,
             T.SALE_ADJUSTMENT_DECREASE,
             T.EXPENSE_ADJUSTMENT_DECREASE,
+            # Bad-debt write-off: the debtor's obligation is extinguished.
+            T.SALE_BAD_DEBT_WRITE_OFF,
+            T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
         ]
         return (
             self._tx_sum_excluding_reversed("outgoing", increase_as_source, dt)
@@ -635,6 +647,9 @@ class Entity(ImmutableMixin, BaseModel):
             T.PURCHASE_ADJUSTMENT_DECREASE,
             T.SALE_ADJUSTMENT_DECREASE,
             T.EXPENSE_ADJUSTMENT_DECREASE,
+            # Bad-debt write-off: the creditor's receivable is extinguished.
+            T.SALE_BAD_DEBT_WRITE_OFF,
+            T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
         ]
         increase_as_target = [
             T.PURCHASE_ISSUANCE,

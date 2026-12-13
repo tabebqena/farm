@@ -97,6 +97,14 @@
           </td>
           <td class="py-3 text-end fw-bold fs-5 pe-3">{{ operation.amount_repayed|money }}</td>
         </tr>
+        {% if operation.written_off_amount %}
+          <tr>
+            <td class="ps-3 py-2 text-muted small fw-semibold">
+              <i class="bi bi-slash-circle me-1"></i>{% trans 'Written off (uncollectible)' %}
+            </td>
+            <td class="py-2 text-end fw-semibold text-danger pe-3">-{{ operation.written_off_amount|money }}</td>
+          </tr>
+        {% endif %}
         {% if operation.is_overpaid_repayed %}
           <tr>
             <td class="ps-3 py-2 text-muted small fw-semibold">

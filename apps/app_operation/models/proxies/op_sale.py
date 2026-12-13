@@ -14,10 +14,11 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
 from apps.app_operation.models.operation import AdjustableTransactionMixin, Operation
+from apps.app_settlement.mixins import SaleWrittenOffMixin
 from apps.app_transaction.transaction_type import TransactionType
 
 
-class SaleOperation(AdjustableTransactionMixin, Operation):
+class SaleOperation(SaleWrittenOffMixin, AdjustableTransactionMixin, Operation):
     """Concrete operation proxy for a sale.
 
     Records stock sold to a client: it validates the invoice items, dispatches

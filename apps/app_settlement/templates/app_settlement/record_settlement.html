@@ -1,0 +1,93 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load money %}
+{% load l10n %}
+
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-12 col-sm-10 col-md-7 col-lg-5">
+      <div class="card border-danger shadow-sm">
+        <div class="card-header bg-danger text-white">
+          <h5 class="mb-0">
+            <i class="bi bi-slash-circle me-1"></i>
+            {% trans 'Write off uncollectible amount' %}
+          </h5>
+        </div>
+        <div class="card-body">
+          <div class="mb-4">
+            <label class="text-muted small d-block">{% trans 'Operation' %}</label>
+            <span class="fw-bold">{{ operation.get_operation_type_display }} #{{ operation.pk }}</span>
+            <small class="text-muted d-block">{{ operation.description }}</small>
+          </div>
+
+          <div class="card bg-light mb-4 border-0">
+            <div class="card-body py-3">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="text-muted small">{% trans 'Collectible remainder' %}</span>
+                <span class="fw-bold font-monospace fs-5">{{ remaining|money }}</span>
+              </div>
+              <small class="text-muted d-block">
+                {% trans 'The declared amount is not changed by a write-off; only the collectible balance is extinguished.' %}
+              </small>
+            </div>
+          </div>
+
+          {% if form.non_field_errors %}
+            <div class="alert alert-danger">
+              {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+            </div>
+          {% endif %}
+
+          <form method="post" novalidate>
+            {% csrf_token %}
+
+            <div class="mb-3">
+              <label for="{{ form.amount.id_for_label }}" class="form-label fw-bold">
+                {{ form.amount.label }} <span class="text-danger">*</span>
+              </label>
+              <div class="input-group">
+                <span class="input-group-text">{{ currency }}</span>
+                {{ form.amount }}
+              </div>
+              {% if form.amount.errors %}
+                <div class="small text-danger mt-1">{{ form.amount.errors.0 }}</div>
+              {% endif %}
+            </div>
+
+            <div class="mb-3">
+              <label for="{{ form.reason.id_for_label }}" class="form-label fw-bold">
+                {{ form.reason.label }} <span class="text-danger">*</span>
+              </label>
+              {{ form.reason }}
+              {% if form.reason.errors %}
+                <div class="small text-danger mt-1">{{ form.reason.errors.0 }}</div>
+              {% endif %}
+              <small class="text-muted d-block mt-1">
+                {% trans 'Required for the audit trail: why the amount cannot be collected.' %}
+              </small>
+            </div>
+
+            <div class="mb-3">
+              <label for="{{ form.date.id_for_label }}" class="form-label fw-bold">
+                {{ form.date.label }} <span class="text-danger">*</span>
+              </label>
+              {{ form.date }}
+              {% if form.date.errors %}
+                <div class="small text-danger mt-1">{{ form.date.errors.0 }}</div>
+              {% endif %}
+            </div>
+
+            <div class="d-grid gap-2">
+              <button type="submit" class="btn btn-danger btn-lg">
+                <i class="bi bi-slash-circle me-2"></i>{% trans 'Record write-off' %}
+              </button>
+              <a href="{% url 'operation_detail_view' operation.pk %}" class="btn btn-link text-muted">
+                {% trans 'Cancel' %}
+              </a>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}

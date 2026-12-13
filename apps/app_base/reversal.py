@@ -19,6 +19,7 @@ _ALREADY_REVERSED = {
     "item_adjustment": _("This item adjustment has already been reversed."),
     "operation": _("This operation has already been reversed."),
     "transaction": _("This transaction has already been reversed."),
+    "settlement": _("This write-off has already been reversed."),
 }
 
 _IS_REVERSAL = {
@@ -28,6 +29,7 @@ _IS_REVERSAL = {
     ),
     "operation": _("This operation is a reversal (You can't reverse it)."),
     "transaction": _("This transaction is a reversal (You can't reverse it)."),
+    "settlement": _("This write-off is a reversal (you can't reverse it)."),
 }
 
 

@@ -339,6 +339,27 @@ class TransactionType(models.TextChoices):
     # Source payables: None
     CORRECTION_DEBIT_PAYMENT = ("CORRECTION_DEBIT_PAYMENT", _("Correction debit — payment"))
 
+    # --- Bad-debt write-off (non-cash obligation extinguishment) ---
+    # Source: Project (creditor) | Destination: Client (debtor)
+    # Flow: The project writes off an uncollectible sale receivable. No cash moves.
+    # Source balance: No change.
+    # Source receivables: Decrease
+    # Target payables: Decrease
+    SALE_BAD_DEBT_WRITE_OFF = (
+        "SALE_BAD_DEBT_WRITE_OFF",
+        _("Sale — bad debt write-off"),
+    )
+
+    # Source: Project (creditor) | Destination: Worker (debtor)
+    # Flow: The project writes off an unrecoverable worker advance. No cash moves.
+    # Source balance: No change.
+    # Source receivables: Decrease
+    # Target payables: Decrease
+    WORKER_ADVANCE_BAD_DEBT_WRITE_OFF = (
+        "WORKER_ADVANCE_BAD_DEBT_WRITE_OFF",
+        _("Worker advance — bad debt write-off"),
+    )
+
     # --- Stock transfer (non-cash inter-project transfer at cost) ---
     # Source: Destination Project (receiver/payer)
     # Target: Source Project (giver/payee)
@@ -462,6 +483,8 @@ class TransactionType(models.TextChoices):
                 cls.INTERNAL_TRANSFER_ISSUANCE,
                 cls.CORRECTION_CREDIT_ISSUANCE,
                 cls.CORRECTION_DEBIT_ISSUANCE,
+                cls.SALE_BAD_DEBT_WRITE_OFF,
+                cls.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
                 cls.BIRTH_ISSUANCE,
                 cls.DEATH_ISSUANCE,
                 cls.CONSUMPTION_ISSUANCE,
@@ -538,6 +561,9 @@ def _build_tx_entity_type_map():
         # Consumption: project → system
         T.CONSUMPTION_ISSUANCE: (is_project, is_system),
         T.CONSUMPTION_PAYMENT: (is_project, is_system),
+        # Bad-debt write-off: project (creditor) → client / worker (debtor)
+        T.SALE_BAD_DEBT_WRITE_OFF: (is_project, is_client),
+        T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: (is_project, is_worker),
         # Corrections: system ↔ person/project
         T.CORRECTION_CREDIT_ISSUANCE: (is_system, is_person_or_project),
         T.CORRECTION_CREDIT_PAYMENT: (is_system, is_person_or_project),
@@ -618,6 +644,8 @@ def _build_tx_operation_map():
         T.DEATH_PAYMENT: Death,
         T.CONSUMPTION_ISSUANCE: Consump,
         T.CONSUMPTION_PAYMENT: Consump,
+        T.SALE_BAD_DEBT_WRITE_OFF: Sale,
+        T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: WorkerAdv,
         T.CORRECTION_CREDIT_ISSUANCE: CorrCr,
         T.CORRECTION_CREDIT_PAYMENT: CorrCr,
         T.CORRECTION_DEBIT_ISSUANCE: CorrDb,

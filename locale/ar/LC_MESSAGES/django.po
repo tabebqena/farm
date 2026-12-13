@@ -8855,3 +8855,143 @@ msgstr "تم تحديث كلمة المرور بنجاح."
 #: templates/registration/password_change_form.html:13
 msgid "Enter your current password, then choose a new one."
 msgstr "أدخل كلمة المرور الحالية ثم اختر كلمة مرور جديدة."
+
+#: apps/app_settlement/models.py
+msgid "Sale — bad debt write-off"
+msgstr "بيع — شطب ديون معدومة"
+
+#: apps/app_settlement/models.py
+msgid "Worker advance — bad debt write-off"
+msgstr "سلفة عامل — شطب ديون معدومة"
+
+#: apps/app_settlement/models.py
+msgid "Sale: bad debt write-off"
+msgstr "بيع: شطب ديون معدومة"
+
+#: apps/app_settlement/models.py
+msgid "Worker advance: bad debt write-off"
+msgstr "سلفة عامل: شطب ديون معدومة"
+
+#: apps/app_settlement/models.py
+msgid "bad-debt write-off"
+msgstr "شطب ديون معدومة"
+
+#: apps/app_settlement/models.py
+msgid "bad-debt write-offs"
+msgstr "شطوب ديون معدومة"
+
+#: apps/app_settlement/models.py
+msgid "Unknown write-off kind."
+msgstr "نوع شطب غير معروف."
+
+#: apps/app_settlement/models.py
+msgid "A write-off must reference the operation it settles."
+msgstr "يجب أن يشير إعدام المستحق إلى العملية التي يسوّيها."
+
+#: apps/app_settlement/models.py
+msgid "This write-off kind does not match the operation type (%(operation_type)s)."
+msgstr "نوع الشطب لا يطابق نوع العملية (%(operation_type)s)."
+
+#: apps/app_settlement/models.py
+msgid "Cannot write off a reversed or reversal operation."
+msgstr "لا يمكن شطب عملية معكوسة أو عملية عكس."
+
+#: apps/app_settlement/models.py
+msgid "Cannot record a write-off dated within a closed financial period."
+msgstr "لا يمكن تسجيل شطب بتاريخ يقع داخل فترة مالية مغلقة."
+
+#: apps/app_settlement/models.py
+msgid "The write-off amount (%(amount)s) exceeds the remaining collectible amount (%(remaining)s)."
+msgstr "مبلغ الشطب (%(amount)s) يتجاوز المتبقي القابل للتحصيل (%(remaining)s)."
+
+#: apps/app_settlement/mixins.py
+msgid "Cannot reverse this operation while it has an active bad-debt write-off. Reverse the write-off first."
+msgstr "لا يمكن عكس هذه العملية طالما يوجد شطب ديون معدومة نشط. اعكس الشطب أولاً."
+
+#: apps/app_settlement/forms.py
+msgid "Why is this amount uncollectible? (e.g. worker left, client defaulted, debtor insolvent)"
+msgstr "لماذا هذا المبلغ غير قابل للتحصيل؟ (مثل: ترك العامل العمل، تعثر العميل، إعسار المدين)"
+
+#: apps/app_settlement/views.py
+msgid "This operation type does not support bad-debt write-offs."
+msgstr "هذا النوع من العمليات لا يدعم شطب الديون المعدومة."
+
+#: apps/app_settlement/views.py
+msgid "There is no collectible amount left to write off."
+msgstr "لا يوجد مبلغ متبقٍّ قابل للتحصيل لشطبه."
+
+#: apps/app_settlement/views.py
+msgid "Bad-debt write-off of %(amount)s recorded for operation #%(pk)s."
+msgstr "تم تسجيل شطب ديون معدومة بمبلغ %(amount)s للعملية رقم %(pk)s."
+
+#: apps/app_settlement/views.py
+msgid "Bad-debt write-off reversed successfully."
+msgstr "تم عكس شطب الديون المعدومة بنجاح."
+
+#: apps/app_base/reversal.py
+msgid "This write-off has already been reversed."
+msgstr "تم عكس هذا الشطب بالفعل."
+
+#: apps/app_base/reversal.py
+msgid "This write-off is a reversal (you can't reverse it)."
+msgstr "هذا الشطب هو قيد عكس (لا يمكن عكسه)."
+
+#: apps/app_operation/models/operation.py
+msgid "Cannot delete: the operation has bad-debt write-offs."
+msgstr "لا يمكن الحذف: للعملية شطوب ديون معدومة."
+
+#: apps/app_settlement/templates/app_settlement/record_settlement.html
+msgid "Write off uncollectible amount"
+msgstr "شطب مبلغ غير قابل للتحصيل"
+
+#: apps/app_settlement/templates/app_settlement/record_settlement.html
+msgid "Collectible remainder"
+msgstr "المتبقي القابل للتحصيل"
+
+#: apps/app_settlement/templates/app_settlement/record_settlement.html
+msgid "The declared amount is not changed by a write-off; only the collectible balance is extinguished."
+msgstr "الشطب لا يغيّر المبلغ المعلن؛ بل يُعدم الرصيد القابل للتحصيل فقط."
+
+#: apps/app_settlement/templates/app_settlement/record_settlement.html
+msgid "Required for the audit trail: why the amount cannot be collected."
+msgstr "مطلوب لسجل التدقيق: سبب عدم إمكانية تحصيل المبلغ."
+
+#: apps/app_settlement/templates/app_settlement/record_settlement.html
+msgid "Record write-off"
+msgstr "تسجيل الشطب"
+
+#: apps/app_settlement/templates/app_settlement/reverse_settlement.html
+msgid "Reverse write-off"
+msgstr "عكس الشطب"
+
+#: apps/app_settlement/templates/app_settlement/reverse_settlement.html
+msgid "This reverses the write-off and creates a counter-transaction; the collectible amount returns."
+msgstr "هذا يعكس الشطب وينشئ قيداً معاكساً؛ ويعود المبلغ قابلاً للتحصيل."
+
+#: apps/app_settlement/templates/app_settlement/reverse_settlement.html
+msgid "Write-off kind:"
+msgstr "نوع الشطب:"
+
+#: apps/app_settlement/templates/app_settlement/reverse_settlement.html
+msgid "Debt Recovered"
+msgstr "استُوفي الدين"
+
+#: apps/app_settlement/templates/app_settlement/reverse_settlement.html
+msgid "Keep write-off & Go Back"
+msgstr "الإبقاء على الشطب والعودة"
+
+#: apps/app_settlement/templates/app_settlement/snippets/operation_settlements.html
+msgid "Bad-debt write-offs"
+msgstr "شطوب الديون المعدومة"
+
+#: apps/app_settlement/templates/app_settlement/snippets/operation_settlements.html
+msgid "Write off uncollectible"
+msgstr "شطب مستحق غير قابل للتحصيل"
+
+#: apps/app_settlement/templates/app_settlement/snippets/operation_settlements.html
+msgid "No amounts have been written off for this operation."
+msgstr "لم يتم شطب أي مبالغ لهذه العملية."
+
+#: apps/app_operation/templates/app_operation/snippets/detail/invoice_settlement_summary.html
+msgid "Written off (uncollectible)"
+msgstr "المشطوب (ديون معدومة)"

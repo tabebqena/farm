@@ -25,3 +25,4 @@ Organized by topic for easy navigation.
 - **[Features](features/)** - Feature specifications
   - [Operation export](features/operation_export.md) - CSV/PDF/Markdown download of a filtered operation list
   - [Notes](features/notes.md) - Project/app-wide notes with private/visible access
+  - [Bad-debt write-off](features/settlement.md) - Non-cash write-off of uncollectible sale/worker-advance receivables

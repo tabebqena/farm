@@ -2,7 +2,7 @@
 
 **Epic:** 11.2 — Payable Operations
 **Type:** Multi-stage — non-one-shot, partially payable, invoice-based (receivable + inventory)
-**Actions:** `create`, `pay` (collection), `move items`, `adjust items`, `adjust`, `reverse`
+**Actions:** `create`, `pay` (collection), `move items`, `adjust items`, `adjust`, `write off (bad debt)`, `reverse`
 **Contract status:** v2 (widened) — all branches recorded, business logic registered, test coverage mapped.
 
 > **Primary source of contract.** This document is the authoritative contract for the **Sale** operation.
@@ -41,6 +41,7 @@
 | `has_repayment` | `False` | no repayment action |
 | `has_invoice` | `True` | invoice items + inventory movements |
 | `is_adjustable` / `is_items_adjustable` | `True` / `True` | amount + invoice-item adjustments allowed |
+| Bad-debt write-off | `SaleWrittenOffMixin` | the collectible remainder = effective − collected − written off; see [`settlement.md`](../features/settlement.md) |
 
 ---
 

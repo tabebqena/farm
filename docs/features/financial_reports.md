@@ -152,7 +152,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
     - source increase: `PURCHASE_ISSUANCE`, `PURCHASE_ADJUSTMENT_INCREASE`, `SALE_ISSUANCE`, `SALE_ADJUSTMENT_INCREASE`, `EXPENSE_ISSUANCE`, `EXPENSE_ADJUSTMENT_INCREASE`, `PROJECT_REFUND_ISSUANCE`
     - source decrease: `PURCHASE_PAYMENT`, `SALE_COLLECTION`, `EXPENSE_PAYMENT`, `WORKER_ADVANCE_REPAYMENT`, `LOAN_REPAYMENT`, `PROJECT_REFUND_PAYMENT`
     - target increase: `WORKER_ADVANCE_PAYMENT`, `LOAN_PAYMENT`
-    - target decrease: `PURCHASE_ADJUSTMENT_DECREASE`, `SALE_ADJUSTMENT_DECREASE`, `EXPENSE_ADJUSTMENT_DECREASE`
+    - target decrease: `PURCHASE_ADJUSTMENT_DECREASE`, `SALE_ADJUSTMENT_DECREASE`, `EXPENSE_ADJUSTMENT_DECREASE`, `SALE_BAD_DEBT_WRITE_OFF`, `WORKER_ADVANCE_BAD_DEBT_WRITE_OFF`
   - **receivables = the mirror buckets** (the same transaction sets, with source/target and increase/decrease swapped — a receivable for one side is the counterpart of the other's payable).
 - **Reversal handling:** `_tx_sum_excluding_reversed` — reversal rows excluded; originals reversed before `as_of` excluded, reversed after `as_of` still counted.
 - **Status:** implemented — `Entity.payables_at` / `receivables_at` (+ drill-down pages R10/R11, §3.7).
@@ -166,9 +166,9 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 - **Calculation (models):** over `Transaction` where
   - `deleted_at IS NULL`,
   - `date ∈ [period.start_date, period.end_date)` (when the period is open, `date ≥ period.start_date`):
-  - define `signed(amount) = amount` if `reversal_of IS NULL` else `−amount` (a reversal cancels its original in the same or later period).
+  - define `signed(amount) = amount` if `reversal_of IS NULL` else `−amount` (a reversal cancels its original in the same or later period). A reversal row swaps source/target, so it is matched on **either** side of the fund and subtracted.
   - **income =** `Σ signed(target = fund ∧ type ∈ {SALE_ISSUANCE, CORRECTION_CREDIT_ISSUANCE, PURCHASE_ISSUANCE (project as vendor), SALE_ADJUSTMENT_INCREASE, PURCHASE_ADJUSTMENT_INCREASE})` **−** `Σ signed(target = fund ∧ type ∈ {SALE_ADJUSTMENT_DECREASE, PURCHASE_ADJUSTMENT_DECREASE})`
-  - **costs =** `Σ signed(source = fund ∧ type ∈ {PURCHASE_ISSUANCE, EXPENSE_ISSUANCE, CORRECTION_DEBIT_ISSUANCE, SALE_ISSUANCE (project as client), PURCHASE_ADJUSTMENT_INCREASE, SALE_ADJUSTMENT_INCREASE, EXPENSE_ADJUSTMENT_INCREASE})` **−** `Σ signed(source = fund ∧ type ∈ {PURCHASE_ADJUSTMENT_DECREASE, SALE_ADJUSTMENT_DECREASE, EXPENSE_ADJUSTMENT_DECREASE})`
+  - **costs =** `Σ signed(source = fund ∧ type ∈ {PURCHASE_ISSUANCE, EXPENSE_ISSUANCE, CORRECTION_DEBIT_ISSUANCE, SALE_ISSUANCE (project as client), PURCHASE_ADJUSTMENT_INCREASE, SALE_ADJUSTMENT_INCREASE, EXPENSE_ADJUSTMENT_INCREASE, SALE_BAD_DEBT_WRITE_OFF, WORKER_ADVANCE_BAD_DEBT_WRITE_OFF})` **−** `Σ signed(source = fund ∧ type ∈ {PURCHASE_ADJUSTMENT_DECREASE, SALE_ADJUSTMENT_DECREASE, EXPENSE_ADJUSTMENT_DECREASE})`
   - **P&L = income − costs**
 - **Deliberately excluded:** Capital Gain, Capital Loss, Consumption are **not** accounting transactions — their value effect flows through inventory value (`stock.inventory_value` / `FinancialPeriod.end_assets`), not P&L.
 - **Reversal handling:** originals **and** reversals are included with the correct sign (reversals negated), so cross-period reversals land in the right period.
@@ -327,7 +327,7 @@ they consumed and the period's expenses?*
 |--------|-----------------|
 | Fund balance (R1) | count originals + reversals (signed) — cross-period reversals land in the correct period |
 | Payables / receivables (R2/R3) | `_tx_sum_excluding_reversed`: exclude reversal (mirror) rows; exclude originals reversed before `as_of`; include those reversed after `as_of` |
-| P&L (R5) | `_signed_sum`: include originals + reversals, negating reversal amounts |
+| P&L (R5) | include originals + reversals, negating reversal amounts; a reversal row is matched on either side of the fund (it swaps source/target), so a reversed write-off / sale / expense cancels its original |
 | Cash flow (R7) | payment types only; reversal rows count as cash movement with the original's type/amount |
 | Balance sheet (R6) | built from the above per-component rules (as-of `end_date`) |
 | Inventory (R4/R12) | `active_movements`: exclude reversal lines and reversed originals; `ProductCapitalValuation` rows exclude those whose `operation.reversed_by` is set |

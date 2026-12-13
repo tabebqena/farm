@@ -1,0 +1,53 @@
+{% load i18n %}
+{% load money %}
+
+{# ── Bad-debt write-offs (obligation settlements) ── #}
+{% if settlements or write_off_remaining %}
+  <div class="card shadow-sm mb-3" id="write-offs-list">
+    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center py-2 flex-wrap gap-2">
+      <span class="fw-bold">
+        <i class="bi bi-slash-circle me-1"></i>{% trans 'Bad-debt write-offs' %}
+      </span>
+      {% if write_off_remaining and can_write %}
+        <a href="{% url 'record_settlement' operation.pk %}" class="btn btn-sm btn-outline-light">
+          <i class="bi bi-slash-circle me-1"></i>{% trans 'Write off uncollectible' %}
+        </a>
+      {% endif %}
+    </div>
+    {% if settlements %}
+      <div class="list-group list-group-flush">
+        {% for settlement in settlements %}
+          <div class="list-group-item {% if settlement.is_reversed or settlement.reversal_of %}bg-light opacity-75{% endif %} {% if settlement.is_reversed %}text-decoration-line-through{% endif %}">
+            <div class="d-flex justify-content-between align-items-start">
+              <div>
+                <span class="fw-bold small">{{ settlement.get_kind_display }}</span>
+                <small class="text-muted d-block">{{ settlement.reason }}</small>
+                {% if settlement.is_reversed %}
+                  <span class="badge bg-danger bg-opacity-10 text-danger small ms-2">{% trans 'REVERSED' %}</span>
+                {% elif settlement.reversal_of %}
+                  <span class="badge bg-secondary bg-opacity-10 text-secondary small ms-2">{% trans 'VOIDED' %}</span>
+                {% endif %}
+              </div>
+              <div class="text-end">
+                <span class="fw-bold text-danger">-{{ settlement.amount|money }}</span>
+                <small class="text-muted d-block">{{ settlement.date }}</small>
+              </div>
+            </div>
+            {% if not settlement.is_reversed and not settlement.reversal_of and can_write %}
+              <div class="mt-2 pt-2 border-top">
+                <a href="{% url 'reverse_settlement' settlement.pk %}" class="btn btn-sm btn-outline-danger">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reverse' %}
+                </a>
+              </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="px-3 py-3 text-muted small">
+        <i class="bi bi-inbox me-1"></i>
+        {% trans 'No amounts have been written off for this operation.' %}
+      </div>
+    {% endif %}
+  </div>
+{% endif %}

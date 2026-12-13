@@ -2,7 +2,7 @@
 
 **Epic:** 12.2 — Repayable Operations
 **Type:** One-shot, repayable (`has_repayment=True`, `max_payment_transaction_count=1`)
-**Actions:** `create`, `repay`, `reverse`
+**Actions:** `create`, `repay`, `write off (bad debt)`, `reverse`
 **Contract status:** v2 (widened) — all branches recorded, business logic registered, test coverage mapped.
 
 > **Primary source of contract.** This document is the authoritative contract for the **Worker Advance** operation.
@@ -40,6 +40,7 @@
 | `check_balance_on_payment` | `False` | balance enforced in proxy `clean_on_create()` at create, not per payment (metadata/date edits do not re-check it) |
 | `has_category` | `False` | no financial category |
 | `has_repayment` / `repayment_label` | `True` / `"Advance Repayment"` | repay action present |
+| Bad-debt write-off | `WorkerAdvanceWrittenOffMixin` | the recoverable remainder = disbursed − repaid − written off; see [`settlement.md`](../features/settlement.md) |
 | `has_invoice` | `False` | no invoice items / no inventory movements |
 | `creates_assets` | `False` | no asset creation |
 

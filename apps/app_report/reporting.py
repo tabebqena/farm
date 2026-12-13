@@ -40,6 +40,8 @@ _COST_TYPES = [
     TransactionType.PURCHASE_ADJUSTMENT_INCREASE,
     TransactionType.SALE_ADJUSTMENT_INCREASE,
     TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
+    TransactionType.SALE_BAD_DEBT_WRITE_OFF,
+    TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
     TransactionType.STOCK_TRANSFER_ISSUANCE,
 ]
 _COST_DECREASE_TYPES = [
@@ -113,11 +115,24 @@ def _period_filter(period):
 
 
 def _signed_by_type(entity, direction, types, tx_valid):
-    """Reversal-aware per-type signed sums where *entity* is source/target."""
-    qs = Transaction.objects.filter(
-        type__in=types,
-        **({"target": entity} if direction == "target" else {"source": entity}),
-        **tx_valid,
+    """Reversal-aware per-type signed sums where *entity* is source/target.
+
+    Originals are counted on the requested side only. A reversal row cancels
+    its original and swaps source/target, so it is matched on **either** side
+    of the entity and subtracted (mirrors ``Entity._fund_transaction_sum``).
+    """
+    from django.db.models import Q
+
+    original = Q(reversal_of__isnull=True)
+    if direction == "target":
+        original &= Q(target=entity)
+    else:
+        original &= Q(source=entity)
+    reversal = Q(reversal_of__isnull=False) & (
+        Q(source=entity) | Q(target=entity)
+    )
+    qs = Transaction.objects.filter(type__in=types, **tx_valid).filter(
+        original | reversal
     )
     rows = qs.values("type").annotate(
         total=Sum(

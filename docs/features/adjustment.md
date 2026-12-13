@@ -15,7 +15,12 @@ Adjustments are typed and the type implicitly determines the effect (INCREASE or
 - `PURCHASE_UNDERCHARGE`, `PURCHASE_TAX_ADDITION`, `PURCHASE_FREIGHT`, `PURCHASE_GENERAL_INCREASE`
 
 **Sale adjustments (decreasing what client owes us):**
-- `SALE_RETURN`, `SALE_DISCOUNT`, `SALE_OVERCHARGE`, `SALE_SHORTAGE`, `SALE_DAMAGE`, `SALE_WRITE_OFF`, `SALE_GENERAL_REDUCTION`
+- `SALE_RETURN`, `SALE_DISCOUNT`, `SALE_OVERCHARGE`, `SALE_SHORTAGE`, `SALE_DAMAGE`, `SALE_GENERAL_REDUCTION`
+
+> `SALE_WRITE_OFF` is **legacy**: bad debts are now recorded through the
+> dedicated write-off document ([`settlement.md`](settlement.md)) so the loss
+> is a separate cost line and the declared/effective amount is never rewritten.
+> The type is hidden from the adjustment form but kept for historical rows.
 
 **Sale adjustments (increasing what client owes us):**
 - `SALE_UNDERCHARGE`, `SALE_TAX_ADDITION`, `SALE_LATE_FEE`, `SALE_GENERAL_INCREASE`
@@ -35,6 +40,7 @@ Adjustments are typed and the type implicitly determines the effect (INCREASE or
 
 ## Validation
 - `operation` must be a Purchase, Sale, or Expense operation (other types raise ValidationError)
+- Bad-debt write-offs are **not** adjustments — see [`settlement.md`](settlement.md)
 - `type` must match the operation's operation_type (Purchase types on Purchase ops, etc.)
 - General adjustment types (`*_GENERAL_INCREASE` / `*_GENERAL_REDUCTION`) require a non-empty `reason`
 - `amount` must be positive

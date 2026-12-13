@@ -76,7 +76,9 @@ class AccountingAdjustmentForm(LoggingFormMixin, forms.Form):
                 (AdjustmentType.SALE_OVERCHARGE, AdjustmentType.SALE_OVERCHARGE.label),
                 (AdjustmentType.SALE_SHORTAGE, AdjustmentType.SALE_SHORTAGE.label),
                 (AdjustmentType.SALE_DAMAGE, AdjustmentType.SALE_DAMAGE.label),
-                (AdjustmentType.SALE_WRITE_OFF, AdjustmentType.SALE_WRITE_OFF.label),
+                # SALE_WRITE_OFF is legacy: bad debts are now recorded through
+                # the dedicated write-off document (app_settlement), not as an
+                # adjustment that rewrites the effective amount.
                 (AdjustmentType.SALE_UNDERCHARGE, AdjustmentType.SALE_UNDERCHARGE.label),
                 (AdjustmentType.SALE_TAX_ADDITION, AdjustmentType.SALE_TAX_ADDITION.label),
                 (AdjustmentType.SALE_LATE_FEE, AdjustmentType.SALE_LATE_FEE.label),

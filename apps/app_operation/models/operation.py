@@ -1446,6 +1446,10 @@ class Operation(
             raise ValidationError(
                 _("Cannot delete: the operation has invoice item adjustments.")
             )
+        if self.settlements.exists():
+            raise ValidationError(
+                _("Cannot delete: the operation has bad-debt write-offs.")
+            )
         if self.capital_valuations.exists():
             raise ValidationError(
                 _("Cannot delete: the operation has capital valuations.")

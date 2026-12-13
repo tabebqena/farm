@@ -15,6 +15,47 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — Bad-debt write-off (uncollectible receivables)
+
+A new `app_settlement` document extinguishes a **financial** receivable that
+will never be collected — an unpaid credit sale or an unrecoverable worker
+advance — without cash movement and **without changing the operation's
+declared/effective amount**. See [`docs/features/settlement.md`](docs/features/settlement.md).
+
+### Added
+- [`ObligationSettlement`](apps/app_settlement/models.py) with the closed
+  `SettlementKind` catalog (`SALE_BAD_DEBT_WRITE_OFF`,
+  `WORKER_ADVANCE_BAD_DEBT_WRITE_OFF`): immutable, reason-required, capped at
+  the remaining collectible amount, closed-period guarded, and reversible
+  through a counter-transaction.
+- Two non-cash transaction types (`SALE_BAD_DEBT_WRITE_OFF`,
+  `WORKER_ADVANCE_BAD_DEBT_WRITE_OFF`) flowing creditor → debtor. They enter
+  the payables/receivables decrease buckets and the **cost** bucket, so gross
+  income stays gross and the loss is a separate income-statement line.
+- `SaleWrittenOffMixin` / `WorkerAdvanceWrittenOffMixin`: the collectible
+  remainder is `total − settled/repaid − written off`, so after a partial
+  write-off only the non-written-off amount can still be collected; a full
+  write-off blocks collection until the write-off is reversed. The parent
+  operation cannot be reversed (or hard-deleted) while a write-off is active.
+- "Write off uncollectible" flow on the operation detail page
+  (`record_settlement` / `reverse_settlement`), a write-off card with its
+  reversal link, a "Written off (uncollectible)" row in the settlement summary,
+  and Arabic translations.
+- `FinancialPeriod.outstanding_worker_advance_paid/received` now subtract
+  write-offs, so an unrecoverable advance stops appearing as an asset/liability.
+- The `SALE_WRITE_OFF` adjustment type is hidden from the adjustment form;
+  historical rows remain grandfathered (no migration rewrites posted history).
+
+### Fixed
+- P&L reversal handling: `_fund_transaction_sum` and `reporting._signed_by_type`
+  matched reversal rows on the original direction only, but a reversal swaps
+  source/target — the original's amount was never cancelled. Reversal rows are
+  now matched on either side of the fund and subtracted, matching the
+  documented policy (`docs/features/financial_reports.md` §6). This also makes
+  reversing a write-off restore the reports to the pre-write-off figures.
+
+---
+
 ## 2026-12-13 — Mobile-friendly list and detail pages
 
 Phases 3a–3c of the mobile-friendly pass: auth/simple pages, lists, and

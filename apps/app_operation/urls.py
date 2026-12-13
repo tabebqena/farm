@@ -7,6 +7,8 @@ repayment recording, and the financial-period views.
 
 from django.urls import path
 
+from apps.app_settlement.views import RecordSettlementView, ReverseSettlementView
+
 from . import views
 
 urlpatterns = [
@@ -166,6 +168,18 @@ urlpatterns = [
         "<int:pk>/expense/create",
         views.ExpenseCreateView.as_view(),
         name="expense_create_view",
+    ),
+    # Bad-debt write-off: must stay above the generic `<pk>/<op_type>/create`
+    # route, otherwise "write-off" is parsed as an operation-type slug.
+    path(
+        "<int:pk>/write-off/create",
+        RecordSettlementView.as_view(),
+        name="record_settlement",
+    ),
+    path(
+        "write-off/<int:settlement_id>/reverse/",
+        ReverseSettlementView.as_view(),
+        name="reverse_settlement",
     ),
     path(
         "<int:pk>/<op_type>/create",

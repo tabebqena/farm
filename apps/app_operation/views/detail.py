@@ -13,6 +13,10 @@ from django.views import View
 from apps.app_base.logging_utils import logger
 from apps.app_operation.models import Operation
 from apps.app_operation.models.operation_type import OperationType
+from apps.app_settlement.models import (
+    SettlementKind,
+    settlement_kind_for_operation,
+)
 from farm.shortcuts import get_object_or_404
 
 
@@ -177,6 +181,24 @@ class OperationDetailView(View):
             f"operation_id={operation.pk}"
         )
 
+        settlements = list(
+            operation.settlements.filter(reversal_of__isnull=True).order_by("date")
+        )
+        settlement_kind = settlement_kind_for_operation(operation)
+        write_off_remaining = None
+        if (
+            settlement_kind is not None
+            and not operation.is_reversed
+            and not operation.is_reversal
+        ):
+            remaining_collectible = (
+                operation.amount_remaining_to_settle
+                if settlement_kind == SettlementKind.SALE_BAD_DEBT_WRITE_OFF
+                else operation.amount_remaining_to_repay
+            )
+            if remaining_collectible > 0:
+                write_off_remaining = remaining_collectible
+
         payment = self._payment_balance(operation)
         has_settlement = payment["has_settlement"]
         paid_amount = payment["paid_amount"]
@@ -206,6 +228,9 @@ class OperationDetailView(View):
             "expense_lines": expense_lines,
             "adjustments": adjustments,
             "item_adjustments": item_adjustments,
+            "settlements": settlements,
+            "settlement_kind": settlement_kind,
+            "write_off_remaining": write_off_remaining,
             "is_reversed": operation.is_reversed,
             # Grace-window hard delete ("undo") — only the creating officer,
             # while the window is open and no activity blocks the delete.

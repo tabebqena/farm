@@ -12,11 +12,15 @@ from apps.app_operation.models.operation import (
     OneShotTransactionMixin,
     Operation,
 )
+from apps.app_settlement.mixins import WorkerAdvanceWrittenOffMixin
 from apps.app_transaction.transaction_type import TransactionType
 
 
 class WorkerAdvanceOperation(
-    OneShotTransactionMixin, LinkedRePaymentTransactionMixin, Operation
+    WorkerAdvanceWrittenOffMixin,
+    OneShotTransactionMixin,
+    LinkedRePaymentTransactionMixin,
+    Operation,
 ):
     """Concrete operation proxy for a worker advance.
 
