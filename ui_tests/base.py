@@ -386,9 +386,15 @@ class UiTestCase(LiveServerTestCase):
         )
 
     def assert_fund_balance(self, entity, expected):
-        """Open the entity's operation list and assert the visible balance badge."""
-        self.goto("operation_list_view", entity.pk)
-        self.assert_visible_text(f"{expected:.2f}")
+        """Assert the visible fund balance on the entity detail page.
+
+        The operation list hides the balance of external/virtual funds
+        (``shows_balance``), so the detail page — which always shows it — is
+        the reliable place to assert. The amount renders grouped
+        (``5,200.00``).
+        """
+        self.goto("entity_detail", entity.pk)
+        self.assert_visible_text(f"{expected:,.2f}")
 
     # ------------------------------------------------------------------
     # Form helpers

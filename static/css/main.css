@@ -226,6 +226,124 @@ body {
     flex-wrap: wrap;
 }
 
+
+/* ================================================================
+   Record lists (table replacement)
+   ================================================================ */
+/* Rows behave like a table on >=md (aligned grid columns, header row) and
+   stack into labelled cards on phones. Set the column template per list with
+   an inline `--record-cols`, e.g. style="--record-cols: 1fr 2fr 1fr;". */
+.record-list {
+    --record-cols: repeat(3, minmax(0, 1fr));
+}
+
+.record-head {
+    display: none;
+}
+
+.record-row {
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.record-row:last-child {
+    border-bottom: 0;
+}
+
+.record-row.is-muted {
+    color: #6c757d;
+}
+
+.record-cell {
+    min-width: 0;
+}
+
+.record-label {
+    display: block;
+    margin-bottom: 0.1rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #6c757d;
+}
+
+.record-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+    .record-head,
+    .record-row {
+        display: grid;
+        grid-template-columns: var(--record-cols);
+        gap: 0.75rem;
+        align-items: center;
+        padding: 0.5rem 0.75rem;
+    }
+
+    /* Opening/closing balance rows span the type+description+counterparty
+       columns of the period ledger. */
+    .record-row > .span-4 {
+        grid-column: span 4;
+    }
+
+    .record-head {
+        background: #f8f9fa;
+        border-bottom: 1px solid #dee2e6;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #6c757d;
+    }
+
+    .record-head > *,
+    .record-row > * {
+        min-width: 0;
+    }
+
+    .record-label {
+        display: none;
+    }
+}
+
+
+/* ================================================================
+   Key/value rows (two-column summary tables)
+   ================================================================ */
+.kv-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.kv-row:last-child {
+    border-bottom: 0;
+}
+
+.kv-label {
+    color: #6c757d;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.kv-value {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+
+.kv-row.is-total {
+    border-top: 2px solid #212529;
+    font-weight: 700;
+}
+
+.kv-row.is-sub {
+    padding-block: 0.3rem;
+}
+
 .dropdown-menu {
     z-index: 1060;
 }

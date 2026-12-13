@@ -81,61 +81,73 @@
                 <span class="badge bg-secondary ms-2">{{ template.get_nature_display }}</span>
                 <span class="badge bg-light text-dark border ms-1">{{ template.get_tracking_mode_display }}</span>
             </div>
-            <div class="table-responsive">
-                <table class="table table-sm mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>{% trans "Tag / ID" %}</th>
-                            <th>{% trans "Available" %}</th>
-                            <th>{% trans "Unit" %}</th>
-                            <th>{% trans "Unit Price" %}</th>
-                            <th>{% trans "Total" %}</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for row in rows %}
-                        <tr data-product-row
-                            class="{% if row.added %}table-success{% endif %}"
-                            data-search="{{ template.name|lower }} {{ template.name_ar|lower }} {{ template.sub_category|lower }} {{ row.product.unique_id|default:''|lower }}">
-                            <td>
-                                {% if row.product.unique_id %}
-                                    <span class="font-monospace">{{ row.product.unique_id }}</span>
-                                {% else %}
-                                    <span class="text-muted">—</span>
+            <div class="record-list" style="--record-cols: 1fr 0.8fr 0.8fr 0.9fr 0.9fr 1.6fr;">
+                <div class="record-head">
+                    <div>{% trans "Tag / ID" %}</div>
+                    <div>{% trans "Available" %}</div>
+                    <div>{% trans "Unit" %}</div>
+                    <div>{% trans "Unit Price" %}</div>
+                    <div>{% trans "Total" %}</div>
+                    <div></div>
+                </div>
+                {% for row in rows %}
+                <div data-product-row
+                     class="record-row{% if row.added %} bg-success bg-opacity-10{% endif %}"
+                     data-search="{{ template.name|lower }} {{ template.name_ar|lower }} {{ template.sub_category|lower }} {{ row.product.unique_id|default:''|lower }}">
+                    <div class="record-cell">
+                        <span class="record-label">{% trans "Tag / ID" %}</span>
+                        <div class="record-value">
+                            {% if row.product.unique_id %}
+                                <span class="font-monospace">{{ row.product.unique_id }}</span>
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="record-cell">
+                        <span class="record-label">{% trans "Available" %}</span>
+                        <div class="record-value">{{ row.available }}</div>
+                    </div>
+                    <div class="record-cell">
+                        <span class="record-label">{% trans "Unit" %}</span>
+                        <div class="record-value">{{ template.default_unit }}</div>
+                    </div>
+                    <div class="record-cell">
+                        <span class="record-label">{% trans "Unit Price" %}</span>
+                        <div class="record-value">{{ row.unit_price|money }}</div>
+                    </div>
+                    <div class="record-cell">
+                        <span class="record-label">{% trans "Total" %}</span>
+                        <div class="record-value">{{ row.total_price|money }}</div>
+                    </div>
+                    <div class="record-cell">
+                        <span class="record-label">{% trans "Actions" %}</span>
+                        <div class="record-value text-end text-nowrap">
+                            <div class="d-inline-flex gap-1 align-items-center flex-wrap">
+                                {% if row.invoice_item %}
+                                <a href="{% url 'invoice_items_list_view' row.invoice_item.operation_id %}#item-{{ row.invoice_item.pk }}"
+                                   class="btn btn-sm btn-outline-secondary">
+                                    <i class="bi bi-file-earmark-text"></i>
+                                    {% trans "Invoice Item" %}
+                                </a>
                                 {% endif %}
-                            </td>
-                            <td>{{ row.available }}</td>
-                            <td>{{ template.default_unit }}</td>
-                            <td>{{ row.unit_price|money }}</td>
-                            <td>{{ row.total_price|money }}</td>
-                            <td class="text-end text-nowrap">
-                                <div class="d-inline-flex gap-1 align-items-center">
-                                    {% if row.invoice_item %}
-                                    <a href="{% url 'invoice_items_list_view' row.invoice_item.operation_id %}#item-{{ row.invoice_item.pk }}"
-                                       class="btn btn-sm btn-outline-secondary">
-                                        <i class="bi bi-file-earmark-text"></i>
-                                        {% trans "Invoice Item" %}
-                                    </a>
-                                    {% endif %}
-                                    {% if row.added %}
-                                    <span class="badge bg-success">{% trans "Added" %}</span>
-                                    <a href="{% url 'sale_edit_item' pk=project.pk idx=row.added_item_idx %}"
-                                       class="btn btn-sm btn-outline-secondary">{% trans "Edit" %}</a>
-                                    {% else %}
-                                    <a href="{% url 'sale_add_item' pk=project.pk %}?product_id={{ row.product.pk }}"
-                                       class="btn btn-sm btn-outline-primary">{% trans "Add to Sale" %}</a>
-                                    {% endif %}
-                                </div>
-                            </td>
-                        </tr>
-                        {% empty %}
-                        <tr>
-                            <td colspan="6" class="text-muted">{% trans "No stock for this product." %}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                                {% if row.added %}
+                                <span class="badge bg-success">{% trans "Added" %}</span>
+                                <a href="{% url 'sale_edit_item' pk=project.pk idx=row.added_item_idx %}"
+                                   class="btn btn-sm btn-outline-secondary">{% trans "Edit" %}</a>
+                                {% else %}
+                                <a href="{% url 'sale_add_item' pk=project.pk %}?product_id={{ row.product.pk }}"
+                                   class="btn btn-sm btn-outline-primary">{% trans "Add to Sale" %}</a>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% empty %}
+                <div class="record-row">
+                    <div class="record-cell text-muted">{% trans "No stock for this product." %}</div>
+                </div>
+                {% endfor %}
             </div>
         </div>
         {% endfor %}

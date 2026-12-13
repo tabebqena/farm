@@ -1,12 +1,33 @@
 <style>
-  .report-table { border-collapse: collapse; width: 100%; }
-  .report-table th, .report-table td { padding: 0.45rem 0.75rem; vertical-align: top; }
-  .report-section th { border-top: 2px solid #dee2e6; text-transform: uppercase; font-size: 0.8rem; color: #6c757d; }
-  .report-total th, .report-total td { border-top: 1px solid #adb5bd; font-weight: 700; }
-  .report-grand-total th, .report-grand-total td {
+  /* Aligned two-column statement rows. The container is the grid so the label
+     and amount columns line up across every row; each row is `display:contents`
+     so its two cells participate in that grid. */
+  .report-list { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+  .report-row { display: contents; }
+  .report-label, .report-value { padding: 0.4rem 0.75rem; }
+  .report-value { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .report-row.report-section > .report-label {
+    grid-column: 1 / -1;
+    border-top: 2px solid #dee2e6;
+    padding-top: 0.9rem;
+    text-transform: uppercase;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #6c757d;
+  }
+  .report-row.report-total > .report-label,
+  .report-row.report-total > .report-value { border-top: 1px solid #adb5bd; font-weight: 700; }
+  .report-row.report-note > .report-label {
+    grid-column: 1 / -1;
+    padding-top: 0.6rem;
+    font-size: 0.8rem;
+    color: #6c757d;
+  }
+  .report-row.report-grand-total > .report-label,
+  .report-row.report-grand-total > .report-value {
     border-top: 2px solid #212529; border-bottom: 2px solid #212529; font-weight: 700;
   }
-  .report-sub { padding-inline-start: 1.5rem !important; }
+  .report-sub > .report-label { padding-inline-start: 2.25rem; }
   @media print {
     .no-print { display: none !important; }
     nav.navbar, #topnav { display: none !important; }

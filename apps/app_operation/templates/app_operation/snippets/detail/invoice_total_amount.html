@@ -3,50 +3,36 @@
 
 {# ── Section 1: Invoice Totals Row ── #}
 <div class="invoice-totals border-bottom">
-  <div class="table-responsive">
-    <table class="table table-borderless mb-0">
-    <tbody>
-      <tr>
-        <td class="ps-3 py-1 text-muted small fw-semibold" style="width: 40%;">
-          {% trans 'Invoice Total' %}
-        </td>
-        <td class="py-1 text-end pe-3">{{ operation.amount|money }}</td>
-      </tr>
-      {% if adjustments %}
-        <tr>
-          <td class="ps-3 py-1 text-muted small fw-semibold">
-            <a href="{% url 'adjustments_list_view' operation.pk %}" class="text-decoration-none">
-              {% trans 'Adjustments' %}
-              <i class="bi bi-box-arrow-up-right ms-1 small"></i>
-            </a>
-          </td>
-          <td class="py-1 text-end pe-3
-                    {% if net_adjustment < 0 %}
-              
-              text-danger
-
-            {% elif net_adjustment > 0 %}
-              
-              text-success
-
-            {% endif %}">
-            {% if net_adjustment < 0 %}
-              {{ net_adjustment|money }}
-            {% elif net_adjustment > 0 %}
-              +{{ net_adjustment|money }}
-            {% else %}
-              {{ net_adjustment|money }}
-            {% endif %}
-          </td>
-        </tr>
-      {% endif %}
-      <tr class="border-top border-2">
-        <td class="ps-3 py-2 fw-bold">
-          {% trans 'Total' %}
-        </td>
-        <td class="py-2 text-end fw-bold fs-4 text-primary pe-3">{{ operation.effective_amount|money }}</td>
-      </tr>
-    </tbody>
-  </table>
+  <div class="kv-row">
+    <span class="kv-label">{% trans 'Invoice Total' %}</span>
+    <span class="kv-value">{{ operation.amount|money }}</span>
+  </div>
+  {% if adjustments %}
+    <div class="kv-row">
+      <span class="kv-label">
+        <a href="{% url 'adjustments_list_view' operation.pk %}" class="text-decoration-none">
+          {% trans 'Adjustments' %}
+          <i class="bi bi-box-arrow-up-right ms-1 small"></i>
+        </a>
+      </span>
+      <span class="kv-value
+                {% if net_adjustment < 0 %}
+          text-danger
+        {% elif net_adjustment > 0 %}
+          text-success
+        {% endif %}">
+        {% if net_adjustment < 0 %}
+          {{ net_adjustment|money }}
+        {% elif net_adjustment > 0 %}
+          +{{ net_adjustment|money }}
+        {% else %}
+          {{ net_adjustment|money }}
+        {% endif %}
+      </span>
+    </div>
+  {% endif %}
+  <div class="kv-row is-total">
+    <span class="kv-label text-dark">{% trans 'Total' %}</span>
+    <span class="kv-value fs-4 text-primary">{{ operation.effective_amount|money }}</span>
   </div>
 </div>

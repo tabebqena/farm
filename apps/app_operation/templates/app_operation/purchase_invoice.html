@@ -90,85 +90,86 @@
                 + {% trans "Add Item" %}
             </a>
         </div>
-        <div class="table-responsive">
-            <table class="table table-sm mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th>#</th>
-                        <th>{% trans "Product" %}</th>
-                        <th>{% trans "Qty" %}</th>
-                        <th>{% trans "Unit Price" %}</th>
-                        <th>{% trans "Total" %}</th>
-                        <th>{% trans "Received" %}</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in items %}
-                    <tr>
-                        <td>{{ forloop.counter }}</td>
-                        <td>
-                            {{ item.template_name }}
-                            {% if item.unique_id %}<br><small class="text-muted font-monospace">{{ item.unique_id }}</small>{% endif %}
-                            {% if item.description %}<br><small class="text-muted">{{ item.description }}</small>{% endif %}
-                        </td>
-                        <td>{{ item.quantity }}</td>
-                        <td>{{ item.unit_price|money }}</td>
-                        <td class="fw-bold">{{ item.total_price|money }}</td>
-                        <td>{{ item.received_qty }}</td>
-                        <td class="text-nowrap">
-                            <a href="{% url 'purchase_edit_item' pk=project.pk idx=item.idx %}"
-                               class="btn btn-sm btn-outline-secondary">{% trans "Edit" %}</a>
-                            <form method="post"
-                                  action="{% url 'purchase_delete_item' pk=project.pk idx=item.idx %}"
-                                  class="d-inline"
-                                  onsubmit="return confirm('{% trans "Delete this item?" %}')">
-                                {% csrf_token %}
-                                <button type="submit" class="btn btn-sm btn-outline-danger">{% trans "Del" %}</button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="7" class="text-center text-muted py-3">
-                            {% trans 'No items yet. Click "Add Item" to begin.' %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-                <tfoot class="table-light">
-                    <tr>
-                        <td colspan="4" class="text-end fw-bold">{% trans "Items Total" %}</td>
-                        <td class="fw-bold">{{ items_total|money }}</td>
-                        <td colspan="2"></td>
-                    </tr>
-                    <tr>
-                        <td colspan="4" class="text-end">{% trans "Declared Total" %}</td>
-                        <td>{{ session_data.total_amount|money }}</td>
-                        <td colspan="2"></td>
-                    </tr>
-                    <tr>
-                        <td colspan="4" class="text-end
-                            {% if submit_enabled %}text-success{% else %}text-danger{% endif %}
-                            fw-bold">
-                            {% trans "Difference" %}
-                        </td>
-                        <td class="fw-bold
-                            {% if submit_enabled %}text-success{% else %}text-danger{% endif %}">
-                            {{ difference|money }}
-                        </td>
-                        <td colspan="2"></td>
-                    </tr>
-                    {% if submit_enabled and difference != 0 %}
-                    <tr>
-                        <td colspan="7" class="text-muted small">
-                            {% trans "The difference is due to rounding and is within the accepted tolerance." %}
-                        </td>
-                    </tr>
-                    {% endif %}
-                </tfoot>
-            </table>
-        </div>
+        <div class="record-list" style="--record-cols: 2.5rem 2fr 0.8fr 1fr 1fr 0.9fr 1.2fr;">
+            <div class="record-head">
+              <div>#</div>
+              <div>{% trans "Product" %}</div>
+              <div>{% trans "Qty" %}</div>
+              <div>{% trans "Unit Price" %}</div>
+              <div>{% trans "Total" %}</div>
+              <div>{% trans "Received" %}</div>
+              <div></div>
+            </div>
+            {% for item in items %}
+              <div class="record-row">
+                <div class="record-cell">
+                  <span class="record-label">#</span>
+                  <div class="record-value">{{ forloop.counter }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans "Product" %}</span>
+                  <div class="record-value">
+                    {{ item.template_name }}
+                    {% if item.unique_id %}<br><small class="text-muted font-monospace">{{ item.unique_id }}</small>{% endif %}
+                    {% if item.description %}<br><small class="text-muted">{{ item.description }}</small>{% endif %}
+                  </div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans "Qty" %}</span>
+                  <div class="record-value">{{ item.quantity }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans "Unit Price" %}</span>
+                  <div class="record-value">{{ item.unit_price|money }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans "Total" %}</span>
+                  <div class="record-value fw-bold">{{ item.total_price|money }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans "Received" %}</span>
+                  <div class="record-value">{{ item.received_qty }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans "Actions" %}</span>
+                  <div class="record-value text-nowrap">
+                    <a href="{% url 'purchase_edit_item' pk=project.pk idx=item.idx %}"
+                       class="btn btn-sm btn-outline-secondary">{% trans "Edit" %}</a>
+                    <form method="post"
+                          action="{% url 'purchase_delete_item' pk=project.pk idx=item.idx %}"
+                          class="d-inline"
+                          onsubmit="return confirm('{% trans "Delete this item?" %}')">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-outline-danger">{% trans "Del" %}</button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            {% empty %}
+              <div class="record-row">
+                <div class="record-cell text-center text-muted py-3">{% trans 'No items yet. Click "Add Item" to begin.' %}</div>
+              </div>
+            {% endfor %}
+            <div class="bg-light">
+              <div class="kv-row is-sub fw-bold">
+                <span class="kv-label">{% trans "Items Total" %}</span>
+                <span class="kv-value">{{ items_total|money }}</span>
+              </div>
+              <div class="kv-row is-sub">
+                <span class="kv-label">{% trans "Declared Total" %}</span>
+                <span class="kv-value">{{ session_data.total_amount|money }}</span>
+              </div>
+              <div class="kv-row is-sub fw-bold {% if submit_enabled %}text-success{% else %}text-danger{% endif %}">
+                <span>{% trans "Difference" %}</span>
+                <span class="kv-value">{{ difference|money }}</span>
+              </div>
+              {% if submit_enabled and difference != 0 %}
+                <div class="px-3 py-2 text-muted small">
+                  {% trans "The difference is due to rounding and is within the accepted tolerance." %}
+                </div>
+              {% endif %}
+            </div>
+          </div>
     </div>
 
     <!-- Footer actions -->

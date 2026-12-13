@@ -11,44 +11,42 @@
   {% else %}
   <div class="card border-0 shadow-sm">
     <div class="card-body">
-      <table class="report-table">
-        <tbody>
-          <tr>
-            <td><a href="{% url 'entity_payment_transactions_list' entity.pk %}">{% trans 'Beginning cash' %}</a></td>
-            <td class="text-end money">{{ statement.opening|money }}</td>
-          </tr>
+      <div class="report-list">
+        <div class="report-row">
+          <div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}">{% trans 'Beginning cash' %}</a></div>
+          <div class="report-value money">{{ statement.opening|money }}</div>
+        </div>
 
-          <tr class="report-section"><th colspan="2">{% trans 'Operating activities' %}</th></tr>
-          <tr><td class="report-sub">{% trans 'Cash in' %}</td><td class="text-end money text-success">{{ statement.operating.in|money }}</td></tr>
-          <tr><td class="report-sub">{% trans 'Cash out' %}</td><td class="text-end money text-danger">{{ statement.operating.out|money }}</td></tr>
-          <tr class="report-total"><th class="report-sub">{% trans 'Net operating cash flow' %}</th><td class="text-end money">{{ statement.operating.net|money }}</td></tr>
+        <div class="report-row report-section"><div class="report-label">{% trans 'Operating activities' %}</div></div>
+        <div class="report-row"><div class="report-label report-sub">{% trans 'Cash in' %}</div><div class="report-value money text-success">{{ statement.operating.in|money }}</div></div>
+        <div class="report-row"><div class="report-label report-sub">{% trans 'Cash out' %}</div><div class="report-value money text-danger">{{ statement.operating.out|money }}</div></div>
+        <div class="report-row report-total"><div class="report-label report-sub">{% trans 'Net operating cash flow' %}</div><div class="report-value money">{{ statement.operating.net|money }}</div></div>
 
-          <tr class="report-section"><th colspan="2">{% trans 'Financing activities' %}</th></tr>
-          <tr><td class="report-sub">{% trans 'Cash in' %}</td><td class="text-end money text-success">{{ statement.financing.in|money }}</td></tr>
-          <tr><td class="report-sub">{% trans 'Cash out' %}</td><td class="text-end money text-danger">{{ statement.financing.out|money }}</td></tr>
-          <tr class="report-total"><th class="report-sub">{% trans 'Net financing cash flow' %}</th><td class="text-end money">{{ statement.financing.net|money }}</td></tr>
+        <div class="report-row report-section"><div class="report-label">{% trans 'Financing activities' %}</div></div>
+        <div class="report-row"><div class="report-label report-sub">{% trans 'Cash in' %}</div><div class="report-value money text-success">{{ statement.financing.in|money }}</div></div>
+        <div class="report-row"><div class="report-label report-sub">{% trans 'Cash out' %}</div><div class="report-value money text-danger">{{ statement.financing.out|money }}</div></div>
+        <div class="report-row report-total"><div class="report-label report-sub">{% trans 'Net financing cash flow' %}</div><div class="report-value money">{{ statement.financing.net|money }}</div></div>
 
-          <tr class="report-section"><th colspan="2">{% trans 'Investing activities' %}</th></tr>
-          <tr><td class="report-sub">{% trans 'Cash in' %}</td><td class="text-end money text-success">{{ statement.investing.in|money }}</td></tr>
-          <tr><td class="report-sub">{% trans 'Cash out' %}</td><td class="text-end money text-danger">{{ statement.investing.out|money }}</td></tr>
-          <tr class="report-total"><th class="report-sub">{% trans 'Net investing cash flow' %}</th><td class="text-end money">{{ statement.investing.net|money }}</td></tr>
+        <div class="report-row report-section"><div class="report-label">{% trans 'Investing activities' %}</div></div>
+        <div class="report-row"><div class="report-label report-sub">{% trans 'Cash in' %}</div><div class="report-value money text-success">{{ statement.investing.in|money }}</div></div>
+        <div class="report-row"><div class="report-label report-sub">{% trans 'Cash out' %}</div><div class="report-value money text-danger">{{ statement.investing.out|money }}</div></div>
+        <div class="report-row report-total"><div class="report-label report-sub">{% trans 'Net investing cash flow' %}</div><div class="report-value money">{{ statement.investing.net|money }}</div></div>
 
-          <tr class="report-total">
-            <th>{% trans 'Net increase / (decrease) in cash' %}</th>
-            <td class="text-end money">
-              {% if statement.net_change >= 0 %}
-                <span class="text-success">{{ statement.net_change|money_signed }}</span>
-              {% else %}
-                <span class="text-danger">{{ statement.net_change|money_signed }}</span>
-              {% endif %}
-            </td>
-          </tr>
-          <tr class="report-grand-total">
-            <th>{% trans 'Ending cash' %}</th>
-            <td class="text-end money">{{ statement.closing|money }}</td>
-          </tr>
-        </tbody>
-      </table>
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Net increase / (decrease) in cash' %}</div>
+          <div class="report-value money">
+            {% if statement.net_change >= 0 %}
+              <span class="text-success">{{ statement.net_change|money_signed }}</span>
+            {% else %}
+              <span class="text-danger">{{ statement.net_change|money_signed }}</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="report-row report-grand-total">
+          <div class="report-label">{% trans 'Ending cash' %}</div>
+          <div class="report-value money">{{ statement.closing|money }}</div>
+        </div>
+      </div>
     </div>
   </div>
   {% endif %}

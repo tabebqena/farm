@@ -145,63 +145,52 @@
 
                 {# ─── Adjustment lines ─────────────────────────── #}
                 {% if adj.lines.all %}
-                  <div class="table-responsive mt-2">
-                    <table class="table table-sm table-borderless mb-0 small">
-                      <thead class="table-light">
-                        <tr>
-                          <th>
-                            {% trans 'Product' %}
-                          </th>
-                          <th class="text-end">
-                            {% trans 'Qty Delta' %}
-                          </th>
-                          <th class="text-end">
-                            {% trans 'Value Delta' %}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {% for line in adj.lines.all %}
-                          <tr>
-                            <td>{{ line.invoice_item.product_template.name }}</td>
-                            <td class="text-end">
-                              {% if line.quantity_delta %}
-                                <span class="{% if line.quantity_delta > 0 %}
-                                    
-                                    text-success
-
-                                  {% elif line.quantity_delta < 0 %}
-                                    
-                                    text-danger
-
-                                  {% endif %}">
-                                  {% if line.quantity_delta > 0 %}+{% endif %}{{ line.quantity_delta }}
-                                </span>
-                              {% else %}
-                                <span class="text-muted">&mdash;</span>
-                              {% endif %}
-                            </td>
-                            <td class="text-end">
-                              {% if line.value_delta %}
-                                <span class="{% if line.value_delta > 0 %}
-                                    
-                                    text-success
-
-                                  {% elif line.value_delta < 0 %}
-                                    
-                                    text-danger
-
-                                  {% endif %}">
-                                  {% if line.value_delta > 0 %}+{% endif %}{{ line.value_delta|money }}
-                                </span>
-                              {% else %}
-                                <span class="text-muted">&mdash;</span>
-                              {% endif %}
-                            </td>
-                          </tr>
-                        {% endfor %}
-                      </tbody>
-                    </table>
+                  <div class="border rounded mt-2 small record-list" style="--record-cols: 2fr 1fr 1fr;">
+                    <div class="record-head">
+                      <div>{% trans 'Product' %}</div>
+                      <div class="text-end">{% trans 'Qty Delta' %}</div>
+                      <div class="text-end">{% trans 'Value Delta' %}</div>
+                    </div>
+                    {% for line in adj.lines.all %}
+                      <div class="record-row">
+                        <div class="record-cell">
+                          <span class="record-label">{% trans 'Product' %}</span>
+                          <div class="record-value">{{ line.invoice_item.product_template.name }}</div>
+                        </div>
+                        <div class="record-cell">
+                          <span class="record-label">{% trans 'Qty Delta' %}</span>
+                          <div class="record-value text-end">
+                            {% if line.quantity_delta %}
+                              <span class="{% if line.quantity_delta > 0 %}
+                                  text-success
+                                {% elif line.quantity_delta < 0 %}
+                                  text-danger
+                                {% endif %}">
+                                {% if line.quantity_delta > 0 %}+{% endif %}{{ line.quantity_delta }}
+                              </span>
+                            {% else %}
+                              <span class="text-muted">&mdash;</span>
+                            {% endif %}
+                          </div>
+                        </div>
+                        <div class="record-cell">
+                          <span class="record-label">{% trans 'Value Delta' %}</span>
+                          <div class="record-value text-end">
+                            {% if line.value_delta %}
+                              <span class="{% if line.value_delta > 0 %}
+                                  text-success
+                                {% elif line.value_delta < 0 %}
+                                  text-danger
+                                {% endif %}">
+                                {% if line.value_delta > 0 %}+{% endif %}{{ line.value_delta|money }}
+                              </span>
+                            {% else %}
+                              <span class="text-muted">&mdash;</span>
+                            {% endif %}
+                          </div>
+                        </div>
+                      </div>
+                    {% endfor %}
                   </div>
                 {% endif %}
 

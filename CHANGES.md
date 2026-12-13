@@ -15,6 +15,44 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — All HTML tables converted to lists/cards
+
+Every app page table (39 of 41 `<table>` elements; the PDF export keeps its
+print tables) is now responsive markup: aligned grid rows on desktop, labelled
+cards on phones. No page scrolls sideways for tabular data any more.
+
+### Added
+- Record-list and key/value components in
+  [`static/css/main.css`](static/css/main.css) (`.record-list`, `.record-row`,
+  `.record-head`, `.record-label`, `.kv-row`) and report-list styles in
+  [`_report_styles.html`](apps/app_report/templates/app_report/_report_styles.html).
+  Rows are CSS grids at `md+` (desktop appearance preserved) and stack into
+  labelled cards below it.
+
+### Changed
+- All ledgers and lists (payables, receivables, payment transactions, period
+  ledger desktop view, stock history ×3, audit activity/trace/history,
+  product detail ×4), all six financial reports, invoice/settlement/repayment
+  summaries, nested adjustment tables, sale/purchase invoice item tables and
+  the product picker now render as record lists.
+- The inventory movement form's editable table became stacked item cards
+  (same pattern as the invoice formset); its clone/remove JavaScript is
+  class-based and unchanged in behaviour.
+- Report print styles were rewritten for the grid rows; `@media print`
+  behaviour (hidden nav, white background) is preserved.
+- Mobile suite now asserts **zero** `<table>` elements on app pages instead of
+  wrapper scrolling.
+
+### Fixed (test harness)
+- `assert_fund_balance` now checks the entity detail page with grouped
+  formatting: the operation list hides balances of external funds
+  (`shows_balance`), and amounts render grouped (`5,200.00`). This repairs
+  the purchase/sale UI tests, which were failing on that assertion alone
+  (verified against the pre-conversion tree). The consumption UI test still
+  fails there for an unrelated server-side reason (empty product choices).
+
+---
+
 ## 2026-12-13 — Bad-debt write-off (uncollectible receivables)
 
 A new `app_settlement` document extinguishes a **financial** receivable that

@@ -268,91 +268,70 @@
                   </div>
 
                   {% if adj_lines %}
-                    <div class="table-responsive">
-                      <table class="table table-sm table-borderless small mb-0">
-                        <thead class="text-muted">
-                          <tr>
-                            <th>
-                              {% trans 'Date' %}
-                            </th>
-                            <th>
-                              {% trans 'Type' %}
-                            </th>
-                            <th class="text-end">
-                              {% trans 'New Qty' %}
-                            </th>
-                            <th class="text-end">
-                              {% trans 'New Price' %}
-                            </th>
-                            <th class="text-end">
-                              {% trans 'Value Δ' %}
-                            </th>
-                            <th>
-                              {% trans 'Status' %}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {% for line in adj_lines %}
-                            <tr class="{% if line.adjustment.reversed_by %}bg-danger bg-opacity-10 text-muted{% endif %}">
-                              <td>{{ line.adjustment.date }}</td>
-                              <td>
-                                <span class="badge bg-info bg-opacity-10 text-info">{{ line.adjustment.get_type_display }}</span>
-                              </td>
-                              <td class="text-end">
-                                {% if line.new_quantity is not None %}
-                                  {{ line.new_quantity }}
-                                  <small class="text-muted ms-1">({% if line.quantity_delta >= 0 %}+{% endif %}{{ line.quantity_delta }})</small>
-                                {% else %}
-                                  <span class="text-muted">—</span>
-                                {% endif %}
-                              </td>
-                              <td class="text-end">
-                                {% if line.new_unit_price is not None %}
-                                  {{ line.new_unit_price|money }}
-                                {% else %}
-                                  <span class="text-muted">—</span>
-                                {% endif %}
-                              </td>
-                              <td class="text-end fw-semibold
-                                {% if line.value_delta > 0 %}
-                                  
-                                  
-                                  
-                                  
-                                  text-success
-
-
-
-
-
-                                {% elif line.value_delta < 0 %}
-                                  
-                                  
-                                  
-                                  
-                                  text-danger
-
-
-
-
-
-                                {% endif %}">
-                                {% if line.value_delta > 0 %}+{% endif %}{{ line.value_delta|money }}
-                              </td>
-                              <td>
-                                {% if line.adjustment.reversed_by %}
-                                  <span class="badge bg-danger bg-opacity-10 text-danger">{% trans 'Reversed' %}</span>
-                                {% elif line.adjustment.reversal_of_id %}
-                                  <span class="badge bg-secondary bg-opacity-10 text-secondary">{% trans 'Void' %}</span>
-                                {% else %}
-                                  <span class="badge bg-success bg-opacity-10 text-success">{% trans 'Active' %}</span>
-                                {% endif %}
-                              </td>
-                            </tr>
-                          {% endfor %}
-                        </tbody>
-                      </table>
+                    <div class="record-list small" style="--record-cols: 0.9fr 1fr 0.8fr 0.9fr 1fr 0.8fr;">
+                      <div class="record-head">
+                        <div>{% trans 'Date' %}</div>
+                        <div>{% trans 'Type' %}</div>
+                        <div class="text-end">{% trans 'New Qty' %}</div>
+                        <div class="text-end">{% trans 'New Price' %}</div>
+                        <div class="text-end">{% trans 'Value Δ' %}</div>
+                        <div>{% trans 'Status' %}</div>
+                      </div>
+                      {% for line in adj_lines %}
+                        <div class="record-row{% if line.adjustment.reversed_by %} is-muted{% endif %}">
+                          <div class="record-cell">
+                            <span class="record-label">{% trans 'Date' %}</span>
+                            <div class="record-value">{{ line.adjustment.date }}</div>
+                          </div>
+                          <div class="record-cell">
+                            <span class="record-label">{% trans 'Type' %}</span>
+                            <div class="record-value">
+                              <span class="badge bg-info bg-opacity-10 text-info">{{ line.adjustment.get_type_display }}</span>
+                            </div>
+                          </div>
+                          <div class="record-cell">
+                            <span class="record-label">{% trans 'New Qty' %}</span>
+                            <div class="record-value text-end">
+                              {% if line.new_quantity is not None %}
+                                {{ line.new_quantity }}
+                                <small class="text-muted ms-1">({% if line.quantity_delta >= 0 %}+{% endif %}{{ line.quantity_delta }})</small>
+                              {% else %}
+                                <span class="text-muted">—</span>
+                              {% endif %}
+                            </div>
+                          </div>
+                          <div class="record-cell">
+                            <span class="record-label">{% trans 'New Price' %}</span>
+                            <div class="record-value text-end">
+                              {% if line.new_unit_price is not None %}
+                                {{ line.new_unit_price|money }}
+                              {% else %}
+                                <span class="text-muted">—</span>
+                              {% endif %}
+                            </div>
+                          </div>
+                          <div class="record-cell">
+                            <span class="record-label">{% trans 'Value Δ' %}</span>
+                            <div class="record-value text-end fw-semibold
+                              {% if line.value_delta > 0 %}text-success
+                              {% elif line.value_delta < 0 %}text-danger{% endif %}">
+                              {% if line.value_delta > 0 %}+{% endif %}{{ line.value_delta|money }}
+                            </div>
+                          </div>
+                          <div class="record-cell">
+                            <span class="record-label">{% trans 'Status' %}</span>
+                            <div class="record-value">
+                              {% if line.adjustment.reversed_by %}
+                                <span class="badge bg-danger bg-opacity-10 text-danger">{% trans 'Reversed' %}</span>
+                              {% elif line.adjustment.reversal_of_id %}
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary">{% trans 'Void' %}</span>
+                              {% else %}
+                                <span class="badge bg-success bg-opacity-10 text-success">{% trans 'Active' %}</span>
+                              {% endif %}
+                            </div>
+                          </div>
+                        </div>
+                      {% endfor %}
                     </div>
                   {% else %}
                     <div class="text-center text-muted py-2 small">

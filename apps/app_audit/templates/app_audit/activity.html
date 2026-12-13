@@ -42,46 +42,58 @@
   </form>
 
   {% if traces %}
-    <div class="table-responsive">
-      <table class="table table-sm table-hover align-middle">
-        <thead class="table-light">
-          <tr>
-            <th>{% trans 'When' %}</th>
-            <th>{% trans 'User' %}</th>
-            <th>{% trans 'Method' %}</th>
-            <th>{% trans 'Action' %}</th>
-            <th>{% trans 'Status' %}</th>
-            <th class="text-end">{% trans 'Details' %}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for trace in traces %}
-            <tr>
-              <td class="text-nowrap">{{ trace.created_at|date:"Y-m-d H:i:s" }}</td>
-              <td>{{ trace.actor.username|default:"—" }}</td>
-              <td><span class="badge text-bg-secondary">{{ trace.method }}</span></td>
-              <td>
-                <div class="fw-semibold">{{ trace.action|default:trace.path }}</div>
-                <div class="small text-muted text-truncate" style="max-width: 32rem;">{{ trace.path }}</div>
-              </td>
-              <td>
-                {% if trace.status == 'failed' %}
-                  <span class="badge text-bg-danger">{% trans 'Failed' %}</span>
-                {% elif trace.status == 'success' %}
-                  <span class="badge text-bg-success">{% trans 'Success' %}</span>
-                {% else %}
-                  <span class="badge text-bg-warning">{% trans 'In progress' %}</span>
-                {% endif %}
-              </td>
-              <td class="text-end">
-                <a class="btn btn-sm btn-outline-primary" href="{% url 'audit_trace_detail' trace.pk %}">
-                  {% trans 'View' %}
-                </a>
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div class="border rounded record-list" style="--record-cols: 1.1fr 0.8fr 0.6fr 2fr 0.8fr 0.6fr;">
+      <div class="record-head">
+        <div>{% trans 'When' %}</div>
+        <div>{% trans 'User' %}</div>
+        <div>{% trans 'Method' %}</div>
+        <div>{% trans 'Action' %}</div>
+        <div>{% trans 'Status' %}</div>
+        <div class="text-end">{% trans 'Details' %}</div>
+      </div>
+      {% for trace in traces %}
+        <div class="record-row">
+          <div class="record-cell">
+            <span class="record-label">{% trans 'When' %}</span>
+            <div class="record-value text-nowrap">{{ trace.created_at|date:"Y-m-d H:i:s" }}</div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'User' %}</span>
+            <div class="record-value">{{ trace.actor.username|default:"—" }}</div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'Method' %}</span>
+            <div class="record-value"><span class="badge text-bg-secondary">{{ trace.method }}</span></div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'Action' %}</span>
+            <div class="record-value">
+              <div class="fw-semibold">{{ trace.action|default:trace.path }}</div>
+              <div class="small text-muted text-truncate">{{ trace.path }}</div>
+            </div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'Status' %}</span>
+            <div class="record-value">
+              {% if trace.status == 'failed' %}
+                <span class="badge text-bg-danger">{% trans 'Failed' %}</span>
+              {% elif trace.status == 'success' %}
+                <span class="badge text-bg-success">{% trans 'Success' %}</span>
+              {% else %}
+                <span class="badge text-bg-warning">{% trans 'In progress' %}</span>
+              {% endif %}
+            </div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'Details' %}</span>
+            <div class="record-value text-end">
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'audit_trace_detail' trace.pk %}">
+                {% trans 'View' %}
+              </a>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
     </div>
 
     {% if is_paginated %}

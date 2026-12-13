@@ -1,7 +1,8 @@
-# Mobile-friendly pass — Phases 0–3c
+# Mobile-friendly pass — Phases 0–3c + table elimination
 
-Status: **Phases 0, 1, 2 and 3a–3c implemented** (2026-12-13).
-Remaining: 3d (forms/wizards), 3e (reports/dense tables), 4–6.
+Status: **Phases 0, 1, 2, 3a–3c implemented** (2026-12-13); **all HTML tables
+converted to lists/cards** (2026-12-13, pending final verification).
+Remaining: 3d (forms/wizards), 4–6.
 
 ## Goal and acceptance criteria
 
@@ -194,6 +195,43 @@ Fixes made in this sweep:
   (`FARM_UI_CAPTURE_MOBILE=1`, writes `test_screenshots/mobile_*.png`).
 - Audit views suite green, including the new payload regression test.
 - Existing desktop UI tests stay green.
+
+## Table elimination (implemented, 2026-12-13)
+
+User decision: PDF tables kept; desktop keeps today's aligned-row look;
+semantics are plain lists/cards (no `role="table"` grids). All 39 app tables
+converted; only `operation_export_pdf.html` still uses `<table>` (WeasyPrint).
+
+- **Shared CSS** (`main.css`): `.record-list` with per-list `--record-cols`
+  grid templates — aligned rows at `md+`, labelled stacked cards below;
+  `.kv-row` for two-column summaries. Reports use `.report-list` grid rows in
+  `_report_styles.html` (print rules preserved).
+- **Pattern A (label/value)**: invoice totals, settlement & repayment
+  summaries, audit payload/"new shape", movement-reverse confirmations.
+- **Pattern B (ledgers/lists)**: payables, receivables, payment transactions,
+  period-ledger desktop view, stock history (3), audit activity/trace/record
+  history, product detail (4; existing mobile card duplicates kept), payment
+  & repayment detail snippets, nested adjustment tables.
+- **Pattern C (reports)**: balance sheet, income statement, cash flow, equity
+  statement, current result (×2), sold-animal profitability (×2). The former
+  grand-total row in sold-animal sales renders as a bold record row.
+- **Pattern D (working tables)**: sale/purchase invoice item lists (totals
+  became a kv footer), sale product picker (`data-product-row` preserved),
+  and the inventory movement form — its `<tr>` rows became `card.item-row`
+  divs; all JS hooks are class/id-based so clone/remove/display logic is
+  unchanged.
+
+### Verification
+
+- Mobile suite asserts zero `<table>` elements on every probed page and no
+  horizontal overflow; screenshots reviewed (payables, balance sheet, stock
+  history).
+- Purchase + sale UI flows pass on converted templates; view suites for
+  report/audit/inventory/transaction/operation (566 tests) pass.
+- Pre-existing failures found and triaged via a clean HEAD worktree:
+  purchase/sale balance assertions (fixed in the harness — grouped amounts,
+  balance not shown on the operation list for external funds) and the
+  consumption UI test (empty product choices server-side; unrelated).
 
 ## How to run the mobile suite
 

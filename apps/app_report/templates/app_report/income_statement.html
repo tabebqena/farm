@@ -11,60 +11,70 @@
   {% else %}
   <div class="card border-0 shadow-sm">
     <div class="card-body">
-      <table class="report-table">
-        <tbody>
-          <tr class="report-section"><th colspan="2">{% trans 'Revenue' %}</th></tr>
-          {% for type, amount in statement.income.items %}
-            <tr>
-              <td><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></td>
-              <td class="text-end money">{{ amount|money }}</td>
-            </tr>
-          {% empty %}
-            <tr><td class="text-muted">—</td><td></td></tr>
+      <div class="report-list">
+        <div class="report-row report-section"><div class="report-label">{% trans 'Revenue' %}</div></div>
+        {% for type, amount in statement.income.items %}
+          <div class="report-row">
+            <div class="report-label"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></div>
+            <div class="report-value money">{{ amount|money }}</div>
+          </div>
+        {% empty %}
+          <div class="report-row">
+            <div class="report-label text-muted">—</div>
+            <div class="report-value"></div>
+          </div>
+        {% endfor %}
+        {% if statement.income_decrease %}
+          <div class="report-row report-note"><div class="report-label">{% trans 'Less: revenue reductions' %}</div></div>
+          {% for type, amount in statement.income_decrease.items %}
+            <div class="report-row">
+              <div class="report-label report-sub"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></div>
+              <div class="report-value money">{{ amount|money }}</div>
+            </div>
           {% endfor %}
-          {% if statement.income_decrease %}
-            <tr><th colspan="2" class="small text-muted report-sub">{% trans 'Less: revenue reductions' %}</th></tr>
-            {% for type, amount in statement.income_decrease.items %}
-              <tr>
-                <td class="report-sub"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></td>
-                <td class="text-end money">{{ amount|money }}</td>
-              </tr>
-            {% endfor %}
-          {% endif %}
-          <tr class="report-total"><th>{% trans 'Total Revenue' %}</th><td class="text-end money">{{ statement.income_total|money }}</td></tr>
+        {% endif %}
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Total Revenue' %}</div>
+          <div class="report-value money">{{ statement.income_total|money }}</div>
+        </div>
 
-          <tr class="report-section"><th colspan="2">{% trans 'Costs & Expenses' %}</th></tr>
-          {% for type, amount in statement.costs.items %}
-            <tr>
-              <td><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></td>
-              <td class="text-end money">{{ amount|money }}</td>
-            </tr>
-          {% empty %}
-            <tr><td class="text-muted">—</td><td></td></tr>
+        <div class="report-row report-section"><div class="report-label">{% trans 'Costs & Expenses' %}</div></div>
+        {% for type, amount in statement.costs.items %}
+          <div class="report-row">
+            <div class="report-label"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></div>
+            <div class="report-value money">{{ amount|money }}</div>
+          </div>
+        {% empty %}
+          <div class="report-row">
+            <div class="report-label text-muted">—</div>
+            <div class="report-value"></div>
+          </div>
+        {% endfor %}
+        {% if statement.costs_decrease %}
+          <div class="report-row report-note"><div class="report-label">{% trans 'Less: cost reductions' %}</div></div>
+          {% for type, amount in statement.costs_decrease.items %}
+            <div class="report-row">
+              <div class="report-label report-sub"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></div>
+              <div class="report-value money">{{ amount|money }}</div>
+            </div>
           {% endfor %}
-          {% if statement.costs_decrease %}
-            <tr><th colspan="2" class="small text-muted report-sub">{% trans 'Less: cost reductions' %}</th></tr>
-            {% for type, amount in statement.costs_decrease.items %}
-              <tr>
-                <td class="report-sub"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></td>
-                <td class="text-end money">{{ amount|money }}</td>
-              </tr>
-            {% endfor %}
-          {% endif %}
-          <tr class="report-total"><th>{% trans 'Total Costs & Expenses' %}</th><td class="text-end money">{{ statement.costs_total|money }}</td></tr>
+        {% endif %}
+        <div class="report-row report-total">
+          <div class="report-label">{% trans 'Total Costs & Expenses' %}</div>
+          <div class="report-value money">{{ statement.costs_total|money }}</div>
+        </div>
 
-          <tr class="report-grand-total">
-            <th>{% trans 'Net Profit / (Loss)' %}</th>
-            <td class="text-end money">
-              {% if statement.net >= 0 %}
-                <span class="text-success">{{ statement.net|money_signed }}</span>
-              {% else %}
-                <span class="text-danger">{{ statement.net|money_signed }}</span>
-              {% endif %}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+        <div class="report-row report-grand-total">
+          <div class="report-label">{% trans 'Net Profit / (Loss)' %}</div>
+          <div class="report-value money">
+            {% if statement.net >= 0 %}
+              <span class="text-success">{{ statement.net|money_signed }}</span>
+            {% else %}
+              <span class="text-danger">{{ statement.net|money_signed }}</span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
       <p class="small text-muted mt-3 mb-0">
         {% trans 'Realized only. See' %}
         <a href="{% url 'current_result' entity.pk %}{% if period %}?period={{ period.pk }}{% endif %}">{% trans 'Current Profit & Loss' %}</a>

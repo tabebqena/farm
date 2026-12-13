@@ -77,75 +77,96 @@
     </div>
     <div class="card-body p-0">
       {% if transactions %}
-        <div class="table-responsive">
-          <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-              <tr>
-                <th class="py-3 ps-3">{% trans 'Date' %}</th>
-                <th class="py-3">{% trans 'Type' %}</th>
-                <th class="py-3 text-center">{% trans 'Effect' %}</th>
-                <th class="py-3">{% trans 'Counterparty' %}</th>
-                <th class="py-3">{% trans 'Description' %}</th>
-                <th class="py-3 text-end">{% trans 'Amount' %}</th>
-                <th class="py-3 text-end">{% trans 'Payables' %}</th>
-                <th class="py-3 text-center">{% trans 'Status' %}</th>
-                <th class="py-3 text-center pe-3">{% trans 'Actions' %}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for tx in transactions %}
-                <tr class="{% if tx.is_reversed %}table-danger{% endif %}">
-                  <td class="py-2 ps-3 text-nowrap">{{ tx.date|date:'Y-m-d H:i' }}</td>
-                  <td class="py-2 text-nowrap">
-                    <span class="badge bg-light text-dark border">{{ tx.get_type_display }}</span>
-                  </td>
-                  <td class="py-2 text-center">
-                    {% if tx.direction == 'increase' %}
-                      <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
-                        <i class="bi bi-plus-circle me-1"></i>{% trans 'Add' %}
-                      </span>
-                    {% else %}
-                      <span class="badge bg-success-subtle text-success border border-success-subtle">
-                        <i class="bi bi-dash-circle me-1"></i>{% trans 'Settle' %}
-                      </span>
-                    {% endif %}
-                  </td>
-                  <td class="py-2">
-                    {% if tx.source == entity %}
-                      <a href="{% url 'entity_detail' tx.target.pk %}" class="text-dark text-decoration-none">{{ tx.target.get_display_name }}</a>
-                    {% else %}
-                      <a href="{% url 'entity_detail' tx.source.pk %}" class="text-dark text-decoration-none">{{ tx.source.get_display_name }}</a>
-                    {% endif %}
-                  </td>
-                  <td class="py-2">
-                    {% if tx.description|length > 60 %}
-                      <span title="{{ tx.description }}">{{ tx.description|truncatechars:60 }}</span>
-                    {% else %}
-                      {{ tx.description }}
-                    {% endif %}
-                  </td>
-                  <td class="py-2 text-end text-nowrap {% if tx.direction == 'increase' %}text-danger{% else %}text-success{% endif %} fw-semibold">
-                    {% if tx.direction == 'increase' %}+{% else %}-{% endif %}{{ tx.amount|money }}
-                  </td>
-                  <td class="py-2 text-end text-nowrap fw-semibold {% if tx.running_balance > 0 %}text-danger{% else %}text-dark{% endif %}">
-                    {{ tx.running_balance|money }}
-                  </td>
-                  <td class="py-2 text-center">
-                    {% if tx.is_reversed %}
-                      <span class="badge bg-danger">{% trans 'REVERSED' %}</span>
-                    {% elif tx.is_reversal %}
-                      <span class="badge bg-secondary">{% trans 'REVERSAL' %}</span>
-                    {% else %}
-                      <span class="badge bg-success">{% trans 'ACTIVE' %}</span>
-                    {% endif %}
-                  </td>
-                  <td class="py-2 text-center text-nowrap pe-3">
-                    <a href="{% url 'transaction_detail' tx.pk %}" class="btn btn-sm btn-outline-primary" title="{% trans 'View transaction details' %}"><i class="bi bi-eye me-1"></i>{% trans 'View' %}</a>
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+        <div class="record-list" style="--record-cols: 0.95fr 1.15fr 0.7fr 1.2fr 1.5fr 0.85fr 1fr 0.8fr 0.65fr;">
+          <div class="record-head">
+            <div class="ps-3">{% trans 'Date' %}</div>
+            <div>{% trans 'Type' %}</div>
+            <div class="text-center">{% trans 'Effect' %}</div>
+            <div>{% trans 'Counterparty' %}</div>
+            <div>{% trans 'Description' %}</div>
+            <div class="text-end">{% trans 'Amount' %}</div>
+            <div class="text-end">{% trans 'Payables' %}</div>
+            <div class="text-center">{% trans 'Status' %}</div>
+            <div class="text-center pe-3">{% trans 'Actions' %}</div>
+          </div>
+          {% for tx in transactions %}
+            <div class="record-row{% if tx.is_reversed %} is-muted{% endif %}">
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Date' %}</span>
+                <div class="record-value text-nowrap">{{ tx.date|date:'Y-m-d H:i' }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Type' %}</span>
+                <div class="record-value">
+                  <span class="badge bg-light text-dark border">{{ tx.get_type_display }}</span>
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Effect' %}</span>
+                <div class="record-value text-center">
+                  {% if tx.direction == 'increase' %}
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                      <i class="bi bi-plus-circle me-1"></i>{% trans 'Add' %}
+                    </span>
+                  {% else %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">
+                      <i class="bi bi-dash-circle me-1"></i>{% trans 'Settle' %}
+                    </span>
+                  {% endif %}
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Counterparty' %}</span>
+                <div class="record-value">
+                  {% if tx.source == entity %}
+                    <a href="{% url 'entity_detail' tx.target.pk %}" class="text-dark text-decoration-none">{{ tx.target.get_display_name }}</a>
+                  {% else %}
+                    <a href="{% url 'entity_detail' tx.source.pk %}" class="text-dark text-decoration-none">{{ tx.source.get_display_name }}</a>
+                  {% endif %}
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Description' %}</span>
+                <div class="record-value">
+                  {% if tx.description|length > 60 %}
+                    <span title="{{ tx.description }}">{{ tx.description|truncatechars:60 }}</span>
+                  {% else %}
+                    {{ tx.description }}
+                  {% endif %}
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Amount' %}</span>
+                <div class="record-value text-end text-nowrap {% if tx.direction == 'increase' %}text-danger{% else %}text-success{% endif %} fw-semibold">
+                  {% if tx.direction == 'increase' %}+{% else %}-{% endif %}{{ tx.amount|money }}
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Payables' %}</span>
+                <div class="record-value text-end text-nowrap fw-semibold {% if tx.running_balance > 0 %}text-danger{% else %}text-dark{% endif %}">
+                  {{ tx.running_balance|money }}
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Status' %}</span>
+                <div class="record-value text-center">
+                  {% if tx.is_reversed %}
+                    <span class="badge bg-danger">{% trans 'REVERSED' %}</span>
+                  {% elif tx.is_reversal %}
+                    <span class="badge bg-secondary">{% trans 'REVERSAL' %}</span>
+                  {% else %}
+                    <span class="badge bg-success">{% trans 'ACTIVE' %}</span>
+                  {% endif %}
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Actions' %}</span>
+                <div class="record-value text-center text-nowrap">
+                  <a href="{% url 'transaction_detail' tx.pk %}" class="btn btn-sm btn-outline-primary" title="{% trans 'View transaction details' %}"><i class="bi bi-eye me-1"></i>{% trans 'View' %}</a>
+                </div>
+              </div>
+            </div>
+          {% endfor %}
         </div>
       {% else %}
         <div class="p-5 text-center text-muted">

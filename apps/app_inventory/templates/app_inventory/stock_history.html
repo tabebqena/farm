@@ -79,53 +79,44 @@
         <span class="badge bg-secondary rounded-pill">{{ paginator.count }}</span>
       </div>
       <div class="card-body p-0">
-        <div class="table-responsive">
-          <table class="table mb-0">
-            <thead class="table-light">
-              <tr>
-                <th>
-                  {% trans 'Date' %}
-                </th>
-                <th>
-                  {% trans 'Direction' %}
-                </th>
-                <th>
-                  {% trans 'Operation' %}
-                </th>
-                <th>
-                  {% trans 'Product' %}
-                </th>
-                <th class="text-end">
-                  {% trans 'Quantity' %}
-                </th>
-                <th>
-                  {% trans 'Counterparty' %}
-                </th>
-                <th>
-                  {% trans 'Reversal' %}
-                </th>
-                <th>
-                  {% trans 'Officer' %}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for entry in movements %}
-                {% with line=entry.line %}
-                  <tr {% if line.reversal_of_id %}class="bg-light opacity-75"{% endif %}>
-                    <td>{{ line.date }}</td>
-                    <td>
+        <div class="record-list" style="--record-cols: 0.9fr 0.7fr 1.4fr 1.6fr 0.7fr 1.2fr 0.7fr 0.8fr;">
+            <div class="record-head">
+              <div>{% trans 'Date' %}</div>
+              <div>{% trans 'Direction' %}</div>
+              <div>{% trans 'Operation' %}</div>
+              <div>{% trans 'Product' %}</div>
+              <div class="text-end">{% trans 'Quantity' %}</div>
+              <div>{% trans 'Counterparty' %}</div>
+              <div>{% trans 'Reversal' %}</div>
+              <div>{% trans 'Officer' %}</div>
+            </div>
+            {% for entry in movements %}
+              {% with line=entry.line %}
+                <div class="record-row{% if line.reversal_of_id %} is-muted{% endif %}">
+                  <div class="record-cell">
+                    <span class="record-label">{% trans 'Date' %}</span>
+                    <div class="record-value">{{ line.date }}</div>
+                  </div>
+                  <div class="record-cell">
+                    <span class="record-label">{% trans 'Direction' %}</span>
+                    <div class="record-value">
                       {% if entry.direction == 'IN' %}
                         <span class="badge bg-success"><i class="bi bi-arrow-down-left"></i> {% trans 'IN' %}</span>
                       {% else %}
                         <span class="badge bg-danger"><i class="bi bi-arrow-up-right"></i> {% trans 'OUT' %}</span>
                       {% endif %}
-                    </td>
-                    <td>
+                    </div>
+                  </div>
+                  <div class="record-cell">
+                    <span class="record-label">{% trans 'Operation' %}</span>
+                    <div class="record-value">
                       <span class="badge bg-secondary">{{ line.operation.get_operation_type_display }}</span>
                       <a href="{% url 'operation_detail_view' line.operation_id %}" class="btn btn-sm btn-outline-primary ms-1">{% trans 'View' %}</a>
-                    </td>
-                    <td>
+                    </div>
+                  </div>
+                  <div class="record-cell">
+                    <span class="record-label">{% trans 'Product' %}</span>
+                    <div class="record-value">
                       {% if line.product_id %}
                         <a href="{% url 'product_detail' line.product_id %}">{{ line.product.product_template.name }}</a>
                         {% if line.product.unique_id %}
@@ -134,35 +125,44 @@
                       {% else %}
                         <span class="text-muted">—</span>
                       {% endif %}
-                    </td>
-                    <td class="text-end">{{ line.quantity }}</td>
-                    <td>
+                    </div>
+                  </div>
+                  <div class="record-cell">
+                    <span class="record-label">{% trans 'Quantity' %}</span>
+                    <div class="record-value text-end">{{ line.quantity }}</div>
+                  </div>
+                  <div class="record-cell">
+                    <span class="record-label">{% trans 'Counterparty' %}</span>
+                    <div class="record-value">
                       {% if entry.direction == 'IN' %}
                         {{ line.operation.source.name }}
                       {% else %}
                         {{ line.operation.destination.name }}
                       {% endif %}
-                    </td>
-                    <td>
+                    </div>
+                  </div>
+                  <div class="record-cell">
+                    <span class="record-label">{% trans 'Reversal' %}</span>
+                    <div class="record-value">
                       {% if line.reversal_of_id %}
                         <span class="badge bg-warning text-dark">{% trans 'Reversal' %}</span>
                       {% else %}
                         <span class="text-muted">—</span>
                       {% endif %}
-                    </td>
-                    <td>{{ line.officer|default:'—' }}</td>
-                  </tr>
-                {% endwith %}
-              {% empty %}
-                <tr>
-                  <td colspan="8" class="text-center text-muted py-3">
-                    {% trans 'No movements found.' %}
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
+                    </div>
+                  </div>
+                  <div class="record-cell">
+                    <span class="record-label">{% trans 'Officer' %}</span>
+                    <div class="record-value">{{ line.officer|default:'—' }}</div>
+                  </div>
+                </div>
+              {% endwith %}
+            {% empty %}
+              <div class="record-row">
+                <div class="record-cell text-center text-muted py-3">{% trans 'No movements found.' %}</div>
+              </div>
+            {% endfor %}
+          </div>
       </div>
 
       <!-- Pagination Controls -->
@@ -188,51 +188,54 @@
           <span class="badge bg-warning text-dark">{{ pending_inbound_items|length }}</span>
         </div>
         <div class="card-body p-0">
-          <div class="table-responsive">
-            <table class="table mb-0">
-              <thead class="table-light">
-                <tr>
-                  <th>
-                    {% trans 'Product' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Ordered' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Moved' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Pending' %}
-                  </th>
-                  <th>
-                    {% trans 'Date' %}
-                  </th>
-                  <th>
-                    {% trans 'Operation' %}
-                  </th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for item in pending_inbound_items %}
-                  <tr>
-                    <td>{{ item.product_template__name }}</td>
-                    <td class="text-end">{{ item.issued_qty|floatformat:"-4" }}</td>
-                    <td class="text-end">{{ item.moved_qty|floatformat:"-4" }}</td>
-                    <td class="text-end fw-bold text-warning">{{ item.pending_qty|floatformat:"-4" }}</td>
-                    <td>{{ item.operation__date }}</td>
-                    <td>
-                      <a href="{% url 'operation_detail_view' item.operation__id %}" class="btn btn-sm btn-outline-primary">{% trans 'View' %}</a>
-                    </td>
-                    <td>
-                      {% if item.operation__operation_type == 'PURCHASE' and can_write %}
-                        <a href="{% url 'create_purchase_movement' operation_pk=item.operation__id %}" class="btn btn-sm btn-outline-success">{% trans 'Create Movement' %}</a>
-                      {% endif %}
-                    </td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
+          <div class="record-list" style="--record-cols: 1.6fr 0.8fr 0.8fr 0.8fr 1fr 0.8fr 1.2fr;">
+            <div class="record-head">
+              <div>{% trans 'Product' %}</div>
+              <div class="text-end">{% trans 'Ordered' %}</div>
+              <div class="text-end">{% trans 'Moved' %}</div>
+              <div class="text-end">{% trans 'Pending' %}</div>
+              <div>{% trans 'Date' %}</div>
+              <div>{% trans 'Operation' %}</div>
+              <div></div>
+            </div>
+            {% for item in pending_inbound_items %}
+              <div class="record-row">
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Product' %}</span>
+                  <div class="record-value">{{ item.product_template__name }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Ordered' %}</span>
+                  <div class="record-value text-end">{{ item.issued_qty|floatformat:"-4" }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Moved' %}</span>
+                  <div class="record-value text-end">{{ item.moved_qty|floatformat:"-4" }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Pending' %}</span>
+                  <div class="record-value text-end fw-bold text-warning">{{ item.pending_qty|floatformat:"-4" }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Date' %}</span>
+                  <div class="record-value">{{ item.operation__date }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Operation' %}</span>
+                  <div class="record-value">
+                    <a href="{% url 'operation_detail_view' item.operation__id %}" class="btn btn-sm btn-outline-primary">{% trans 'View' %}</a>
+                  </div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Create Movement' %}</span>
+                  <div class="record-value text-end">
+                    {% if item.operation__operation_type == 'PURCHASE' and can_write %}
+                      <a href="{% url 'create_purchase_movement' operation_pk=item.operation__id %}" class="btn btn-sm btn-outline-success">{% trans 'Create Movement' %}</a>
+                    {% endif %}
+                  </div>
+                </div>
+              </div>
+            {% endfor %}
           </div>
         </div>
       </div>
@@ -249,45 +252,47 @@
           <span class="badge bg-danger text-white">{{ pending_outbound_items|length }}</span>
         </div>
         <div class="card-body p-0">
-          <div class="table-responsive">
-            <table class="table mb-0">
-              <thead class="table-light">
-                <tr>
-                  <th>
-                    {% trans 'Product' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Ordered' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Moved' %}
-                  </th>
-                  <th class="text-end">
-                    {% trans 'Pending' %}
-                  </th>
-                  <th>
-                    {% trans 'Date' %}
-                  </th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for item in pending_outbound_items %}
-                  <tr>
-                    <td>{{ item.product_template__name }}</td>
-                    <td class="text-end">{{ item.issued_qty|floatformat:"-4" }}</td>
-                    <td class="text-end">{{ item.moved_qty|floatformat:"-4" }}</td>
-                    <td class="text-end fw-bold text-danger">{{ item.pending_qty|floatformat:"-4" }}</td>
-                    <td>{{ item.operation__date }}</td>
-                    <td>
-                      {% if item.operation__operation_type == 'SALE' and can_write %}
-                        <a href="{% url 'create_sale_movement' operation_pk=item.operation__id %}" class="btn btn-sm btn-outline-success">{% trans 'Create Movement' %}</a>
-                      {% endif %}
-                    </td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
+          <div class="record-list" style="--record-cols: 1.6fr 0.8fr 0.8fr 0.8fr 1fr 1fr;">
+            <div class="record-head">
+              <div>{% trans 'Product' %}</div>
+              <div class="text-end">{% trans 'Ordered' %}</div>
+              <div class="text-end">{% trans 'Moved' %}</div>
+              <div class="text-end">{% trans 'Pending' %}</div>
+              <div>{% trans 'Date' %}</div>
+              <div></div>
+            </div>
+            {% for item in pending_outbound_items %}
+              <div class="record-row">
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Product' %}</span>
+                  <div class="record-value">{{ item.product_template__name }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Ordered' %}</span>
+                  <div class="record-value text-end">{{ item.issued_qty|floatformat:"-4" }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Moved' %}</span>
+                  <div class="record-value text-end">{{ item.moved_qty|floatformat:"-4" }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Pending' %}</span>
+                  <div class="record-value text-end fw-bold text-danger">{{ item.pending_qty|floatformat:"-4" }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Date' %}</span>
+                  <div class="record-value">{{ item.operation__date }}</div>
+                </div>
+                <div class="record-cell">
+                  <span class="record-label">{% trans 'Create Movement' %}</span>
+                  <div class="record-value text-end">
+                    {% if item.operation__operation_type == 'SALE' and can_write %}
+                      <a href="{% url 'create_sale_movement' operation_pk=item.operation__id %}" class="btn btn-sm btn-outline-success">{% trans 'Create Movement' %}</a>
+                    {% endif %}
+                  </div>
+                </div>
+              </div>
+            {% endfor %}
           </div>
         </div>
       </div>

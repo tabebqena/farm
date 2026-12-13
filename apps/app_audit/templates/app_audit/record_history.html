@@ -17,66 +17,76 @@
   </div>
 
   {% if saves %}
-    <div class="table-responsive">
-      <table class="table table-sm table-hover align-middle">
-        <thead class="table-light">
-          <tr>
-            <th>{% trans 'When' %}</th>
-            <th>{% trans 'Kind' %}</th>
-            <th>{% trans 'Auto-created' %}</th>
-            <th>{% trans 'Why' %}</th>
-            <th>{% trans 'Action' %}</th>
-            <th>{% trans 'New shape' %}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for save in saves %}
-            <tr>
-              <td class="text-nowrap small">{{ save.created_at|date:"Y-m-d H:i:s" }}</td>
-              <td><span class="badge text-bg-light border">{{ save.get_kind_display }}</span></td>
-              <td>
-                {% if save.is_derived %}
-                  <span class="badge text-bg-info">{{ save.role }}</span>
-                {% else %}
-                  <span class="text-muted small">—</span>
-                {% endif %}
-              </td>
-              <td class="small">{{ save.reason_display|default:"—" }}</td>
-              <td class="small">
-                {% if save.trace %}
-                  <a href="{% url 'audit_trace_detail' save.trace.pk %}" class="text-decoration-none">
-                    {{ save.trace.action|default:save.trace.path }}
-                  </a>
-                  <div class="text-muted">{{ save.trace.created_at|date:"Y-m-d H:i" }}</div>
-                {% else %}
-                  <span class="text-muted">—</span>
-                {% endif %}
-              </td>
-              <td>
-                <details>
-                  <summary class="small text-primary">{% trans 'View' %}</summary>
-                  <table class="table table-sm table-borderless mb-0 small">
-                    <tbody>
-                      {% for key, value in save.new_shape.items %}
-                        <tr>
-                          <th class="text-muted fw-normal pe-3">{{ key }}</th>
-                          <td>
-                            {% if value.model %}
-                              {{ value.model }} #{{ value.pk }}
-                            {% else %}
-                              {{ value }}
-                            {% endif %}
-                          </td>
-                        </tr>
-                      {% endfor %}
-                    </tbody>
-                  </table>
-                </details>
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div class="border rounded record-list" style="--record-cols: 1.1fr 0.65fr 0.8fr 1.5fr 1.4fr 1fr;">
+      <div class="record-head">
+        <div>{% trans 'When' %}</div>
+        <div>{% trans 'Kind' %}</div>
+        <div>{% trans 'Auto-created' %}</div>
+        <div>{% trans 'Why' %}</div>
+        <div>{% trans 'Action' %}</div>
+        <div>{% trans 'New shape' %}</div>
+      </div>
+      {% for save in saves %}
+        <div class="record-row">
+          <div class="record-cell">
+            <span class="record-label">{% trans 'When' %}</span>
+            <div class="record-value text-nowrap small">{{ save.created_at|date:"Y-m-d H:i:s" }}</div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'Kind' %}</span>
+            <div class="record-value"><span class="badge text-bg-light border">{{ save.get_kind_display }}</span></div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'Auto-created' %}</span>
+            <div class="record-value">
+              {% if save.is_derived %}
+                <span class="badge text-bg-info">{{ save.role }}</span>
+              {% else %}
+                <span class="text-muted small">—</span>
+              {% endif %}
+            </div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'Why' %}</span>
+            <div class="record-value small">{{ save.reason_display|default:"—" }}</div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'Action' %}</span>
+            <div class="record-value small">
+              {% if save.trace %}
+                <a href="{% url 'audit_trace_detail' save.trace.pk %}" class="text-decoration-none">
+                  {{ save.trace.action|default:save.trace.path }}
+                </a>
+                <div class="text-muted">{{ save.trace.created_at|date:"Y-m-d H:i" }}</div>
+              {% else %}
+                <span class="text-muted">—</span>
+              {% endif %}
+            </div>
+          </div>
+          <div class="record-cell">
+            <span class="record-label">{% trans 'New shape' %}</span>
+            <div class="record-value">
+              <details>
+                <summary class="small text-primary">{% trans 'View' %}</summary>
+                <div class="small">
+                  {% for key, value in save.new_shape.items %}
+                    <div class="kv-row is-sub">
+                      <span class="kv-label">{{ key }}</span>
+                      <span class="kv-value">
+                        {% if value.model %}
+                          {{ value.model }} #{{ value.pk }}
+                        {% else %}
+                          {{ value }}
+                        {% endif %}
+                      </span>
+                    </div>
+                  {% endfor %}
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
     </div>
   {% else %}
     <div class="alert alert-info">{% trans 'No recorded saves for this row.' %}</div>

@@ -54,69 +54,47 @@
                   </button>
                 </div>
 
-                <div class="border rounded table-responsive">
-                  <table class="table table-hover align-middle mb-0 table-sm" id="items-table">
-                    <thead class="table-light">
-                      <tr>
-                        <th>
-                          {% trans 'Product' %}
-                        </th>
-                        <th style="width: 110px" class="text-center">
-                          {% trans 'Invoice Qty' %}
-                        </th>
-                        <th style="width: 110px" class="text-center">
-                          {% trans 'Already Moved' %}
-                        </th>
-                        <th style="width: 110px" class="text-center">
-                          {% trans 'Max Allowed' %}
-                        </th>
-                        <th style="width: 110px">
-                          {% trans 'Move Qty' %}
-                        </th>
-                        <th style="width: 36px"></th>
-                      </tr>
-                    </thead>
-                    <tbody id="item-formset-body">
-                      {% for line_form in formset %}
-                        <tr class="item-row{% if line_form.invoice_item.errors or line_form.quantity.errors %} table-danger{% endif %}"
-                            data-invoice-item-id="{{ line_form.invoice_item.value|default:'' }}">
-                          {% for field in line_form.hidden_fields %}
-                            {{ field }}
-                          {% endfor %}
-                          <td>
-                            <div class="d-flex align-items-center">
-                              <div class="flex-grow-1">
-                                {{ line_form.invoice_item }}
-                              </div>
+                <div id="item-formset-body">
+                  {% for line_form in formset %}
+                    <div class="card mb-2 item-row{% if line_form.invoice_item.errors or line_form.quantity.errors %} border-danger{% endif %}"
+                         data-invoice-item-id="{{ line_form.invoice_item.value|default:'' }}">
+                      <div class="card-body py-2 px-3">
+                        {% for field in line_form.hidden_fields %}
+                          {{ field }}
+                        {% endfor %}
+                        <div class="mb-2">
+                          {{ line_form.invoice_item }}
+                          {% if line_form.invoice_item.errors %}
+                            <div class="invalid-feedback d-block small">
+                              {% for error in line_form.invoice_item.errors %}
+                                {{ error }}
+                              {% endfor %}
                             </div>
-                            {% if line_form.invoice_item.errors %}
-                              <div class="invalid-feedback d-block small">
-                                {% for error in line_form.invoice_item.errors %}
-                                  {{ error }}
-                                {% endfor %}
-                              </div>
-                            {% endif %}
-                          </td>
-                          <td class="text-center">
-                            <div class="invoice-qty-display card card-body bg-light py-2 px-3 mb-0">
+                          {% endif %}
+                        </div>
+                        <div class="row g-2 align-items-end">
+                          <div class="col-4">
+                            <label class="form-label small text-muted mb-1">{% trans 'Invoice Qty' %}</label>
+                            <div class="card card-body bg-light py-2 px-2 mb-0 text-center invoice-qty-display">
                               <span class="fw-bold fs-6 invoice-qty-value" data-original-qty="0">—</span>
                             </div>
-                          </td>
-                          <td class="text-center">
-                            <div class="already-moved-display card card-body bg-light py-2 px-3 mb-0">
+                          </div>
+                          <div class="col-4">
+                            <label class="form-label small text-muted mb-1">{% trans 'Already Moved' %}</label>
+                            <div class="card card-body bg-light py-2 px-2 mb-0 text-center already-moved-display">
                               <span class="fw-bold fs-6 already-moved-value">—</span>
                             </div>
-                          </td>
-                          <td class="text-center">
-                            <div class="max-allowed-display card card-body bg-light py-2 px-3 mb-0
-                              {% if operation.operation_type == 'PURCHASE' %}border-success
-                              {% elif operation.operation_type == 'SALE' %}border-danger
-                              {% endif %}">
+                          </div>
+                          <div class="col-4">
+                            <label class="form-label small text-muted mb-1">{% trans 'Max Allowed' %}</label>
+                            <div class="card card-body bg-light py-2 px-2 mb-0 text-center max-allowed-display{% if operation.operation_type == 'PURCHASE' %} border-success{% elif operation.operation_type == 'SALE' %} border-danger{% endif %}">
                               <span class="fw-bold fs-6 max-allowed-value">—</span>
                             </div>
-                          </td>
-                          <td>
+                          </div>
+                          <div class="col-8 col-md-4">
+                            <label class="form-label small text-muted mb-1" for="{{ line_form.quantity.id_for_label }}">{% trans 'Move Qty' %}</label>
                             <input type="number" name="{{ line_form.quantity.html_name }}"
+                                   id="{{ line_form.quantity.id_for_label }}"
                                    class="form-control form-control-sm qty-input{% if line_form.quantity.errors %} is-invalid{% endif %}"
                                    min="0" max="0"
                                    value="{{ line_form.quantity.value|default:'' }}"
@@ -129,21 +107,21 @@
                                 {% endfor %}
                               </div>
                             {% endif %}
-                          </td>
-                          <td class="text-center">
+                          </div>
+                          <div class="col-4 col-md-2 d-flex justify-content-end align-items-end">
                             {% if line_form.DELETE %}
                               <div style="display: none">{{ line_form.DELETE }}</div>
                             {% endif %}
-                            <button type="button" class="btn btn-link text-danger p-0 remove-row"><i class="bi bi-trash"></i></button>
-                          </td>
-                        </tr>
-                      {% endfor %}
-                    </tbody>
-                  </table>
-                  {% if formset.errors %}
-                    <div class="alert alert-danger mt-2 mb-0">{{ formset.errors }}</div>
-                  {% endif %}
+                            <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="{% trans 'Remove row' %}"><i class="bi bi-trash"></i></button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  {% endfor %}
                 </div>
+                {% if formset.errors %}
+                  <div class="alert alert-danger mt-2 mb-0">{{ formset.errors }}</div>
+                {% endif %}
               </div>
 
               <hr class="my-4" />

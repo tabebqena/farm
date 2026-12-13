@@ -320,20 +320,16 @@ class MobileLayoutUiTests(UiTestCase):
                 button["h"], 44, f"button touch target under 44px: {button}"
             )
 
-    def test_wide_tables_scroll_inside_their_wrapper(self):
-        """A wide table may scroll in its card, but never push the page."""
+    def test_no_html_tables_remain(self):
+        """App pages render lists/cards, not <table> elements (PDF excluded)."""
         self.login_as_officer()
-        self.goto("stock_history", self.project.pk)
-        overflow = self.driver.execute_script(
-            """
-            return [...document.querySelectorAll('.table-responsive')]
-              .filter(w => w.getBoundingClientRect().width > 0)
-              .map(w => getComputedStyle(w).overflowX);
-            """
-        )
-        self.assertTrue(overflow, "no table wrapper rendered on the stock history page")
-        for value in overflow:
-            self.assertIn(value, ("auto", "scroll"), f"wrapper does not scroll: {value}")
+        for label, name, args in self.PAGES:
+            with self.subTest(page=label):
+                self.goto(name, *self._args(args))
+                count = self.driver.execute_script(
+                    "return document.querySelectorAll('table').length"
+                )
+                self.assertEqual(count, 0, f"{label} still renders a <table>")
 
     def test_mobile_navbar_collapses_and_opens(self):
         """The top nav shows its hamburger on mobile and expands on tap."""

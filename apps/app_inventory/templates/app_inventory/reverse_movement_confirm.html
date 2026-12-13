@@ -9,42 +9,50 @@
     </div>
     <div class="card-body">
       <p class="mb-3">{% trans 'Are you sure you want to reverse all non-reversed movement lines in this batch?' %}</p>
-      <table class="table table-bordered">
-        <tr>
-          <th>{% trans 'Group Key' %}</th>
-          <td><code>{{ group_key }}</code></td>
-        </tr>
-        <tr>
-          <th>{% trans 'Lines' %}</th>
-          <td>{{ lines|length }}</td>
-        </tr>
-        <tr>
-          <th>{% trans 'Operation' %}</th>
-          <td>#{{ operation.pk }} — {{ operation.get_operation_type_display }}</td>
-        </tr>
-      </table>
+      <div class="border rounded mb-3">
+        <div class="kv-row">
+          <span class="kv-label">{% trans 'Group Key' %}</span>
+          <span class="kv-value"><code>{{ group_key }}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-label">{% trans 'Lines' %}</span>
+          <span class="kv-value">{{ lines|length }}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-label">{% trans 'Operation' %}</span>
+          <span class="kv-value">#{{ operation.pk }} — {{ operation.get_operation_type_display }}</span>
+        </div>
+      </div>
 
       <h6 class="mt-3">{% trans 'Lines to reverse' %}</h6>
-      <table class="table table-sm table-bordered">
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>{% trans 'Product' %}</th>
-            <th>{% trans 'Quantity' %}</th>
-            <th>{% trans 'Date' %}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for line in lines %}
-          <tr>
-            <td>{{ line.pk }}</td>
-            <td>{{ line.invoice_item.product_template.name }}</td>
-            <td>{{ line.quantity }}</td>
-            <td>{{ line.date }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div class="border rounded record-list mb-3" style="--record-cols: 4rem 2fr 1fr 1fr;">
+        <div class="record-head">
+          <div>#</div>
+          <div>{% trans 'Product' %}</div>
+          <div>{% trans 'Quantity' %}</div>
+          <div>{% trans 'Date' %}</div>
+        </div>
+        {% for line in lines %}
+          <div class="record-row">
+            <div class="record-cell">
+              <span class="record-label">#</span>
+              <div class="record-value">{{ line.pk }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Product' %}</span>
+              <div class="record-value">{{ line.invoice_item.product_template.name }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Quantity' %}</span>
+              <div class="record-value">{{ line.quantity }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Date' %}</span>
+              <div class="record-value">{{ line.date }}</div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
 
       <div class="alert alert-warning">
         <i class="bi bi-exclamation-triangle me-2"></i>

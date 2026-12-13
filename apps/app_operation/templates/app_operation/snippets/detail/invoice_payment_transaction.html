@@ -9,33 +9,28 @@
     <span class="badge bg-secondary ms-2">{{ payment_transactions|length }}</span>
   </div>
   {% if payment_transactions %}
-    <div class="table-responsive">
-      <table class="table table-sm table-borderless mb-0">
-        <thead class="table-light">
-          <tr>
-            <th class="py-2 ps-3">
-              {% trans 'Date' %}
-            </th>
-            <th class="py-2 text-end">
-              {% trans 'Amount' %}
-            </th>
-            <th class="py-2">
-              {% trans 'Description' %}
-            </th>
-            <th class="py-2 text-center">
-              {% trans 'Status' %}
-            </th>
-            <th class="py-2 text-center pe-3">
-              {% trans 'Actions' %}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for tx in payment_transactions %}
-            <tr class="{% if tx.is_reversed %}table-danger{% endif %}">
-              <td class="py-2 ps-3 text-nowrap">{{ tx.date|date:'Y-m-d' }}</td>
-              <td class="py-2 text-end text-nowrap fw-semibold">{{ tx.amount|money }}</td>
-              <td class="py-2">
+    <div class="px-2 pb-2">
+      <div class="record-list" style="--record-cols: 0.9fr 1fr 1.8fr 0.8fr 0.6fr;">
+        <div class="record-head">
+          <div>{% trans 'Date' %}</div>
+          <div class="text-end">{% trans 'Amount' %}</div>
+          <div>{% trans 'Description' %}</div>
+          <div class="text-center">{% trans 'Status' %}</div>
+          <div class="text-center">{% trans 'Actions' %}</div>
+        </div>
+        {% for tx in payment_transactions %}
+          <div class="record-row{% if tx.is_reversed %} is-muted{% endif %}">
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Date' %}</span>
+              <div class="record-value text-nowrap">{{ tx.date|date:'Y-m-d' }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Amount' %}</span>
+              <div class="record-value text-end text-nowrap fw-semibold">{{ tx.amount|money }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Description' %}</span>
+              <div class="record-value">
                 {% if tx.description|length > 50 %}
                   <span class="tx-description-short">{{ tx.description|truncatechars:50 }}</span>
                   <span class="tx-description-full d-none">{{ tx.description }}</span>
@@ -46,8 +41,11 @@
                 {% else %}
                   {{ tx.description }}
                 {% endif %}
-              </td>
-              <td class="py-2 text-center">
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Status' %}</span>
+              <div class="record-value text-center">
                 {% if tx.is_reversed %}
                   <span class="badge bg-danger">{% trans 'REVERSED' %}</span>
                 {% elif tx.is_reversal %}
@@ -55,16 +53,19 @@
                 {% else %}
                   <span class="badge bg-success">{% trans 'ACTIVE' %}</span>
                 {% endif %}
-              </td>
-              <td class="py-2 text-center text-nowrap pe-3">
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Actions' %}</span>
+              <div class="record-value text-center text-nowrap">
                 {% if not tx.is_reversed and not tx.is_reversal and not is_one_shot_operation and can_write %}
                   <a href="{% url 'transaction_reverse_view' tx.pk %}" class="btn btn-sm btn-outline-danger" title="{% trans 'Reverse this transaction' %}"><i class="bi bi-arrow-counterclockwise"></i></a>
                 {% endif %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
     </div>
   {% else %}
     <div class="px-3 pb-3">

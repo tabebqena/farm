@@ -3,122 +3,32 @@
 
 {# ── Section 3: Settlement Summary ── #}
 <div class="settlement-summary">
-  <div class="table-responsive">
-    <table class="table table-borderless mb-0">
-    <tbody>
-      <tr>
-        <td class="ps-3 py-3 text-muted small fw-semibold" style="width: 40%;">
-          {% trans 'Total Paid' %}
-        </td>
-        <td class="py-3 text-end fw-bold fs-5 pe-3">{{ operation.amount_settled|money }}</td>
-      </tr>
-      {% if operation.written_off_amount %}
-        <tr>
-          <td class="ps-3 py-2 text-muted small fw-semibold">
-            <i class="bi bi-slash-circle me-1"></i>{% trans 'Written off (uncollectible)' %}
-          </td>
-          <td class="py-2 text-end fw-semibold text-danger pe-3">-{{ operation.written_off_amount|money }}</td>
-        </tr>
+  <div class="kv-row">
+    <span class="kv-label">{% trans 'Total Paid' %}</span>
+    <span class="kv-value fs-5 fw-bold">{{ operation.amount_settled|money }}</span>
+  </div>
+  {% if operation.is_overpayed_settled %}
+    <div class="kv-row">
+      <span class="kv-label">
+        <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>{% trans 'Overpayment' %}
+      </span>
+      <span class="kv-value fw-semibold text-warning">+{{ overpayment_amount|money }}</span>
+    </div>
+  {% endif %}
+  <div class="kv-row {% if operation.is_fully_settled %}is-total{% endif %}">
+    <span class="kv-label {% if operation.is_fully_settled %}text-success{% else %}text-danger{% endif %} fw-bold">
+      {% if operation.is_fully_settled %}
+        <i class="bi bi-check-circle-fill me-1"></i> {% trans 'Fully Paid' %}
+      {% else %}
+        {% trans 'Remaining Balance' %}
       {% endif %}
-      {% if operation.is_overpayed_settled %}
-        <tr>
-          <td class="ps-3 py-2 text-muted small fw-semibold">
-            <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>{% trans 'Overpayment' %}
-          </td>
-          <td class="py-2 text-end fw-semibold text-warning pe-3">+{{ overpayment_amount|money }}</td>
-        </tr>
+    </span>
+    <span class="kv-value fs-5 fw-bold {% if operation.is_fully_settled %}text-success{% else %}text-danger{% endif %}">
+      {% if operation.is_fully_settled %}
+        <span class="badge bg-success fs-6 px-3 py-2">{% trans 'Remaining:' %} {{ 0|money }}</span>
+      {% else %}
+        {{ operation.amount_remaining_to_settle|money }}
       {% endif %}
-      <tr class="{% if operation.is_fully_settled %}border-top border-2{% endif %}">
-        <td class="ps-3 py-3 fw-bold
-                  {% if operation.is_fully_settled %}
-            
-            
-            
-            
-                    
-                    
-                    
-                    
-                    text-success
-
-
-
-
-
-
-
-
-          {% else %}
-            
-            
-            
-            
-                    
-                    
-                    
-                    
-                    text-danger
-
-
-
-
-
-
-
-
-          {% endif %}">
-          {% if operation.is_fully_settled %}
-            <i class="bi bi-check-circle-fill me-1"></i> {% trans 'Fully Paid' %}
-          {% else %}
-            {% trans 'Remaining Balance' %}
-          {% endif %}
-        </td>
-        <td class="py-3 text-end fw-bold fs-5 pe-3
-                  {% if operation.is_fully_settled %}
-            
-            
-            
-            
-                    
-                    
-                    
-                    
-                    text-success
-
-
-
-
-
-
-
-
-          {% else %}
-            
-            
-            
-            
-                    
-                    
-                    
-                    
-                    text-danger
-
-
-
-
-
-
-
-
-          {% endif %}">
-          {% if operation.is_fully_settled %}
-            <span class="badge bg-success fs-6 px-3 py-2">{% trans 'Remaining:' %} {{ 0|money }}</span>
-          {% else %}
-            {{ operation.amount_remaining_to_settle|money }}
-          {% endif %}
-        </td>
-      </tr>
-    </tbody>
-  </table>
+    </span>
   </div>
 </div>

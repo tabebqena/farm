@@ -61,103 +61,86 @@
 
   {# ── Desktop table (md+) ─────────────────────────────────────── #}
   <div class="card shadow-sm d-none d-md-block">
-    <div class="table-responsive">
-      <table class="table table-hover align-middle mb-0">
-        <thead class="table-light">
-          <tr>
-            <th>{% trans 'Date' %}</th>
-            <th>{% trans 'Type' %}</th>
-            <th class="d-none d-lg-table-cell">{% trans 'Description' %}</th>
-            <th>{% trans 'Counterparty' %}</th>
-            <th class="text-end text-danger">{% trans 'Debit (Out)' %}</th>
-            <th class="text-end text-success">{% trans 'Credit (In)' %}</th>
-            <th class="text-end">{% trans 'Balance' %}</th>
-          </tr>
-        </thead>
-        <tbody>
+    <div class="record-list" style="--record-cols: 0.9fr 1.1fr 1.6fr 1.4fr 1fr 1fr 1.1fr;">
+      <div class="record-head">
+        <div>{% trans 'Date' %}</div>
+        <div>{% trans 'Type' %}</div>
+        <div>{% trans 'Description' %}</div>
+        <div>{% trans 'Counterparty' %}</div>
+        <div class="text-end text-danger">{% trans 'Debit (Out)' %}</div>
+        <div class="text-end text-success">{% trans 'Credit (In)' %}</div>
+        <div class="text-end">{% trans 'Balance' %}</div>
+      </div>
 
-          {# Opening balance row #}
-          <tr class="table-secondary fw-bold">
-            <td>{{ period.start_date|date:"Y-m-d" }}</td>
-            <td colspan="3" class="text-muted fst-italic">
-              {% trans 'Opening Balance' %}
-            </td>
-            <td></td>
-            <td></td>
-            <td class="text-end">{{ opening_balance|money }}</td>
-          </tr>
+      {# Opening balance row #}
+      <div class="record-row fw-bold bg-light">
+        <div class="record-cell">{{ period.start_date|date:"Y-m-d" }}</div>
+        <div class="record-cell span-4 text-muted fst-italic">{% trans 'Opening Balance' %}</div>
+        <div class="record-cell text-end">{{ opening_balance|money }}</div>
+      </div>
 
-          {% for row in ledger_rows %}
-            <tr class="{% if row.tx.is_reversed %}table-light text-muted{% elif row.tx.is_reversal %}table-light text-muted{% endif %}">
-              <td class="text-nowrap">{{ row.tx.date|date:"Y-m-d" }}</td>
-              <td>
-                <span class="badge
-                  {% if row.tx.is_reversed %}bg-secondary
-                  {% elif row.tx.is_reversal %}bg-danger
-                  {% elif row.direction == 'credit' %}bg-success-subtle text-success-emphasis
-                  {% else %}bg-danger-subtle text-danger-emphasis{% endif %}">
-                  {% if row.tx.is_reversed %}{% trans 'Voided' %}
-                  {% elif row.tx.is_reversal %}{% trans 'Reversal' %}
-                  {% elif row.direction == 'credit' %}{% trans 'In' %}
-                  {% else %}{% trans 'Out' %}{% endif %}
-                </span>
-                <small class="d-block text-muted">{{ row.tx.type }}</small>
-              </td>
-              <td class="d-none d-lg-table-cell">
-                <small class="text-muted text-break">{{ row.tx.description|truncatechars:60 }}</small>
-              </td>
-              <td>
-                {% if row.counterparty.entity_type in "SYSTEM,WORLD" %}
-                  <span class="text-reset">{{ row.counterparty.name }}</span>
-                {% else %}
-                  <a href="{% url 'entity_detail' row.counterparty.pk %}" class="text-decoration-none text-reset">
-                    {{ row.counterparty.name }}
-                  </a>
-                {% endif %}
-              </td>
-              <td class="text-end">
-                {% if row.direction == 'debit' %}
-                  <span class="text-danger fw-semibold">{{ row.delta|money }}</span>
-                {% else %}
-                  <span class="text-muted">—</span>
-                {% endif %}
-              </td>
-              <td class="text-end">
-                {% if row.direction == 'credit' %}
-                  <span class="text-success fw-semibold">{{ row.delta|money }}</span>
-                {% else %}
-                  <span class="text-muted">—</span>
-                {% endif %}
-              </td>
-              <td class="text-end fw-bold{% if row.balance >= 0 %} text-dark{% else %} text-danger{% endif %}">
-                {{ row.balance|money }}
-              </td>
-            </tr>
-          {% empty %}
-            <tr>
-              <td colspan="7" class="text-center py-5 text-muted">
-                {% trans 'No cash transactions in this period.' %}
-              </td>
-            </tr>
-          {% endfor %}
+      {% for row in ledger_rows %}
+        <div class="record-row{% if row.tx.is_reversed or row.tx.is_reversal %} is-muted{% endif %}">
+          <div class="record-cell text-nowrap">{{ row.tx.date|date:"Y-m-d" }}</div>
+          <div class="record-cell">
+            <span class="badge
+              {% if row.tx.is_reversed %}bg-secondary
+              {% elif row.tx.is_reversal %}bg-danger
+              {% elif row.direction == 'credit' %}bg-success-subtle text-success-emphasis
+              {% else %}bg-danger-subtle text-danger-emphasis{% endif %}">
+              {% if row.tx.is_reversed %}{% trans 'Voided' %}
+              {% elif row.tx.is_reversal %}{% trans 'Reversal' %}
+              {% elif row.direction == 'credit' %}{% trans 'In' %}
+              {% else %}{% trans 'Out' %}{% endif %}
+            </span>
+            <small class="d-block text-muted">{{ row.tx.type }}</small>
+          </div>
+          <div class="record-cell">
+            <small class="text-muted">{{ row.tx.description|truncatechars:60 }}</small>
+          </div>
+          <div class="record-cell">
+            {% if row.counterparty.entity_type in "SYSTEM,WORLD" %}
+              <span class="text-reset">{{ row.counterparty.name }}</span>
+            {% else %}
+              <a href="{% url 'entity_detail' row.counterparty.pk %}" class="text-decoration-none text-reset">
+                {{ row.counterparty.name }}
+              </a>
+            {% endif %}
+          </div>
+          <div class="record-cell text-end">
+            {% if row.direction == 'debit' %}
+              <span class="text-danger fw-semibold">{{ row.delta|money }}</span>
+            {% else %}
+              <span class="text-muted">—</span>
+            {% endif %}
+          </div>
+          <div class="record-cell text-end">
+            {% if row.direction == 'credit' %}
+              <span class="text-success fw-semibold">{{ row.delta|money }}</span>
+            {% else %}
+              <span class="text-muted">—</span>
+            {% endif %}
+          </div>
+          <div class="record-cell text-end fw-bold{% if row.balance >= 0 %} text-dark{% else %} text-danger{% endif %}">
+            {{ row.balance|money }}
+          </div>
+        </div>
+      {% empty %}
+        <div class="record-row">
+          <div class="record-cell text-center py-5 text-muted">{% trans 'No cash transactions in this period.' %}</div>
+        </div>
+      {% endfor %}
 
-          {# Closing balance row #}
-          {% if ledger_rows %}
-            <tr class="table-secondary fw-bold border-top border-2">
-              <td>{% if period.end_date %}{{ period.end_date|date:"Y-m-d" }}{% else %}{% trans 'Today' %}{% endif %}</td>
-              <td colspan="3" class="text-muted fst-italic">
-                {% trans 'Closing Balance' %}
-              </td>
-              <td></td>
-              <td></td>
-              <td class="text-end{% if closing_balance >= 0 %} text-success{% else %} text-danger{% endif %}">
-                {{ closing_balance|money }}
-              </td>
-            </tr>
-          {% endif %}
-
-        </tbody>
-      </table>
+      {# Closing balance row #}
+      {% if ledger_rows %}
+        <div class="record-row fw-bold bg-light border-top border-2">
+          <div class="record-cell">{% if period.end_date %}{{ period.end_date|date:"Y-m-d" }}{% else %}{% trans 'Today' %}{% endif %}</div>
+          <div class="record-cell span-4 text-muted fst-italic">{% trans 'Closing Balance' %}</div>
+          <div class="record-cell text-end{% if closing_balance >= 0 %} text-success{% else %} text-danger{% endif %}">
+            {{ closing_balance|money }}
+          </div>
+        </div>
+      {% endif %}
     </div>
   </div>
 

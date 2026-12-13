@@ -121,57 +121,93 @@
     <div class="card-body">
       <h6 class="fw-bold text-uppercase small text-muted mb-3">{% trans 'Sold animals' %}</h6>
       {% if statement.sales %}
-        <div class="table-responsive">
-          <table class="report-table">
-            <thead>
-              <tr>
-                <th>{% trans 'Sale' %}</th>
-                <th class="text-end">{% trans 'Animals' %}</th>
-                <th class="text-end">{% trans 'Revenue' %}</th>
-                <th class="text-end">{% trans 'Purchase cost' %}</th>
-                <th class="text-end">{% trans 'Primary profit' %}</th>
-                <th class="text-end">{% trans 'Allocated pool' %}</th>
-                <th class="text-end">{% trans 'Adjusted profit' %}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for row in statement.sales %}
-                <tr>
-                  <td>
-                    <a href="{% url 'operation_detail_view' row.sale.pk %}">#{{ row.sale.pk }}</a>
-                    &middot; {{ row.date|date:"Y-m-d" }}
-                  </td>
-                  <td class="text-end">{{ row.heads|floatformat:"-2" }}</td>
-                  <td class="text-end money">{{ row.revenue|money }}</td>
-                  <td class="text-end money">{{ row.cost|money }}</td>
-                  <td class="text-end money">{{ row.primary|money }}</td>
-                  <td class="text-end money">{{ row.allocated|money }}</td>
-                  <td class="text-end money">
-                    {% if row.adjusted >= 0 %}
-                      <span class="text-success">{{ row.adjusted|money_signed }}</span>
-                    {% else %}
-                      <span class="text-danger">{{ row.adjusted|money_signed }}</span>
-                    {% endif %}
-                  </td>
-                </tr>
-              {% endfor %}
-              <tr class="report-grand-total">
-                <th>{% trans 'Total' %}</th>
-                <td class="text-end">{{ statement.sold_heads|floatformat:"-2" }}</td>
-                <td class="text-end money">{{ statement.revenue|money }}</td>
-                <td class="text-end money">{{ statement.cost|money }}</td>
-                <td class="text-end money">{{ statement.primary|money }}</td>
-                <td class="text-end money">{{ statement.sold_share|money }}</td>
-                <td class="text-end money">
-                  {% if statement.adjusted >= 0 %}
-                    <span class="text-success">{{ statement.adjusted|money_signed }}</span>
+        <div class="record-list" style="--record-cols: 1.2fr 0.7fr 1fr 1fr 1fr 1fr 1fr;">
+          <div class="record-head">
+            <div>{% trans 'Sale' %}</div>
+            <div class="text-end">{% trans 'Animals' %}</div>
+            <div class="text-end">{% trans 'Revenue' %}</div>
+            <div class="text-end">{% trans 'Purchase cost' %}</div>
+            <div class="text-end">{% trans 'Primary profit' %}</div>
+            <div class="text-end">{% trans 'Allocated pool' %}</div>
+            <div class="text-end">{% trans 'Adjusted profit' %}</div>
+          </div>
+          {% for row in statement.sales %}
+            <div class="record-row">
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Sale' %}</span>
+                <div class="record-value">
+                  <a href="{% url 'operation_detail_view' row.sale.pk %}">#{{ row.sale.pk }}</a>
+                  &middot; {{ row.date|date:"Y-m-d" }}
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Animals' %}</span>
+                <div class="record-value text-end">{{ row.heads|floatformat:"-2" }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Revenue' %}</span>
+                <div class="record-value text-end money">{{ row.revenue|money }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Purchase cost' %}</span>
+                <div class="record-value text-end money">{{ row.cost|money }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Primary profit' %}</span>
+                <div class="record-value text-end money">{{ row.primary|money }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Allocated pool' %}</span>
+                <div class="record-value text-end money">{{ row.allocated|money }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Adjusted profit' %}</span>
+                <div class="record-value text-end money">
+                  {% if row.adjusted >= 0 %}
+                    <span class="text-success">{{ row.adjusted|money_signed }}</span>
                   {% else %}
-                    <span class="text-danger">{{ statement.adjusted|money_signed }}</span>
+                    <span class="text-danger">{{ row.adjusted|money_signed }}</span>
                   {% endif %}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                </div>
+              </div>
+            </div>
+          {% endfor %}
+          <div class="record-row fw-bold border-top border-2">
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Total' %}</span>
+              <div class="record-value">{% trans 'Total' %}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Animals' %}</span>
+              <div class="record-value text-end">{{ statement.sold_heads|floatformat:"-2" }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Revenue' %}</span>
+              <div class="record-value text-end money">{{ statement.revenue|money }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Purchase cost' %}</span>
+              <div class="record-value text-end money">{{ statement.cost|money }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Primary profit' %}</span>
+              <div class="record-value text-end money">{{ statement.primary|money }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Allocated pool' %}</span>
+              <div class="record-value text-end money">{{ statement.sold_share|money }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Adjusted profit' %}</span>
+              <div class="record-value text-end money">
+                {% if statement.adjusted >= 0 %}
+                  <span class="text-success">{{ statement.adjusted|money_signed }}</span>
+                {% else %}
+                  <span class="text-danger">{{ statement.adjusted|money_signed }}</span>
+                {% endif %}
+              </div>
+            </div>
+          </div>
         </div>
       {% else %}
         <p class="text-muted mb-0">{% trans 'No animal sales were recorded in this scope.' %}</p>
@@ -183,46 +219,64 @@
     <div class="card border-0 shadow-sm">
       <div class="card-body">
         <h6 class="fw-bold text-uppercase small text-muted mb-3">{% trans 'Per animal' %}</h6>
-        <div class="table-responsive">
-          <table class="report-table">
-            <thead>
-              <tr>
-                <th>{% trans 'Tag' %}</th>
-                <th>{% trans 'Template' %}</th>
-                <th>{% trans 'Sale' %}</th>
-                <th class="text-end">{% trans 'Revenue' %}</th>
-                <th class="text-end">{% trans 'Purchase cost' %}</th>
-                <th class="text-end">{% trans 'Primary profit' %}</th>
-                <th class="text-end">{% trans 'Allocated pool' %}</th>
-                <th class="text-end">{% trans 'Adjusted profit' %}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for row in statement.animals %}
-                <tr>
-                  <td>
-                    <a href="{% url 'product_detail' row.product.pk %}">{{ row.tag }}</a>
-                  </td>
-                  <td>{{ row.template }}</td>
-                  <td>
-                    <a href="{% url 'operation_detail_view' row.sale.pk %}">#{{ row.sale.pk }}</a>
-                    &middot; {{ row.date|date:"Y-m-d" }}
-                  </td>
-                  <td class="text-end money">{{ row.revenue|money }}</td>
-                  <td class="text-end money">{{ row.cost|money }}</td>
-                  <td class="text-end money">{{ row.primary|money }}</td>
-                  <td class="text-end money">{{ row.allocated|money }}</td>
-                  <td class="text-end money">
-                    {% if row.adjusted >= 0 %}
-                      <span class="text-success">{{ row.adjusted|money_signed }}</span>
-                    {% else %}
-                      <span class="text-danger">{{ row.adjusted|money_signed }}</span>
-                    {% endif %}
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+        <div class="record-list" style="--record-cols: 0.8fr 1.4fr 1.2fr 1fr 1fr 1fr 1fr 1fr;">
+          <div class="record-head">
+            <div>{% trans 'Tag' %}</div>
+            <div>{% trans 'Template' %}</div>
+            <div>{% trans 'Sale' %}</div>
+            <div class="text-end">{% trans 'Revenue' %}</div>
+            <div class="text-end">{% trans 'Purchase cost' %}</div>
+            <div class="text-end">{% trans 'Primary profit' %}</div>
+            <div class="text-end">{% trans 'Allocated pool' %}</div>
+            <div class="text-end">{% trans 'Adjusted profit' %}</div>
+          </div>
+          {% for row in statement.animals %}
+            <div class="record-row">
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Tag' %}</span>
+                <div class="record-value">
+                  <a href="{% url 'product_detail' row.product.pk %}">{{ row.tag }}</a>
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Template' %}</span>
+                <div class="record-value">{{ row.template }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Sale' %}</span>
+                <div class="record-value">
+                  <a href="{% url 'operation_detail_view' row.sale.pk %}">#{{ row.sale.pk }}</a>
+                  &middot; {{ row.date|date:"Y-m-d" }}
+                </div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Revenue' %}</span>
+                <div class="record-value text-end money">{{ row.revenue|money }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Purchase cost' %}</span>
+                <div class="record-value text-end money">{{ row.cost|money }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Primary profit' %}</span>
+                <div class="record-value text-end money">{{ row.primary|money }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Allocated pool' %}</span>
+                <div class="record-value text-end money">{{ row.allocated|money }}</div>
+              </div>
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Adjusted profit' %}</span>
+                <div class="record-value text-end money">
+                  {% if row.adjusted >= 0 %}
+                    <span class="text-success">{{ row.adjusted|money_signed }}</span>
+                  {% else %}
+                    <span class="text-danger">{{ row.adjusted|money_signed }}</span>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+          {% endfor %}
         </div>
       </div>
     </div>

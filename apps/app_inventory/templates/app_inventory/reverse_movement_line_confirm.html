@@ -9,24 +9,24 @@
     </div>
     <div class="card-body">
       <p class="mb-3">{% trans 'Are you sure you want to reverse this movement line?' %}</p>
-      <table class="table table-bordered">
-        <tr>
-          <th>{% trans 'Product' %}</th>
-          <td>{{ line.invoice_item.product_template.name }}</td>
-        </tr>
-        <tr>
-          <th>{% trans 'Quantity' %}</th>
-          <td>{{ line.quantity }}</td>
-        </tr>
-        <tr>
-          <th>{% trans 'Original Movement' %}</th>
-          <td>#{{ line.pk }} — {{ line.date }}</td>
-        </tr>
-        <tr>
-          <th>{% trans 'Operation' %}</th>
-          <td>#{{ operation.pk }} — {{ operation.get_operation_type_display }}</td>
-        </tr>
-      </table>
+      <div class="border rounded mb-3">
+        <div class="kv-row">
+          <span class="kv-label">{% trans 'Product' %}</span>
+          <span class="kv-value">{{ line.invoice_item.product_template.name }}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-label">{% trans 'Quantity' %}</span>
+          <span class="kv-value">{{ line.quantity }}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-label">{% trans 'Original Movement' %}</span>
+          <span class="kv-value">#{{ line.pk }} — {{ line.date }}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-label">{% trans 'Operation' %}</span>
+          <span class="kv-value">#{{ operation.pk }} — {{ operation.get_operation_type_display }}</span>
+        </div>
+      </div>
 
       <form method="post">
         {% csrf_token %}

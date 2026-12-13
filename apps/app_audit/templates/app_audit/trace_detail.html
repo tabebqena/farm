@@ -46,21 +46,17 @@
       <span class="badge text-bg-primary me-2">1</span>{% trans 'What you submitted' %}
     </h5>
     {% if payload_items %}
-      <div class="table-responsive">
-        <table class="table table-sm table-bordered align-middle mb-0">
-          <tbody>
-            {% for key, values in payload_items %}
-              <tr>
-                <th class="table-light" style="width: 30%;">{{ key }}</th>
-                <td>
-                  {% for value in values %}
-                    <div>{{ value }}</div>
-                  {% endfor %}
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+      <div class="border rounded">
+        {% for key, values in payload_items %}
+          <div class="kv-row">
+            <span class="kv-label">{{ key }}</span>
+            <span class="kv-value">
+              {% for value in values %}
+                <div>{{ value }}</div>
+              {% endfor %}
+            </span>
+          </div>
+        {% endfor %}
       </div>
     {% else %}
       <p class="text-muted">{% trans 'No form input was captured for this action.' %}</p>
@@ -108,60 +104,67 @@
       <span class="badge text-bg-light border ms-1">{{ all_saves|length }}</span>
     </h5>
     {% if all_saves %}
-      <div class="table-responsive">
-        <table class="table table-sm table-hover align-middle">
-          <thead class="table-light">
-            <tr>
-              <th>{% trans 'When' %}</th>
-              <th>{% trans 'Record' %}</th>
-              <th>{% trans 'Kind' %}</th>
-              <th>{% trans 'Auto' %}</th>
-              <th>{% trans 'Shape' %}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for save in all_saves %}
-              <tr>
-                <td class="text-nowrap small">{{ save.created_at|date:"H:i:s.u" }}</td>
-                <td>
-                  <a href="{% url 'audit_record_history' save.app_label save.model save.object_id %}" class="text-decoration-none">
-                    {{ save.app_label }}.{{ save.model }} #{{ save.object_id }}
-                  </a>
-                  <div class="small text-muted">{{ save.object_repr }}</div>
-                </td>
-                <td><span class="badge text-bg-light border">{{ save.get_kind_display }}</span></td>
-                <td>
-                  {% if save.is_derived %}
-                    <span class="badge text-bg-info">{{ save.role|default:_("auto") }}</span>
-                  {% else %}
-                    <span class="text-muted small">—</span>
-                  {% endif %}
-                </td>
-                <td>
-                  <details>
-                    <summary class="small text-primary">{% trans 'New shape' %}</summary>
-                    <table class="table table-sm table-borderless mb-0 small">
-                      <tbody>
-                        {% for key, value in save.new_shape.items %}
-                          <tr>
-                            <th class="text-muted fw-normal pe-3">{{ key }}</th>
-                            <td>
-                              {% if value.model %}
-                                {{ value.model }} #{{ value.pk }}
-                              {% else %}
-                                {{ value }}
-                              {% endif %}
-                            </td>
-                          </tr>
-                        {% endfor %}
-                      </tbody>
-                    </table>
-                  </details>
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+      <div class="border rounded record-list" style="--record-cols: 0.8fr 2fr 0.7fr 0.7fr 1fr;">
+        <div class="record-head">
+          <div>{% trans 'When' %}</div>
+          <div>{% trans 'Record' %}</div>
+          <div>{% trans 'Kind' %}</div>
+          <div>{% trans 'Auto' %}</div>
+          <div>{% trans 'Shape' %}</div>
+        </div>
+        {% for save in all_saves %}
+          <div class="record-row">
+            <div class="record-cell">
+              <span class="record-label">{% trans 'When' %}</span>
+              <div class="record-value text-nowrap small">{{ save.created_at|date:"H:i:s.u" }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Record' %}</span>
+              <div class="record-value">
+                <a href="{% url 'audit_record_history' save.app_label save.model save.object_id %}" class="text-decoration-none">
+                  {{ save.app_label }}.{{ save.model }} #{{ save.object_id }}
+                </a>
+                <div class="small text-muted">{{ save.object_repr }}</div>
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Kind' %}</span>
+              <div class="record-value"><span class="badge text-bg-light border">{{ save.get_kind_display }}</span></div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Auto' %}</span>
+              <div class="record-value">
+                {% if save.is_derived %}
+                  <span class="badge text-bg-info">{{ save.role|default:_("auto") }}</span>
+                {% else %}
+                  <span class="text-muted small">—</span>
+                {% endif %}
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Shape' %}</span>
+              <div class="record-value">
+                <details>
+                  <summary class="small text-primary">{% trans 'New shape' %}</summary>
+                  <div class="small">
+                    {% for key, value in save.new_shape.items %}
+                      <div class="kv-row is-sub">
+                        <span class="kv-label">{{ key }}</span>
+                        <span class="kv-value">
+                          {% if value.model %}
+                            {{ value.model }} #{{ value.pk }}
+                          {% else %}
+                            {{ value }}
+                          {% endif %}
+                        </span>
+                      </div>
+                    {% endfor %}
+                  </div>
+                </details>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
       </div>
     {% else %}
       <p class="text-muted">{% trans 'No saves were recorded — the action failed before writing anything.' %}</p>
