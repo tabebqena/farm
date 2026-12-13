@@ -47,6 +47,24 @@ from ui_tests.operations.helpers import (
     make_vendor,
 )
 
+# Manual-review screenshot capture: set FARM_UI_CAPTURE_ALL=1 and run this
+# module; every screen is shot at desktop and mobile (plus Arabic mobile)
+# into test_screenshots/review/ (gitignored).
+REVIEW_DIR = SCREENSHOTS_DIR / "review"
+
+
+def capture_all_enabled():
+    return bool(os.environ.get("FARM_UI_CAPTURE_ALL"))
+
+
+def slugify(label):
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+
+
+def save_review_shot(driver, kind, label):
+    REVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    driver.save_screenshot(str(REVIEW_DIR / f"{kind}_{slugify(label)}.png"))
+
 
 class MobileLayoutUiTests(UiTestCase):
     """Every top-level page pattern fits a 390px-wide phone."""
@@ -253,6 +271,27 @@ class MobileLayoutUiTests(UiTestCase):
         """The unauthenticated login screen fits the phone viewport."""
         self.goto("login")
         self.assert_no_horizontal_overflow()
+
+    def test_capture_all_screens(self):
+        """Shoot every PAGES screen at desktop and mobile for manual review.
+
+        Gated by FARM_UI_CAPTURE_ALL=1 so normal runs stay fast. Files land
+        in test_screenshots/review/ as desktop_<slug>.png / mobile_<slug>.png.
+        """
+        if not capture_all_enabled():
+            self.skipTest("set FARM_UI_CAPTURE_ALL=1 to capture review screenshots")
+        self.login_as_officer()
+        pages = [("login", "login", ())] + list(self.PAGES)
+        for kind in ("desktop", "mobile"):
+            if kind == "desktop":
+                self.reset_viewport()
+            else:
+                self.set_viewport(*MOBILE_VIEWPORT, mobile=True)
+            for label, name, args in pages:
+                with self.subTest(kind=kind, page=label):
+                    resolved = self._args(args)
+                    self.goto(name, *resolved)
+                    save_review_shot(self.driver, kind, label)
 
     def test_authenticated_pages_fit_mobile_viewport(self):
         """Every authenticated page pattern fits the phone viewport."""
@@ -628,9 +667,19 @@ class MobileWizardUiTests(UiTestCase):
             self.driver.save_screenshot(
                 str(SCREENSHOTS_DIR / f"mobile_{slug}.png")
             )
+        if capture_all_enabled():
+            save_review_shot(self.driver, getattr(self, "_capture_kind", "mobile"), label)
+        if capture_all_enabled():
+            save_review_shot(self.driver, getattr(self, "_capture_kind", "mobile"), label)
 
-    def test_purchase_wizard_steps_fit_mobile_viewport(self):
-        """Purchase: steps 1-3, invoice, template picker and add-item fit."""
+    def _apply_viewport(self, kind):
+        self._capture_kind = kind
+        if kind == "desktop":
+            self.reset_viewport()
+        else:
+            self.set_viewport(*MOBILE_VIEWPORT, mobile=True)
+
+    def _drive_purchase_wizard(self):
         self.login_as_officer()
         self.goto("purchase_wizard_step1", self.project.pk)
         self._capture("purchase wizard step 1")
@@ -658,8 +707,19 @@ class MobileWizardUiTests(UiTestCase):
         self._capture("purchase add item")
         self.assert_no_horizontal_overflow()
 
-    def test_sale_wizard_steps_fit_mobile_viewport(self):
-        """Sale: steps 1-3, invoice, product picker and add-item fit."""
+    def test_purchase_wizard_steps_fit_mobile_viewport(self):
+        """Purchase: steps 1-3, invoice, template picker and add-item fit."""
+        self._apply_viewport("mobile")
+        self._drive_purchase_wizard()
+
+    def test_purchase_wizard_desktop_capture(self):
+        """Desktop review screenshots of every purchase wizard screen."""
+        if not capture_all_enabled():
+            self.skipTest("set FARM_UI_CAPTURE_ALL=1 to capture review screenshots")
+        self._apply_viewport("desktop")
+        self._drive_purchase_wizard()
+
+    def _drive_sale_wizard(self):
         self.login_as_officer()
         self.goto("sale_wizard_step1", self.project.pk)
         self._capture("sale wizard step 1")
@@ -687,9 +747,21 @@ class MobileWizardUiTests(UiTestCase):
         self._capture("sale add item")
         self.assert_no_horizontal_overflow()
 
+    def test_sale_wizard_steps_fit_mobile_viewport(self):
+        """Sale: steps 1-3, invoice, product picker and add-item fit."""
+        self._apply_viewport("mobile")
+        self._drive_sale_wizard()
+
+    def test_sale_wizard_desktop_capture(self):
+        """Desktop review screenshots of every sale wizard screen."""
+        if not capture_all_enabled():
+            self.skipTest("set FARM_UI_CAPTURE_ALL=1 to capture review screenshots")
+        self._apply_viewport("desktop")
+        self._drive_sale_wizard()
+
 
 class MobileProjectSetupUiTests(UiTestCase):
-    """Project-setup wizard steps 1-7 fit a phone, driven via Skip."""
+    """Project-setup wizard steps 1-7 fit a phone, driven via Continue."""
 
     # Empty now that the indicator hides its labels below `sm` (Phase 3d fix).
     KNOWN_OVERFLOW_STEPS = set()
@@ -710,6 +782,15 @@ class MobileProjectSetupUiTests(UiTestCase):
             self.driver.save_screenshot(
                 str(SCREENSHOTS_DIR / f"mobile_{slug}.png")
             )
+        if capture_all_enabled():
+            save_review_shot(self.driver, getattr(self, "_capture_kind", "mobile"), label)
+
+    def _apply_viewport(self, kind):
+        self._capture_kind = kind
+        if kind == "desktop":
+            self.reset_viewport()
+        else:
+            self.set_viewport(*MOBILE_VIEWPORT, mobile=True)
 
     def _assert_step_fits(self, step):
         if step in self.KNOWN_OVERFLOW_STEPS:
@@ -718,12 +799,7 @@ class MobileProjectSetupUiTests(UiTestCase):
             return
         self.assert_no_horizontal_overflow()
 
-    def test_project_setup_steps_fit_mobile_viewport(self):
-        """Every setup step fits; step 1 is filled, the rest are continued.
-
-        The Skip button is not used: its JS creates a token-less form and
-        403s (pre-existing bug, unrelated to layout).
-        """
+    def _drive_setup(self):
         self.login_as_officer()
         self.goto("project_create")
         self._capture("project setup step 1")
@@ -737,6 +813,22 @@ class MobileProjectSetupUiTests(UiTestCase):
             self._assert_step_fits(step)
             if step < 7:
                 self.click_wizard_next()
+
+    def test_project_setup_steps_fit_mobile_viewport(self):
+        """Every setup step fits; step 1 is filled, the rest are continued.
+
+        The Skip button is not used: its JS creates a token-less form and
+        403s (pre-existing bug, unrelated to layout).
+        """
+        self._apply_viewport("mobile")
+        self._drive_setup()
+
+    def test_project_setup_desktop_capture(self):
+        """Desktop review screenshots of every project-setup step."""
+        if not capture_all_enabled():
+            self.skipTest("set FARM_UI_CAPTURE_ALL=1 to capture review screenshots")
+        self._apply_viewport("desktop")
+        self._drive_setup()
 
 
 class MobileRtlUiTests(UiTestCase):
@@ -786,4 +878,6 @@ class MobileRtlUiTests(UiTestCase):
                     self.driver.save_screenshot(
                         str(SCREENSHOTS_DIR / f"mobile_ar_{slug}.png")
                     )
+                if capture_all_enabled():
+                    save_review_shot(self.driver, "ar", label)
                 self.assert_no_horizontal_overflow()

@@ -15,6 +15,17 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-13 — Review screenshot capture for every screen
+
+### Added
+- Env-gated captures in the mobile suite (`FARM_UI_CAPTURE_ALL=1`): every
+  probed screen (75, including wizard and project-setup steps) is shot at
+  desktop and mobile into `test_screenshots/review/` with an `INDEX.md`,
+  plus Arabic-mobile shots for the RTL subset. Files are gitignored and
+  meant for manual visual review; regenerate anytime with the env flag.
+
+---
+
 ## 2026-12-13 — Mobile-friendly pass complete (3d fixes, touch, RTL, 320px)
 
 ### Fixed
