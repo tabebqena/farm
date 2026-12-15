@@ -152,7 +152,7 @@ class SaleAddItemViewTest(TestCase):
         self.assertContains(response, "E£ 300.00")
         self.assertContains(response, "E£ 60.00")
         self.assertContains(response, "E£ 20.00")
-        self.assertContains(response, 'class="fs-5 text-success"')
+        self.assertContains(response, 'class="fs-5 money text-success"')
 
     def test_edit_header_reports_loss(self):
         """Selling below cost shows a negative P/L and the danger colour."""
@@ -184,7 +184,7 @@ class SaleAddItemViewTest(TestCase):
         self.assertEqual(response.context["profit_loss"], Decimal("-40.00"))
         self.assertEqual(response.context["unit_profit_loss"], Decimal("-20.00"))
         self.assertContains(response, "-E£ 40.00")
-        self.assertContains(response, 'class="fs-5 text-danger"')
+        self.assertContains(response, 'class="fs-5 money text-danger"')
 
     def test_page_has_live_cost_and_profit_hooks(self):
         """The page ships the client-side refresh for cost and P/L."""

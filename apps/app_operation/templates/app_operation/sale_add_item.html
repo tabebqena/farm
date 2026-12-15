@@ -52,11 +52,11 @@
             </div>
             <div>
                 <small class="text-muted d-block">{% trans "Cost Price" %}</small>
-                <strong id="header-cost-price">{{ cost_price|money }}</strong>
+                <strong id="header-cost-price" class="money">{{ cost_price|money }}</strong>
             </div>
             <div>
                 <small class="text-muted d-block">{% trans "Total Cost" %}</small>
-                <strong id="header-total-cost">{{ total_cost|money }}</strong>
+                <strong id="header-total-cost" class="money">{{ total_cost|money }}</strong>
             </div>
             <div>
                 <small class="text-muted d-block">{% trans "On Hand" %}</small>
@@ -106,12 +106,12 @@
                 <div class="mb-3 d-flex flex-wrap align-items-baseline gap-2">
                     <span class="form-label fw-bold mb-0">{% trans "P/L" %}</span>
                     <strong id="line-profit-loss"
-                            class="fs-5 {% if profit_loss < 0 %}text-danger{% elif profit_loss > 0 %}text-success{% endif %}">
+                            class="fs-5 money {% if profit_loss < 0 %}text-danger{% elif profit_loss > 0 %}text-success{% endif %}">
                         {{ profit_loss|money }}
                     </strong>
                     <small class="text-muted">
                         ({% trans "per unit" %}:
-                        <span id="line-profit-loss-per-unit">{{ unit_profit_loss|money }}</span>)
+                        <span id="line-profit-loss-per-unit" class="money">{{ unit_profit_loss|money }}</span>)
                     </small>
                 </div>
 

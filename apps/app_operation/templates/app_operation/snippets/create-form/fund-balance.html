@@ -10,7 +10,7 @@
       </small>
       {% firstof fund_currency currency as fund_symbol %}
       {% if fund_entity.shows_balance %}
-      <span class="fw-bold fs-5">{{ fund_entity.balance|money:fund_symbol }}</span>
+      <span class="fw-bold fs-5 money">{{ fund_entity.balance|money:fund_symbol }}</span>
       {% endif %}
     </div>
   </div>

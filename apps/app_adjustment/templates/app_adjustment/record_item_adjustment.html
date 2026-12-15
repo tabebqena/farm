@@ -40,7 +40,7 @@
                         <div class="col-6 col-md-3 mt-2 mt-md-0">
                           <label class="small text-muted d-block">{% trans 'Current Unit Price' %}</label>
                           <div class="py-1 d-flex align-items-center" style="min-height: calc(1.5em + .5rem + 2px);">
-                            <span class="fw-bold">{{ item.adjusted_unit_price|money }}</span>
+                            <span class="fw-bold money">{{ item.adjusted_unit_price|money }}</span>
                           </div>
                         </div>
                         <div class="col-6 col-md-3 mt-2 mt-md-0">
@@ -55,19 +55,19 @@
                         <div class="col-4">
                           <label class="small text-muted d-block">{% trans 'Current Total' %}</label>
                           <div class="py-1 d-flex align-items-center justify-content-center" style="min-height: calc(1.5em + .5rem + 2px);">
-                            <span class="fw-bold">{{ item.adjusted_total_price|money }}</span>
+                            <span class="fw-bold money">{{ item.adjusted_total_price|money }}</span>
                           </div>
                         </div>
                         <div class="col-4">
                           <label class="small text-muted d-block">{% trans 'New Total' %}</label>
                           <div class="py-1 d-flex align-items-center justify-content-center" style="min-height: calc(1.5em + .5rem + 2px);">
-                            <span class="fw-bold new-total">{{ currency }} 0.00</span>
+                            <span class="fw-bold money new-total">{{ currency }} 0.00</span>
                           </div>
                         </div>
                         <div class="col-4">
                           <label class="small text-muted d-block">{% trans 'Delta' %}</label>
                           <div class="py-1 d-flex align-items-center justify-content-center" style="min-height: calc(1.5em + .5rem + 2px);">
-                            <span class="fw-bold delta">{{ currency }} 0.00</span>
+                            <span class="fw-bold money delta">{{ currency }} 0.00</span>
                           </div>
                         </div>
                       </div>
@@ -84,7 +84,7 @@
               <div class="card shadow-sm mb-4">
                 <div class="card-body d-flex justify-content-between align-items-center">
                   <strong>{% trans 'Total Delta:' %}</strong>
-                  <span class="fw-bold fs-5" id="totalDelta">{{ currency }} 0.00</span>
+                  <span class="fw-bold fs-5 money" id="totalDelta">{{ currency }} 0.00</span>
                 </div>
               </div>
 

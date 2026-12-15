@@ -24,7 +24,7 @@
             <div class="card-body py-3">
               <div class="d-flex justify-content-between align-items-center mb-1">
                 <span class="text-muted small">{% trans 'Collectible remainder' %}</span>
-                <span class="fw-bold font-monospace fs-5">{{ remaining|money }}</span>
+                <span class="fw-bold font-monospace fs-5 money">{{ remaining|money }}</span>
               </div>
               <small class="text-muted d-block">
                 {% trans 'The declared amount is not changed by a write-off; only the collectible balance is extinguished.' %}

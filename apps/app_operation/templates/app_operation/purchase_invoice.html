@@ -153,15 +153,15 @@
             <div class="bg-light">
               <div class="kv-row is-sub fw-bold">
                 <span class="kv-label">{% trans "Items Total" %}</span>
-                <span class="kv-value">{{ items_total|money }}</span>
+                <span class="kv-value money">{{ items_total|money }}</span>
               </div>
               <div class="kv-row is-sub">
                 <span class="kv-label">{% trans "Declared Total" %}</span>
-                <span class="kv-value">{{ session_data.total_amount|money }}</span>
+                <span class="kv-value money">{{ session_data.total_amount|money }}</span>
               </div>
               <div class="kv-row is-sub fw-bold {% if submit_enabled %}text-success{% else %}text-danger{% endif %}">
                 <span>{% trans "Difference" %}</span>
-                <span class="kv-value">{{ difference|money }}</span>
+                <span class="kv-value money">{{ difference|money }}</span>
               </div>
               {% if submit_enabled and difference != 0 %}
                 <div class="px-3 py-2 text-muted small">

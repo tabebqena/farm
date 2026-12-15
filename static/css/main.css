@@ -597,15 +597,18 @@ body {
     font-variant-numeric: tabular-nums;
     text-align: right;
     direction: ltr;
-    unicode-bidi: plaintext;
+    unicode-bidi: isolate;
 }
 
 /* Money display (read-only): tabular figures so decimal points align,
-   forced LTR so grouped digits read correctly under the Arabic RTL layout. */
+   forced LTR so grouped digits read correctly under the Arabic RTL layout.
+   ``isolate`` (not ``plaintext``): plaintext derives the paragraph direction
+   from the first strong character, so the Arabic currency symbol (ج.م) would
+   flip the amount back to RTL and strand its sign at the wrong end. */
 .money {
     font-variant-numeric: tabular-nums;
     direction: ltr;
-    unicode-bidi: plaintext;
+    unicode-bidi: isolate;
     white-space: nowrap;
 }
 

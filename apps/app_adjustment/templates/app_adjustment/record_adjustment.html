@@ -24,7 +24,7 @@
               </div> {% endcomment %}
               <div class="d-flex justify-content-between align-items-center mb-1">
                 <span class="text-muted small">{% trans 'Effective Amount (incl. prior adjustments)' %}</span>
-                <span class="fw-bold font-monospace fs-5" id="effectiveAmount">{{ operation.effective_amount|money }}</span>
+                <span class="fw-bold font-monospace fs-5 money" id="effectiveAmount" data-effective-amount="{{ operation.effective_amount|unlocalize }}">{{ operation.effective_amount|money }}</span>
               </div>
               {% comment %} {% if operation.effective_amount != operation.amount %}
                 <div class="d-flex justify-content-between align-items-center pt-1 border-top border-light">
@@ -128,16 +128,16 @@
                 <h6 class="card-title mb-3 text-muted small text-uppercase">{% trans 'Adjustment Summary' %}</h6>
                 <div class="d-flex justify-content-between align-items-center mb-2">
                   <span>{% trans 'Current Effective' %}</span>
-                  <span class="font-monospace" id="sumEffective">{{ currency }} 0.00</span>
+                  <span class="font-monospace money" id="sumEffective">{{ currency }} 0.00</span>
                 </div>
                 <div class="d-flex justify-content-between align-items-center mb-2">
                   <span>{% trans 'This Adjustment' %}</span>
-                  <span class="font-monospace fw-bold" id="sumAdjustment">{{ currency }} 0.00</span>
+                  <span class="font-monospace fw-bold money" id="sumAdjustment">{{ currency }} 0.00</span>
                 </div>
                 <hr class="my-2" />
                 <div class="d-flex justify-content-between align-items-center fw-bold fs-6">
                   <span>{% trans 'New Total After Submit' %}</span>
-                  <span class="font-monospace fs-5" id="sumTotal">{{ currency }} 0.00</span>
+                  <span class="font-monospace fs-5 money" id="sumTotal">{{ currency }} 0.00</span>
                 </div>
               </div>
             </div>
@@ -184,6 +184,11 @@
       function getEffectiveAmount() {
         var el = document.getElementById('effectiveAmount')
         if (!el) return 0
+        // Prefer the locale-independent data attribute: parsing the rendered
+        // text breaks for the Arabic symbol "ج.م", whose dots pollute the
+        // number ("ج.م 500.00" -> ".500.00" -> 0.5).
+        var raw = el.dataset ? el.dataset.effectiveAmount : ''
+        if (raw) return parseFloat(String(raw).replace(/,/g, '')) || 0
         return parseFloat(el.textContent.replace(/[^0-9.\-]/g, '')) || 0
       }
     
@@ -243,7 +248,7 @@
     
         sumEffective.textContent = fmt$(effective)
         sumAdjustment.textContent = formatDirection(adjAmount, isReduction)
-        sumAdjustment.className = 'font-monospace fw-bold ' + (isReduction ? 'text-danger' : 'text-success')
+        sumAdjustment.className = 'font-monospace fw-bold money ' + (isReduction ? 'text-danger' : 'text-success')
         sumTotal.textContent = fmt$(newTotal)
       }
     

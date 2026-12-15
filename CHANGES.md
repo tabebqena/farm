@@ -15,6 +15,35 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-15 — Arabic money amounts in form summaries no longer reversed (2.2.1)
+
+### Fixed
+- Arabic (RTL) money amounts in the accounting-adjustment summary
+  (`/entities/operations/<pk>/adjustment-create`) rendered reversed — the sign
+  was stranded after the currency symbol (`1,234.50 ج.م+`) — and two summary
+  values were wrong. Root causes: (1) the `.money` / `.amount-total` rules used
+  `unicode-bidi: plaintext`, which derives the paragraph direction from the
+  first strong character, so the Arabic currency symbol (ج.م) flipped the
+  amount back to RTL despite `direction: ltr`; both rules now use
+  `unicode-bidi: isolate`. (2) The summary JS parsed the effective amount out
+  of its rendered text, and the dots in `ج.م 500.00` corrupted the parse
+  (`500.00` read back as `0.5`, so the new total was wrong too); the amount now
+  travels in a locale-independent `data-effective-amount` attribute
+  (`|unlocalize`), mirroring the payment form's existing pattern.
+- The live-summary amounts in the similar forms now carry the `money` class so
+  the fix applies to them: item adjustments (new total / delta / total delta),
+  sale add-item (cost / P-L), evaluation (current price/value, delta preview),
+  invoice formsets (row totals; grand totals already used `.amount-total`),
+  the fund-balance snippet, the operation edit and write-off forms' hero
+  amounts, and the purchase/sale invoice summary rows. The adjustment
+  summary's JS class rewrite now keeps the `money` class as well.
+
+### Added
+- `apps/app_base/tests/test_money_bidi.py` guards the CSS isolation, the
+  data-attribute handoff, and the `money` class on every live-summary span.
+
+---
+
 ## 2026-12-15 — Operations lists: lazy "Show Items" modal + expandable descriptions (2.2.0)
 
 ### Added

@@ -71,11 +71,11 @@
                       </div>
                       <div class="col-md-4">
                         <small class="text-muted">{% trans "Current unit price" %}</small>
-                        <div class="fw-bold" id="summary-unit-price">—</div>
+                        <div class="fw-bold money" id="summary-unit-price">—</div>
                       </div>
                       <div class="col-md-4">
                         <small class="text-muted">{% trans "Current total value" %}</small>
-                        <div class="fw-bold" id="summary-total-value">—</div>
+                        <div class="fw-bold money" id="summary-total-value">—</div>
                       </div>
                     </div>
                   </div>
@@ -102,7 +102,7 @@
                   <label class="form-label d-block">{% trans "Value change" %}</label>
                   <div id="delta-preview" class="badge fs-6" style="display: none;">
                     <span id="delta-direction"></span>
-                    <span id="delta-amount"></span>
+                    <span id="delta-amount" class="money"></span>
                   </div>
                 </div>
 
