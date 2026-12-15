@@ -20,6 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_base.cache import get_or_set
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import ImmutableMixin
 from apps.app_base.models import BaseModel
@@ -117,6 +118,11 @@ def _fund_transaction_sum(fund, *, direction, types, tx_valid):
         )["total"]
         or Decimal("0.00")
     )
+
+
+def _asof_key(dt):
+    """Cache-key fragment for an as-of date/datetime (``None`` = unbounded)."""
+    return dt.isoformat() if dt is not None else "none"
 
 
 class EntityType(models.TextChoices):
@@ -548,6 +554,14 @@ class Entity(ImmutableMixin, BaseModel):
 
     # TODO consider revising the transaction type BIRTH, DEATH, CONSUMPTION
     def balance_at(self, dt) -> Decimal:
+        """Fund balance as of *dt*, cached until the next ledger write."""
+        return get_or_set(
+            "ledger",
+            ("entity", "balance_at", self.pk, _asof_key(dt)),
+            lambda: self._balance_at_compute(dt),
+        )
+
+    def _balance_at_compute(self, dt) -> Decimal:
         """
         Fund balance as of dt (a date or datetime).
         Includes reversed and reversal transactions so that cross-period
@@ -614,6 +628,14 @@ class Entity(ImmutableMixin, BaseModel):
         ) or Decimal("0.00")
 
     def payables_at(self, dt) -> Decimal:
+        """Amount this entity owes as of *dt*, cached until the next ledger write."""
+        return get_or_set(
+            "ledger",
+            ("entity", "payables_at", self.pk, _asof_key(dt)),
+            lambda: self._payables_at_compute(dt),
+        )
+
+    def _payables_at_compute(self, dt) -> Decimal:
         """Amount this entity owes as of *dt* (net, reversal-aware)."""
         from apps.app_transaction.transaction_type import TransactionType as T
 
@@ -653,6 +675,14 @@ class Entity(ImmutableMixin, BaseModel):
         )
 
     def receivables_at(self, dt) -> Decimal:
+        """Amount owed to this entity as of *dt*, cached until the next ledger write."""
+        return get_or_set(
+            "ledger",
+            ("entity", "receivables_at", self.pk, _asof_key(dt)),
+            lambda: self._receivables_at_compute(dt),
+        )
+
+    def _receivables_at_compute(self, dt) -> Decimal:
         """Amount owed to this entity as of *dt* (net, reversal-aware)."""
         from apps.app_transaction.transaction_type import TransactionType as T
 
@@ -692,6 +722,18 @@ class Entity(ImmutableMixin, BaseModel):
         )
 
     def profit_loss(
+        self,
+        start: typing.Optional[date_type] = None,
+        end: typing.Optional[date_type] = None,
+    ) -> Decimal:
+        """P&L over ``[start, end]``, cached until the next ledger write."""
+        return get_or_set(
+            "ledger",
+            ("entity", "profit_loss", self.pk, _asof_key(start), _asof_key(end)),
+            lambda: self._profit_loss_compute(start, end),
+        )
+
+    def _profit_loss_compute(
         self,
         start: typing.Optional[date_type] = None,
         end: typing.Optional[date_type] = None,

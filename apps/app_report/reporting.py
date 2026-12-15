@@ -6,13 +6,21 @@ These helpers compose the model-derived properties (``Entity.balance_at``,
 plain date range ``[start, end]`` (both bounds inclusive, ``None`` =
 unbounded) rather than a persisted period row. They are read-only and must
 be test-pinned. Formulas follow ``docs/specs/features/financial_reports.md`` §3.
+
+The public builders cache their plain-data results per entity/range via
+:mod:`apps.app_base.cache` (invalidated by any committed ledger write);
+the ``_*_compute`` functions hold the actual queries. The one exception
+is :func:`sold_animal_profitability`, whose rows embed live model
+instances and therefore stay uncached.
 """
 from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import Case, F, Sum, When
-from django.utils.translation import gettext_lazy as _
+from django.utils.functional import Promise
+from django.utils.translation import get_language, gettext_lazy as _
 
+from apps.app_base.cache import get_or_set
 from apps.app_base.money import quantize_money
 from apps.app_inventory.stock import (
     active_lines_queryset,
@@ -127,6 +135,32 @@ def _range_filter(start=None, end=None):
     return filters
 
 
+def _range_key(bound):
+    """Cache-key fragment for an optional inclusive date bound."""
+    return bound.isoformat() if bound is not None else "open"
+
+
+def _plain_key(key):
+    return str(key) if isinstance(key, Promise) else key
+
+
+def _plain(value):
+    """Deep-convert lazy translations to plain ``str`` for cache storage.
+
+    Cached statements outlive the request that built them, so lazy
+    gettext proxies must be resolved while the request's language is
+    active (the language is part of the cache key where this conversion
+    is applied — see :func:`basic_numbers`).
+    """
+    if isinstance(value, dict):
+        return {_plain_key(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    if isinstance(value, Promise):
+        return str(value)
+    return value
+
+
 def _signed_by_type(entity, direction, types, tx_valid):
     """Reversal-aware per-type signed sums where *entity* is source/target.
 
@@ -164,6 +198,20 @@ def _signed_by_type(entity, direction, types, tx_valid):
 
 
 def income_statement(entity, start=None, end=None):
+    """Line-item breakdown of ``Entity.profit_loss`` for ``[start, end]`` (R5).
+
+    Cached per entity/range until the next ledger write (see
+    :mod:`apps.app_base.cache`); the computation is
+    :func:`_income_statement_compute`.
+    """
+    return get_or_set(
+        "ledger",
+        ("report", "income_statement", entity.pk, _range_key(start), _range_key(end)),
+        lambda: _income_statement_compute(entity, start, end),
+    )
+
+
+def _income_statement_compute(entity, start=None, end=None):
     """Line-item breakdown of ``Entity.profit_loss`` for ``[start, end]`` (R5)."""
     fund = entity
     tx_valid = _range_filter(start, end)
@@ -202,6 +250,15 @@ def income_statement(entity, start=None, end=None):
 
 
 def current_result(entity, start=None, end=None):
+    """Stock-inclusive P&L for ``[start, end]``, cached (see ``current_result`` compute)."""
+    return get_or_set(
+        "ledger",
+        ("report", "current_result", entity.pk, _range_key(start), _range_key(end)),
+        lambda: _current_result_compute(entity, start, end),
+    )
+
+
+def _current_result_compute(entity, start=None, end=None):
     """Profit/loss for ``[start, end]`` including the change in unsold stock value.
 
     The income statement is realized-only (a purchased animal is a cost today,
@@ -232,6 +289,15 @@ def current_result(entity, start=None, end=None):
 
 
 def lifetime_result(entity):
+    """Lifetime P&L including current stock, cached until the next ledger write."""
+    return get_or_set(
+        "ledger",
+        ("report", "lifetime_result", entity.pk),
+        lambda: _lifetime_result_compute(entity),
+    )
+
+
+def _lifetime_result_compute(entity):
     """Profit/loss since the entity started, including current stock.
 
     ``realized P&L (all time) + (today's inventory - opening inventory)``. This
@@ -404,6 +470,9 @@ def _sold_animal_rows(entity, start=None, end=None):
     return rows
 
 
+# NOTE: deliberately uncached — its rows embed live Operation/Product
+# instances for template rendering, and cached values must stay plain
+# picklable data (see apps.app_base.cache).
 def sold_animal_profitability(entity, start=None, end=None):
     """Profitability of animals sold in ``[start, end]`` (unbounded = all time) (R13).
 
@@ -479,6 +548,16 @@ def sold_animal_profitability(entity, start=None, end=None):
 
 
 def balance_sheet(entity, as_of=None):
+    """Balance sheet as of ``as_of`` (default today), cached until the next write."""
+    as_of = as_of or date.today()
+    return get_or_set(
+        "ledger",
+        ("report", "balance_sheet", entity.pk, _range_key(as_of)),
+        lambda: _balance_sheet_compute(entity, as_of),
+    )
+
+
+def _balance_sheet_compute(entity, as_of=None):
     """Intended full balance sheet as of ``as_of`` (default today) (R6)."""
     as_of = as_of or date.today()
     cash = entity.balance_at(as_of)
@@ -499,6 +578,15 @@ def balance_sheet(entity, as_of=None):
 
 
 def cash_flow(entity, start=None, end=None):
+    """Cash-flow statement for ``[start, end]``, cached until the next ledger write."""
+    return get_or_set(
+        "ledger",
+        ("report", "cash_flow", entity.pk, _range_key(start), _range_key(end)),
+        lambda: _cash_flow_compute(entity, start, end),
+    )
+
+
+def _cash_flow_compute(entity, start=None, end=None):
     """Cash-flow statement for ``[start, end]`` with operating/financing split (R7)."""
     tx_valid = _range_filter(start, end)
 
@@ -548,6 +636,15 @@ def _opening_equity(entity, start=None):
 
 
 def equity(entity, start=None, end=None):
+    """Statement of changes in equity for ``[start, end]``, cached until the next write."""
+    return get_or_set(
+        "ledger",
+        ("report", "equity", entity.pk, _range_key(start), _range_key(end)),
+        lambda: _equity_compute(entity, start, end),
+    )
+
+
+def _equity_compute(entity, start=None, end=None):
     """Statement of changes in equity for ``[start, end]`` (R8)."""
     tx_valid = _range_filter(start, end)
     opening = _opening_equity(entity, start)
@@ -901,6 +998,26 @@ def _obligation_components(entity, as_of, spec):
 
 
 def basic_numbers(entity, start=None, end=None):
+    """The seven basic project totals for ``[start, end]`` (R14), cached.
+
+    The cached dict holds plain (non-lazy) strings resolved in the active
+    language, so the language is part of the cache key.
+    """
+    return get_or_set(
+        "ledger",
+        (
+            "report",
+            "basic_numbers",
+            entity.pk,
+            _range_key(start),
+            _range_key(end),
+            get_language(),
+        ),
+        lambda: _plain(_basic_numbers_compute(entity, start, end)),
+    )
+
+
+def _basic_numbers_compute(entity, start=None, end=None):
     """The seven basic project totals for ``[start, end]`` (R14).
 
     Flows (sales / purchases / expenses) are accrual-based in the range with

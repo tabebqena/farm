@@ -15,5 +15,6 @@ docs/api-docs/**
 .env
 staticfiles/
 media/
+cache/
 
 runtime/

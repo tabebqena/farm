@@ -22,6 +22,7 @@ from django.utils.translation import gettext_lazy as _
 if typing.TYPE_CHECKING:
     from apps.app_transaction.transaction_type import TransactionType
 
+from .cache import LEDGER_MODEL_LABELS, bump_ledger_generation
 from .logging_utils import audit_logger, logger
 from .managers import ActiveManager, DefaultManager, SafeQuerySet
 from .mixins import HasRelatedTransactions
@@ -215,6 +216,15 @@ class BaseModel(models.Model):
                 using=kwargs.get("using", None),
                 update_fields=kwargs.get("update_fields", None),
             )
+
+            # Ledger write: cached money figures (reports, balances) are
+            # stale from here on. Defer the invalidation to commit — the
+            # post-save tasks below may still write more rows in this
+            # transaction, and a rollback must not invalidate (nor may a
+            # reader cache pre-commit data under the new generation).
+            concrete = (self._meta.concrete_model or type(self))._meta
+            if concrete.label_lower in LEDGER_MODEL_LABELS:
+                db_transaction.on_commit(bump_ledger_generation)
 
             self._record_provenance(kind)
             self.post_save(kwargs.get("post_save_tasks", []))

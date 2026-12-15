@@ -12,6 +12,8 @@ services:
       DJANGO_DATABASE_URL: ${DJANGO_DATABASE_URL:-sqlite:////data/db.sqlite3}
       DJANGO_STATIC_ROOT: /app/staticfiles
       DJANGO_MEDIA_ROOT: /data/media
+      # Query-result cache on the data volume (shared by all gunicorn workers).
+      DJANGO_CACHE_DIR: ${DJANGO_CACHE_DIR:-/data/cache}
       # TLS is expected to terminate at a reverse proxy. Set to "1" once the
       # proxy forwards HTTPS (or when running behind a TLS-terminating LB).
       DJANGO_SECURE_SSL_REDIRECT: ${DJANGO_SECURE_SSL_REDIRECT:-0}

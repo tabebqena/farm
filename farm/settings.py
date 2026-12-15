@@ -255,6 +255,31 @@ else:
     }
 
 
+# ---------------------------------------------------------------------------
+# Cache (query-result caching — see apps/app_base/cache.py)
+#
+# The shared ``default`` cache stores computed values (report statements,
+# entity money aggregates); identical computations are served from it until
+# a ledger write bumps the generation invalidating them. The file-based
+# backend is shared by every gunicorn worker in the single deployment
+# container and needs no extra service; ``DJANGO_CACHE_DIR`` points it at
+# the data volume in Docker (see docker-compose.yml).
+# ---------------------------------------------------------------------------
+FARM_CACHE_TIMEOUT = int(env("FARM_CACHE_TIMEOUT", "300"))
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": env("DJANGO_CACHE_DIR", str(BASE_DIR / "cache")),
+        "KEY_PREFIX": "farm",
+        "TIMEOUT": FARM_CACHE_TIMEOUT,
+        "OPTIONS": {
+            "MAX_ENTRIES": int(env("DJANGO_CACHE_MAX_ENTRIES", "10000")),
+            "CULL_FREQUENCY": 3,
+        },
+    }
+}
+
+
 # Password validation
 # https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators
 
@@ -518,6 +543,16 @@ if ADMINS and not DEBUG:
 # These overrides only apply when running `manage.py test`.
 # ---------------------------------------------------------------------------
 if TESTING:
+    # Caching is inert in tests by default: a process-wide locmem cache
+    # would leak values computed against one test's rolled-back database
+    # into the next. Cache-specific tests opt into LocMemCache via
+    # ``override_settings(CACHES=...)`` (which also resets the backend).
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.dummy.DummyCache",
+        }
+    }
+
     # PBKDF2 is deliberately slow for production security. Tests create many
     # users, so swap in the fast MD5 hasher to avoid hashing overhead.
     PASSWORD_HASHERS = [

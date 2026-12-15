@@ -15,6 +15,31 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-15 — Query-result caching for reports and entity balances (2.7.0)
+
+### Added
+- **Database-query result caching** (`apps/app_base/cache.py`): report
+  statements (`apps/app_report/reporting.py`) and the entity money
+  aggregates (`balance_at` / `payables_at` / `receivables_at` /
+  `profit_loss`) are computed once and then served from the cache until
+  a committed ledger write invalidates them. Identical report/aggregate
+  requests no longer re-run their dozen-plus aggregate queries.
+- **Invalidation on write**: keys embed a `ledger` generation that
+  `BaseModel.save()` bumps via `transaction.on_commit` for
+  ledger-affecting models (transactions, operations, adjustments,
+  invoice items, movement lines, products, expense lines, entities);
+  hard deletes bump it through a `post_delete` receiver. A short TTL
+  (`FARM_CACHE_TIMEOUT`, default 300s) is only a backstop.
+  `sold_animal_profitability` stays uncached because its rows embed
+  live model instances.
+- **Backend**: shared file-based cache (`DJANGO_CACHE_DIR`, on the
+  `/data` volume in Docker — all gunicorn workers share it, no new
+  service or dependency). Tests default to the dummy backend for
+  isolation; cache-specific tests opt into locmem. See
+  `docs/guides/CACHING.md` for the design and the Redis upgrade path.
+
+---
+
 ## 2026-12-15 — Entity operation list: end-of-day balance below each day's cards (2.6.0)
 
 ### Changed
