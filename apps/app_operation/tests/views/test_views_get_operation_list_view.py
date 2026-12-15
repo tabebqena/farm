@@ -423,6 +423,202 @@ class OperationListViewTest(TestCase):
             )
             self.assertIsNone(bogus_response.context["filters"]["counterparty"])
 
+    def test_operation_list_filters_by_amount(self):
+        """The list only shows operations whose amount matches >, = or <."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import CashInjectionOperation
+
+        world = Entity.create(EntityType.WORLD)
+        ops = {}
+        for amount in ("100.00", "250.00", "1000.00"):
+            ops[amount] = CashInjectionOperation.objects.create(
+                source=world,
+                destination=self.person,
+                officer=self.officer,
+                operation_type=OperationType.CASH_INJECTION,
+                amount=Decimal(amount),
+                date=datetime.date.today(),
+            )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+
+        def listed(**params):
+            response = self.client.get(url, params)
+            self.assertEqual(response.status_code, 200)
+            return response, {
+                item["operation"].pk for item in response.context["operations"]
+            }
+
+        response, pks = listed(amount_op="gt", amount="250")
+        self.assertEqual(pks, {ops["1000.00"].pk})
+        self.assertEqual(response.context["filters"]["amount_op"], "gt")
+        self.assertEqual(response.context["filters"]["amount"], Decimal("250.0000"))
+
+        _, pks = listed(amount_op="eq", amount="250")
+        self.assertEqual(pks, {ops["250.00"].pk})
+
+        _, pks = listed(amount_op="lt", amount="250")
+        self.assertEqual(pks, {ops["100.00"].pk})
+
+        # An incomplete or invalid amount filter is ignored, not an error.
+        all_pks = set(ops[amount].pk for amount in ops)
+        for params in (
+            {"amount_op": "gt", "amount": "not-a-number"},
+            {"amount": "250"},
+            {"amount_op": "gte", "amount": "250"},
+            {"amount_op": "gt"},
+        ):
+            _, pks = listed(**params)
+            self.assertEqual(pks, all_pks, params)
+
+        response, _ = listed(amount_op="gt", amount="250")
+        self.assertContains(response, 'name="amount_op"')
+        self.assertContains(response, 'name="amount"')
+        self.assertContains(response, 'value="gt"')
+        self.assertContains(response, 'value="eq"')
+        self.assertContains(response, 'value="lt"')
+
+    def test_operation_list_filters_by_effective_amount(self):
+        """Amount filtering compares the displayed, adjustment-aware amount."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_adjustment.models import Adjustment, AdjustmentType
+        from apps.app_operation.models.proxies import (
+            CapitalValuationOperation,
+            PurchaseOperation,
+        )
+
+        system = Entity.create(EntityType.SYSTEM)
+        project = Entity.create(
+            EntityType.PROJECT,
+            name="Amount Farm",
+            start_date=datetime.date(2020, 1, 1),
+        )
+        vendor = Entity.create(
+            EntityType.PERSON,
+            name="Amount Vendor",
+            is_vendor=True,
+            start_date=datetime.date(2020, 1, 1),
+        )
+        Stakeholder.objects.create(
+            parent=project,
+            target=vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        seed = CapitalValuationOperation.objects.create(
+            source=system,
+            destination=project,
+            officer=self.officer,
+            operation_type=OperationType.CAPITAL_GAIN,
+            amount=Decimal("5000.00"),
+            date=datetime.date.today(),
+            description="Seed balance",
+        )
+        purchase = PurchaseOperation.objects.create(
+            source=project,
+            destination=vendor,
+            officer=self.officer,
+            operation_type=OperationType.PURCHASE,
+            amount=Decimal("1000.00"),
+            date=datetime.date.today(),
+            description="Farm purchase",
+        )
+        # Stored 1000, displayed (effective) 1000 - 100 + 50 = 950.
+        Adjustment.objects.create(
+            operation=purchase,
+            type=AdjustmentType.PURCHASE_RETURN,
+            amount=Decimal("100.00"),
+            reason="return",
+            date=datetime.date.today(),
+            officer=self.officer,
+        )
+        Adjustment.objects.create(
+            operation=purchase,
+            type=AdjustmentType.PURCHASE_UNDERCHARGE,
+            amount=Decimal("50.00"),
+            reason="undercharge",
+            date=datetime.date.today(),
+            officer=self.officer,
+        )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": project.pk})
+
+        def listed(**params):
+            response = self.client.get(url, params)
+            self.assertEqual(response.status_code, 200)
+            return {
+                item["operation"].pk for item in response.context["operations"]
+            }
+
+        # The displayed 950 matches; the stored 1000 does not.
+        self.assertEqual(listed(amount_op="eq", amount="950"), {purchase.pk})
+        self.assertEqual(listed(amount_op="eq", amount="1000"), set())
+        self.assertEqual(listed(amount_op="lt", amount="1000"), {purchase.pk})
+        self.assertEqual(
+            listed(amount_op="gt", amount="900"), {purchase.pk, seed.pk}
+        )
+
+    def test_operation_list_filters_by_description_similarity(self):
+        """The list keeps rows whose description is similar to the query."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import CashInjectionOperation
+
+        world = Entity.create(EntityType.WORLD)
+
+        def make_op(description):
+            return CashInjectionOperation.objects.create(
+                source=world,
+                destination=self.person,
+                officer=self.officer,
+                operation_type=OperationType.CASH_INJECTION,
+                amount=Decimal("100.00"),
+                date=datetime.date.today(),
+                description=description,
+            )
+
+        feed_op = make_op("Feed purchase for cattle")
+        salary_op = make_op("Monthly salary payment")
+        invoice_op = make_op("Invoice for medicine delivery")
+        arabic_op = make_op("شراء علف ماشية اليوم")
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+
+        def listed(query):
+            response = self.client.get(url, {"description": query})
+            self.assertEqual(response.status_code, 200)
+            return response, {
+                item["operation"].pk for item in response.context["operations"]
+            }
+
+        response, pks = listed("feed purchse")  # typo tolerated
+        self.assertEqual(pks, {feed_op.pk})
+        self.assertEqual(response.context["filters"]["description"], "feed purchse")
+        self.assertContains(response, 'name="description"')
+
+        _, pks = listed("invoce")
+        self.assertEqual(pks, {invoice_op.pk})
+
+        _, pks = listed("علف ماشيه")  # ه/ة spelling variant tolerated
+        self.assertEqual(pks, {arabic_op.pk})
+
+        _, pks = listed("zzzzqq")
+        self.assertEqual(pks, set())
+
+        # A blank query is no filter at all.
+        _, pks = listed("   ")
+        self.assertEqual(
+            pks, {feed_op.pk, salary_op.pk, invoice_op.pk, arabic_op.pk}
+        )
+
     def test_operation_list_ignores_invalid_date_filter(self):
         """An unparseable date is ignored instead of raising an error."""
         import datetime
@@ -530,6 +726,9 @@ class OperationListViewTest(TestCase):
         self.assertContains(response, 'name="date_to"')
         self.assertContains(response, 'name="counterparty"')
         self.assertContains(response, "All counterparties")
+        self.assertContains(response, 'name="amount_op"')
+        self.assertContains(response, 'name="amount"')
+        self.assertContains(response, 'name="description"')
         self.assertContains(response, 'name="types"')
         self.assertContains(response, 'type="checkbox"')
         self.assertContains(response, "Reset filters")

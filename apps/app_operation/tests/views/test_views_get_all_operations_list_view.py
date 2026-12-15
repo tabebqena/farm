@@ -196,6 +196,73 @@ class AllOperationsListViewTest(TestCase):
             )
             self.assertIsNone(bogus_response.context["filters"]["counterparty"])
 
+    def test_filters_by_amount(self):
+        """Only operations whose amount matches >, = or < are listed."""
+        url = reverse("all_operations_list_view")
+
+        gt_response = self.client.get(url, {"amount_op": "gt", "amount": "100"})
+        self.assertEqual(gt_response.status_code, 200)
+        self.assertEqual(self._listed_pks(gt_response), {self.bob_op.pk})
+        self.assertEqual(gt_response.context["filters"]["amount_op"], "gt")
+        self.assertEqual(
+            gt_response.context["filters"]["amount"], Decimal("100.0000")
+        )
+
+        eq_response = self.client.get(url, {"amount_op": "eq", "amount": "100"})
+        self.assertEqual(self._listed_pks(eq_response), {self.alice_op.pk})
+
+        lt_response = self.client.get(url, {"amount_op": "lt", "amount": "250"})
+        self.assertEqual(self._listed_pks(lt_response), {self.alice_op.pk})
+
+        # Incomplete/invalid amount filters are ignored.
+        for params in (
+            {"amount_op": "gt", "amount": "not-a-number"},
+            {"amount": "100"},
+            {"amount_op": "gte", "amount": "100"},
+        ):
+            response = self.client.get(url, params)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                self._listed_pks(response),
+                {self.alice_op.pk, self.bob_op.pk},
+                params,
+            )
+
+    def test_filters_by_description_similarity(self):
+        """Only operations with a similar description are listed."""
+        feed_op = CashInjectionOperation.objects.create(
+            source=self.world,
+            destination=self.alice,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("10.00"),
+            date=datetime.date(2024, 9, 1),
+            description="Feed for calves",
+        )
+        fuel_op = CashInjectionOperation.objects.create(
+            source=self.world,
+            destination=self.bob,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("20.00"),
+            date=datetime.date(2024, 9, 2),
+            description="Fuel for the tractor",
+        )
+        url = reverse("all_operations_list_view")
+
+        response = self.client.get(url, {"description": "feed calvz"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._listed_pks(response), {feed_op.pk})
+        self.assertEqual(response.context["filters"]["description"], "feed calvz")
+        self.assertContains(response, 'name="description"')
+
+        response = self.client.get(url, {"description": "fuel traktor"})
+        self.assertEqual(self._listed_pks(response), {fuel_op.pk})
+
+        response = self.client.get(url, {"description": "zzzzqq"})
+        self.assertEqual(self._listed_pks(response), set())
+        self.assertContains(response, "No operations found.")
+
     def test_excludes_soft_deleted_operations(self):
         """Soft-deleted operations stay out of the global list."""
         self.bob_op.delete()
@@ -213,6 +280,9 @@ class AllOperationsListViewTest(TestCase):
                 "date_from": "2024-01-01",
                 "types": OperationType.CASH_INJECTION,
                 "counterparty": self.alice.pk,
+                "amount_op": "gt",
+                "amount": "50",
+                "description": "feed",
             },
         )
 
@@ -221,6 +291,9 @@ class AllOperationsListViewTest(TestCase):
         self.assertIn("date_from=2024-01-01", querystring)
         self.assertIn("types=CASH_INJECTION", querystring)
         self.assertIn(f"counterparty={self.alice.pk}", querystring)
+        self.assertIn("amount_op=gt", querystring)
+        self.assertIn("amount=50", querystring)
+        self.assertIn("description=feed", querystring)
         self.assertNotIn("page=", querystring)
 
     def test_invalid_page_number_falls_back_to_first_page(self):

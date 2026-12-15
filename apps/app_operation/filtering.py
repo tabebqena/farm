@@ -1,9 +1,10 @@
 """Shared filtering helpers for the operation list and its exports.
 
 The entity-scoped operation history and the global "All Operations" list expose
-the same filter form (date range + counterparty + operation-type badges) and
-must behave identically. Keeping the parsing and the queryset filtering here
-guarantees that the on-screen list and the CSV/PDF exports never drift apart.
+the same filter form (date range + counterparty + amount + description
+similarity + operation-type badges) and must behave identically. Keeping the
+parsing and the queryset filtering here guarantees that the on-screen list and
+the CSV/PDF exports never drift apart.
 
 Filter semantics (kept from the original list view):
 
@@ -17,12 +18,25 @@ Filter semantics (kept from the original list view):
   *other* side of the operation (the entity is already one side of every row);
   on the global list it is either side. An id that does not occur in the
   scoped queryset is ignored, like every other invalid filter value.
-* Unparseable dates are ignored rather than raising.
+* ``amount_op`` + ``amount`` compare against the operation's *displayed*
+  amount — the stored amount plus/minus its active adjustments, exactly the
+  value the Amount column shows (see :meth:`Operation.effective_amount`).
+  Both halves must be present and valid or the filter is ignored.
+* ``description`` keeps rows whose free-text description is *similar* to the
+  query (token-wise fuzzy match, see :func:`description_similarity`), so
+  typos and spelling variants still find their rows.
+* Unparseable dates and amounts are ignored rather than raising.
 """
 
-from django.db.models import Q
+import unicodedata
+from decimal import Decimal, InvalidOperation
+from difflib import SequenceMatcher
+
+from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
+from django.db.models.functions import Coalesce, Round
 from django.utils.dateparse import parse_date
 
+from apps.app_base.money import MONEY_PLACES, quantize_money
 from apps.app_operation.models.operation_type import OperationType
 
 # Operation types hidden from the list while no type is explicitly selected in
@@ -31,6 +45,32 @@ from apps.app_operation.models.operation_type import OperationType
 # badge stays available (unselected by default), so clicking it brings them
 # back, alone or with other types.
 DEFAULT_HIDDEN_TYPES = (OperationType.CONSUMPTION,)
+
+#: Amount comparison operators accepted by the ``amount_op`` parameter,
+#: mapped to the symbol shown in the filter form and the export metadata.
+AMOUNT_OPERATORS = {"gt": ">", "eq": "=", "lt": "<"}
+
+#: The ORM lookup each ``amount_op`` code maps to (Django spells equality
+#: ``exact``, not ``eq``).
+AMOUNT_LOOKUPS = {"gt": "gt", "eq": "exact", "lt": "lt"}
+
+#: Minimum :func:`description_similarity` score for a row to pass the
+#: description filter. The score is the average, over the query's words, of
+#: each word's best fuzzy match among the description's words, so 0.6 keeps
+#: rows where every query word is at least roughly spelled right.
+DESCRIPTION_SIMILARITY_THRESHOLD = 0.6
+
+#: Arabic spelling variants folded together before comparing descriptions,
+#: plus tatweel (kashida) removal: أ/إ/آ/ٱ all read as ا, ى as ي, ة as ه.
+_ARABIC_VARIANT_TRANSLATION = {
+    ord("أ"): "ا",
+    ord("إ"): "ا",
+    ord("آ"): "ا",
+    ord("ٱ"): "ا",
+    ord("ى"): "ي",
+    ord("ة"): "ه",
+    0x0640: None,
+}
 
 
 def _parse_counterparty(request, available_counterparties):
@@ -56,14 +96,133 @@ def _parse_counterparty(request, available_counterparties):
     return None, ""
 
 
+def _parse_amount_filter(request):
+    """Resolve ``amount_op`` + ``amount`` to ``(operator, value, raw)``.
+
+    Both halves must be submitted and valid: an unknown operator, an empty
+    amount or an unparseable/non-finite number yields ``value=None`` (the
+    filter is ignored) while the raw strings are kept for re-rendering the
+    form, mirroring the date fields. Valid amounts are quantized to the
+    stored money quantum so ``= 100`` matches an amount stored as ``100.0000``.
+    """
+    raw = request.GET.get("amount", "").strip()
+    operator = request.GET.get("amount_op", "")
+    if operator not in AMOUNT_OPERATORS:
+        operator = ""
+    amount = None
+    if raw and operator:
+        try:
+            value = Decimal(raw)
+            amount = quantize_money(value) if value.is_finite() else None
+        except InvalidOperation:
+            amount = None
+    return operator, amount, raw
+
+
+def _normalize_description_text(text):
+    """Fold a description (or query) for similarity comparison.
+
+    Case-folds, strips diacritics, folds Arabic letter variants (see
+    :data:`_ARABIC_VARIANT_TRANSLATION`), turns punctuation into word
+    separators and collapses whitespace.
+    """
+    folded = (text or "").casefold().translate(_ARABIC_VARIANT_TRANSLATION)
+    kept = []
+    for char in folded:
+        category = unicodedata.category(char)
+        if category == "Mn":  # combining marks: Arabic harakat, Latin accents
+            continue
+        kept.append(" " if category.startswith("P") else char)
+    return " ".join("".join(kept).split())
+
+
+def description_similarity(query, description):
+    """Score how similar *description* is to *query*, from 0.0 to 1.0.
+
+    An exact (normalized) phrase containment scores 1.0. Otherwise each
+    query word is matched against its most similar description word —
+    exact equality, a character-level fuzzy ratio, or a substring
+    containment for words of 3+ characters — and the score is the average
+    of those per-word best matches. Word order does not matter.
+    """
+    query_text = _normalize_description_text(query)
+    description_text = _normalize_description_text(description)
+    if not query_text or not description_text:
+        return 0.0
+    if query_text in description_text:
+        return 1.0
+    description_tokens = description_text.split()
+    query_tokens = query_text.split()[:20]
+    total = 0.0
+    for query_token in query_tokens:
+        best = 0.0
+        for description_token in description_tokens:
+            if query_token == description_token:
+                best = 1.0
+                break
+            ratio = SequenceMatcher(None, query_token, description_token).ratio()
+            if (
+                len(query_token) >= 3
+                and len(description_token) >= 3
+                and (query_token in description_token or description_token in query_token)
+            ):
+                ratio = max(ratio, 0.8)
+            if ratio > best:
+                best = ratio
+        total += best
+    return total / len(query_tokens)
+
+
+def _effective_amount_annotation():
+    """SQL expression for the displayed (adjustment-aware) operation amount.
+
+    Mirrors ``AdjustableMixin.effective_amount``: the stored amount plus
+    active increases minus active reductions, rounded to the money quantum
+    (SQLite aggregates arrive with float residue otherwise, which would
+    break ``=`` comparisons). Only annotated when an amount filter is active.
+    """
+    from apps.app_adjustment.models import AdjustmentType
+
+    reduction_types = [
+        value for value in AdjustmentType if AdjustmentType.is_reduction(value)
+    ]
+    active_adjustments = Q(
+        adjustments__reversed_by__isnull=True,
+        adjustments__reversal_of__isnull=True,
+        adjustments__deleted_at__isnull=True,
+    )
+    increases = Coalesce(
+        Sum(
+            "adjustments__amount",
+            filter=active_adjustments
+            & ~Q(adjustments__type__in=reduction_types),
+        ),
+        Decimal("0"),
+    )
+    reductions = Coalesce(
+        Sum(
+            "adjustments__amount",
+            filter=active_adjustments
+            & Q(adjustments__type__in=reduction_types),
+        ),
+        Decimal("0"),
+    )
+    return ExpressionWrapper(
+        Round(F("amount") + increases - reductions, MONEY_PLACES),
+        output_field=DecimalField(max_digits=22, decimal_places=MONEY_PLACES),
+    )
+
+
 def parse_filters(request, available_types, available_counterparties=None):
-    """Read and validate date-range, type and counterparty filters from GET.
+    """Read and validate date-range, type, counterparty and amount filters.
 
     Returns a dict with ``date_from`` / ``date_to`` as parsed dates (or
     ``None``), the effective ``types`` list, whether the type filter was
     explicitly provided (``types_provided``), the selected ``counterparty``
-    id (or ``None``) with its display ``counterparty_label``, and the raw
-    date strings used to re-render the form.
+    id (or ``None``) with its display ``counterparty_label``, the amount
+    comparison (``amount_op`` / ``amount``, or ``""`` / ``None``), the raw
+    ``description`` similarity query, and the raw strings used to re-render
+    the form.
     """
     valid_types = set(OperationType.values)
     requested_types = [
@@ -78,6 +237,7 @@ def parse_filters(request, available_types, available_counterparties=None):
     counterparty_id, counterparty_label = _parse_counterparty(
         request, available_counterparties
     )
+    amount_op, amount, amount_raw = _parse_amount_filter(request)
     return {
         "date_from": parse_date(request.GET.get("date_from", "")),
         "date_to": parse_date(request.GET.get("date_to", "")),
@@ -85,13 +245,25 @@ def parse_filters(request, available_types, available_counterparties=None):
         "types_provided": explicit,
         "counterparty": counterparty_id,
         "counterparty_label": counterparty_label,
+        "amount_op": amount_op,
+        "amount": amount,
+        "amount_raw": amount_raw,
+        "description": request.GET.get("description", "").strip(),
         "date_from_raw": request.GET.get("date_from", ""),
         "date_to_raw": request.GET.get("date_to", ""),
     }
 
 
 def apply_filters(queryset, filters):
-    """Apply parsed type, date-range and counterparty filters; newest first."""
+    """Apply every parsed filter; newest rows first.
+
+    SQL-backed filters (types, dates, counterparty, amount) run in the
+    database. The amount comparison uses the adjustment-aware displayed
+    amount (see :func:`_effective_amount_annotation`). Description
+    similarity is fuzzy and has no portable SQL form, so it narrows the
+    already-filtered candidates by primary key in Python — the result
+    stays a queryset, preserving ordering, counting and proxy casting.
+    """
     filtered = queryset.filter(operation_type__in=filters["types"])
     if filters["date_from"]:
         filtered = filtered.filter(date__gte=filters["date_from"])
@@ -105,6 +277,23 @@ def apply_filters(queryset, filters):
         filtered = filtered.filter(
             Q(source_id=counterparty_id) | Q(destination_id=counterparty_id)
         )
+    amount_op = filters.get("amount_op", "")
+    amount = filters.get("amount")
+    if amount is not None and amount_op in AMOUNT_OPERATORS:
+        filtered = filtered.annotate(
+            _filter_amount=_effective_amount_annotation()
+        )
+        lookup = AMOUNT_LOOKUPS[amount_op]
+        filtered = filtered.filter(**{f"_filter_amount__{lookup}": amount})
+    description_query = (filters.get("description") or "").strip()
+    if description_query:
+        matching_pks = [
+            pk
+            for pk, description in filtered.values_list("pk", "description")
+            if description_similarity(description_query, description)
+            >= DESCRIPTION_SIMILARITY_THRESHOLD
+        ]
+        filtered = filtered.filter(pk__in=matching_pks)
     return filtered.order_by("-date", "-created_at")
 
 

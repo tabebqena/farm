@@ -15,7 +15,7 @@
   <!-- Filters -->
   <form method="get" class="card border-0 shadow-sm mb-4">
     <div class="card-body">
-      <!-- Dates & counterparty -->
+      <!-- Dates, counterparty & amount -->
       <div class="row g-2">
         <div class="col-12 col-sm-6 col-md-4 col-lg-3">
           <label for="filterDateFrom" class="form-label small fw-bold mb-0">{% trans 'From date' %}</label>
@@ -38,6 +38,29 @@
             </option>
             {% endfor %}
           </select>
+        </div>
+        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+          <label for="filterAmount" class="form-label small fw-bold mb-0">{% trans 'Amount' %}</label>
+          <div class="input-group input-group-sm">
+            <select id="filterAmountOp" name="amount_op" class="form-select" style="max-width: 6rem;"
+              aria-label="{% trans 'Amount' %}">
+              <option value="" {% if not filters.amount_op %}selected{% endif %}>{% trans 'Any amount' %}</option>
+              <option value="gt" {% if filters.amount_op == 'gt' %}selected{% endif %}>&gt;</option>
+              <option value="eq" {% if filters.amount_op == 'eq' %}selected{% endif %}>=</option>
+              <option value="lt" {% if filters.amount_op == 'lt' %}selected{% endif %}>&lt;</option>
+            </select>
+            <input type="number" id="filterAmount" name="amount" value="{{ filters.amount_raw }}"
+              class="form-control" step="any" aria-label="{% trans 'Amount' %}">
+          </div>
+        </div>
+      </div>
+
+      <!-- Description similarity -->
+      <div class="row g-2 mt-1">
+        <div class="col-12">
+          <label for="filterDescription" class="form-label small fw-bold mb-0">{% trans 'Description' %}</label>
+          <input type="search" id="filterDescription" name="description" value="{{ filters.description }}"
+            class="form-control form-control-sm">
         </div>
       </div>
 

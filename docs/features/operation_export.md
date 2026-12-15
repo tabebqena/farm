@@ -13,10 +13,10 @@ Both operation lists can be downloaded as a file:
 The format options live in a single **Export** dropdown button in the filter
 card next to **Apply filters** (Markdown is entity-scoped only). The dropdown
 items are submit buttons with `formaction`, so the file is built from the
-*current form state*: the selected date range, counterparty and operation-type
-badges, whether or not **Apply filters** was clicked. The export never carries
-the `page` parameter — it always contains **every matching row**, not just the
-visible page.
+*current form state*: the selected date range, counterparty, amount comparison,
+description and operation-type badges, whether or not **Apply filters** was
+clicked. The export never carries the `page` parameter — it always contains
+**every matching row**, not just the visible page.
 
 ## Filter semantics
 
@@ -35,6 +35,17 @@ Exports reuse the exact filtering code as the pages
   it matches the *other* side of each operation; on the global list it
   matches either side. Ids that do not occur in the scoped operations are
   ignored, like unparseable dates.
+- `amount_op` (`gt` / `eq` / `lt`) plus `amount` compare against the
+  operation's **displayed** amount — the stored amount plus/minus its active
+  adjustments, the same value the Amount column shows. Both halves must be
+  present and valid; unparseable or non-finite amounts are ignored. Equality
+  is exact to the stored money quantum (4 decimal places).
+- `description` keeps rows whose free-text description is *similar* to the
+  query: each query word is fuzzy-matched against the description's words
+  (case/punctuation folded, Arabic letter variants like ة/ه unified) and the
+  row passes at an average score of 0.6 or better, so typos still match.
+  Similarity is scored in Python over the rows the other filters kept, so
+  the list order stays newest-first.
 - Soft-deleted operations are never exported (`Operation.objects`).
 
 ## What the file records
@@ -48,6 +59,8 @@ file explains itself:
 | Date from / Date to | the raw submitted values (or `—`) |
 | Operation types | the effective type selection (or `—`) |
 | Counterparty | the selected counterparty entity name (or `—`) |
+| Amount | the comparison, e.g. `> 100.0000` (or `—`) |
+| Description | the similarity query text (or `—`) |
 | Query | the raw GET querystring that produced the export (or `—`) |
 | Rows | number of exported rows |
 | Generated at | server-local timestamp |
@@ -147,6 +160,8 @@ WeasyPrint needs Pango/HarfBuzz and a font with Arabic coverage. The
   builders.
 - `apps/app_operation/tests/test_markdown_export.py` — the Markdown document:
   reading contract, rows, escaping, totals, empty result and glossaries.
+- `apps/app_operation/tests/test_filtering.py` — amount-operator parsing and
+  the description-similarity scorer (phrases, typos, Arabic variants).
 - `apps/app_operation/tests/views/test_views_operation_export.py` — download
-  headers, applied filters (dates, types, counterparty), query recording,
-  empty results, 404s and the single Export dropdown on both lists.
+  headers, applied filters (dates, types, counterparty, amount, description),
+  query recording, empty results, 404s and the single Export dropdown.

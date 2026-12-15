@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from apps.app_base.templatetags.money import money
+from apps.app_operation.filtering import AMOUNT_OPERATORS
 from apps.app_operation.models.operation_type import OperationType
 
 #: Marker used where a filter has no value (no date bound, no type selected).
@@ -222,12 +223,21 @@ def export_metadata(request, filters, scope_label, row_count):
         "%Y-%m-%d %H:%M:%S %Z"
     )
     username = request.user.get_username() or EMPTY
+    amount = filters.get("amount")
+    amount_op = filters.get("amount_op", "")
+    amount_text = (
+        f"{AMOUNT_OPERATORS[amount_op]} {_decimal(amount)}"
+        if amount is not None and amount_op in AMOUNT_OPERATORS
+        else EMPTY
+    )
     return [
         [_("Scope"), scope_label],
         [_("Date from"), filters["date_from_raw"] or EMPTY],
         [_("Date to"), filters["date_to_raw"] or EMPTY],
         [_("Operation types"), "; ".join(types) if types else EMPTY],
         [_("Counterparty"), filters.get("counterparty_label") or EMPTY],
+        [_("Amount"), amount_text],
+        [_("Description"), filters.get("description") or EMPTY],
         [_("Query"), request.GET.urlencode() or EMPTY],
         [_("Rows"), str(row_count)],
         [_("Generated at"), generated_at],

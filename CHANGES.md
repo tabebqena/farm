@@ -15,6 +15,28 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-15 — Operation lists: amount + description-similarity filters (2.4.0)
+
+### Added
+- **Amount filter** on both operation lists: an operator (`>`, `=` or `<`)
+  plus a value in the filter card. The comparison runs against the
+  *displayed* amount — stored amount plus/minus active adjustments, the
+  value the Amount column shows — so `= 950` finds a 1,000 purchase that
+  carries −100/+50 adjustments. Incomplete or invalid pairs (unknown
+  operator, unparseable/non-finite number) are ignored, like the existing
+  invalid-date handling.
+- **Description similarity filter**: a free-text field that keeps
+  operations whose description is *similar* to the typed words — each query
+  word is fuzzy-matched against the description's words (case/punctuation
+  folded, Arabic variants like ة/ه and diacritics unified), passing at an
+  average score of 0.6, so typos such as "feed purchse" still find "Feed
+  purchase for cattle". Rows keep the usual newest-first order.
+- Both filters apply identically to the CSV/PDF/Markdown exports, and the
+  export metadata block now records the amount comparison (e.g.
+  `> 100.0000`) and the description query next to the counterparty.
+
+---
+
 ## 2026-12-15 — Operation lists: counterparty filter + single Export menu (2.3.0)
 
 ### Added

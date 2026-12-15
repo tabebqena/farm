@@ -266,6 +266,10 @@ class MetadataTest(SimpleTestCase):
             "types_provided": False,
             "counterparty": None,
             "counterparty_label": "",
+            "amount_op": "",
+            "amount": None,
+            "amount_raw": "",
+            "description": "",
             "date_from_raw": "",
             "date_to_raw": "",
         }
@@ -300,6 +304,19 @@ class MetadataTest(SimpleTestCase):
         values = dict(metadata)
         self.assertEqual(values["Counterparty"], "Vendor X")
 
+    def test_metadata_records_amount_and_description(self):
+        metadata = export_metadata(
+            self.request_with("?amount_op=gt&amount=100&description=feed"),
+            self.filters(
+                amount_op="gt", amount=D("100"), description="feed"
+            ),
+            "Farm",
+            2,
+        )
+        values = dict(metadata)
+        self.assertEqual(values["Amount"], "> 100.0000")
+        self.assertEqual(values["Description"], "feed")
+
     def test_metadata_with_no_selection(self):
         metadata = export_metadata(
             self.request_with(), self.filters(), "All operations", 0
@@ -307,6 +324,8 @@ class MetadataTest(SimpleTestCase):
         values = dict(metadata)
         self.assertEqual(values["Operation types"], EMPTY)
         self.assertEqual(values["Counterparty"], EMPTY)
+        self.assertEqual(values["Amount"], EMPTY)
+        self.assertEqual(values["Description"], EMPTY)
         self.assertEqual(values["Query"], EMPTY)
 
     def test_title(self):

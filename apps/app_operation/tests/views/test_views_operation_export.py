@@ -165,6 +165,64 @@ class OperationExportCsvTest(OperationExportTestBase):
         self.assertIn("Counterparty,—", text)
         self.assertIn("Rows,3", text)
 
+    def test_csv_filters_by_amount(self):
+        response = self.client.get(
+            self.csv_url(), {"amount_op": "gt", "amount": "100"}
+        )
+        text = self.csv_text(response)
+
+        self.assertIn("Amount,> 100.0000", text)
+        self.assertIn("Rows,1", text)
+        self.assertIn("2024-06-10", text)
+        self.assertNotIn("2024-01-15", text)
+
+        response = self.client.get(
+            self.csv_url(), {"amount_op": "eq", "amount": "100"}
+        )
+        text = self.csv_text(response)
+
+        self.assertIn("Amount,= 100.0000", text)
+        self.assertIn("Rows,1", text)
+        self.assertIn("2024-01-15", text)
+        self.assertNotIn("2024-06-10", text)
+
+        # Incomplete/invalid amount filters are ignored.
+        for params in (
+            {"amount_op": "gt", "amount": "not-a-number"},
+            {"amount": "100"},
+        ):
+            response = self.client.get(self.csv_url(), params)
+            text = self.csv_text(response)
+            self.assertIn("Amount,—", text, params)
+            self.assertIn("Rows,2", text, params)
+
+    def test_csv_filters_by_description_similarity(self):
+        CashInjectionOperation.objects.create(
+            source=self.world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("75.00"),
+            date=datetime.date(2024, 3, 3),
+            description="Feed purchase for cattle",
+        )
+
+        response = self.client.get(
+            self.csv_url(), {"description": "feed purchse"}
+        )
+        text = self.csv_text(response)
+
+        self.assertIn("Description,feed purchse", text)
+        self.assertIn("Rows,1", text)
+        self.assertIn("2024-03-03", text)
+        self.assertNotIn("2024-01-15", text)
+        self.assertNotIn("2024-06-10", text)
+
+        response = self.client.get(self.csv_url(), {"description": "zzzzqq"})
+        text = self.csv_text(response)
+
+        self.assertIn("Rows,0", text)
+
     def test_csv_records_direction_and_totals(self):
         CashWithdrawalOperation.objects.create(
             source=self.person,
@@ -378,6 +436,18 @@ class AllOperationsExportTest(OperationExportTestBase):
 
         self.assertIn("Counterparty,—", text)
         self.assertIn("Rows,2", text)
+
+    def test_all_csv_filters_by_amount(self):
+        response = self.client.get(
+            reverse("all_operations_export_csv_view"),
+            {"amount_op": "gt", "amount": "100"},
+        )
+        text = self.csv_text(response)
+
+        self.assertIn("Amount,> 100.0000", text)
+        self.assertIn("Rows,1", text)
+        self.assertIn("2024-06-10", text)
+        self.assertNotIn("2024-01-15", text)
 
 
 class OperationListExportButtonsTest(OperationExportTestBase):

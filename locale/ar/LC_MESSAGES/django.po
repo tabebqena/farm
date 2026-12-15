@@ -6380,6 +6380,11 @@ msgstr "كل الأطراف المقابلة"
 msgid "Export"
 msgstr "تصدير"
 
+#: apps/app_operation/templates/app_operation/all_operations_list.html:47
+#: apps/app_operation/templates/app_operation/operation_list.html:141
+msgid "Any amount"
+msgstr "أي مبلغ"
+
 #: apps/app_operation/templates/app_operation/all_operations_list.html:58
 #: apps/app_operation/templates/app_operation/operation_list.html:154
 msgid "Export CSV"

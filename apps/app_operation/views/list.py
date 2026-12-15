@@ -2,7 +2,8 @@
 
 :class:`OperationListView` renders the paginated, filterable list of operations
 for an entity; :class:`AllOperationsListView` does the same for the whole
-ledger. Filtering (date range + counterparty + operation-type badges) lives in
+ledger. Filtering (date range + counterparty + amount + description
+similarity + operation-type badges) lives in
 :mod:`apps.app_operation.filtering` so the CSV/PDF exports answer exactly the
 same query.
 """
