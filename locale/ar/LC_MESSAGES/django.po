@@ -6385,6 +6385,22 @@ msgstr "تصدير"
 msgid "Any amount"
 msgstr "أي مبلغ"
 
+#: apps/app_operation/templates/app_operation/operation_list.html:20
+msgid "Display extras"
+msgstr "خيارات عرض إضافية"
+
+#: apps/app_operation/templates/app_operation/operation_list.html:29
+msgid "Show balance after operation"
+msgstr "إظهار الرصيد بعد العملية"
+
+#: apps/app_operation/templates/app_operation/operation_list.html:32
+msgid "Small muted line under the counterparty; not the operation amount."
+msgstr "سطر صغير باهت تحت الطرف المقابل؛ لا يُقصد به مبلغ العملية."
+
+#: apps/app_operation/templates/app_operation/operation_list.html:308
+msgid "Balance after:"
+msgstr "الرصيد بعد:"
+
 #: apps/app_operation/templates/app_operation/all_operations_list.html:58
 #: apps/app_operation/templates/app_operation/operation_list.html:154
 msgid "Export CSV"

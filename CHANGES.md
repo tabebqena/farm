@@ -15,6 +15,27 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-15 — Entity operation list: gear menu with balance-after extra (2.5.0)
+
+### Added
+- **Gear ("Display extras") menu** at the top of the entity operation
+  history — the first extra is **Show balance after operation**. When on,
+  each row shows the entity's cash balance immediately after that
+  operation: replayed over the full payment ledger in (date, pk) order and
+  anchored at the operation's own creation payment, so values stay correct
+  under filtering and pagination; operations that moved no cash at creation
+  show the balance as of their date. The global `/operations/` list has no
+  single entity balance, so the extra lives on the entity list only.
+- The balance line's presentation is **fixed in the app** so it can never
+  be mistaken for the operation Amount (big, bold, green/red, signed): it
+  sits in the identity column under the counterparty/description, rendered
+  small, muted grey, wallet icon and an explicit "Balance after:" label.
+- The show/hide choice is **page-local only** — the script unhides the
+  lines already rendered (hidden) in the page; nothing is stored (no
+  localStorage, no query parameter), so a reload always starts hidden.
+
+---
+
 ## 2026-12-15 — Operation lists: amount + description-similarity filters (2.4.0)
 
 ### Added

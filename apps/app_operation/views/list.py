@@ -17,6 +17,7 @@ from django.views import View
 from apps.app_base.logging_utils import logger
 from apps.app_base.navigation import set_entity_navigation
 from apps.app_entity.models import Entity
+from apps.app_operation.balances import balances_after_operations
 from apps.app_operation.filtering import (
     apply_filters,
     available_counterparty_choices,
@@ -101,11 +102,24 @@ class OperationListView(_OperationListMixin, View):
             f"entity_id={entity_person.id}"
         )
 
+        # Cash balance after each operation, for the gear menu's optional
+        # "Show balance after operation" extra (rendered hidden; the page
+        # script only unhides it, nothing is persisted). Priced over the
+        # entity's full payment ledger, not this filtered page.
+        balances_after = balances_after_operations(
+            entity_person, proxy_operations
+        )
+
         # Precompute user-friendly settlement values for the list template.
         # The kind (one_shot / paid / repayed) and paid/remaining/percent are
         # computed by Operation.settlement_summary().
         operations = [
-            {"operation": op, **op.settlement_summary()} for op in proxy_operations
+            {
+                "operation": op,
+                **op.settlement_summary(),
+                "balance_after": balances_after.get(op.pk),
+            }
+            for op in proxy_operations
         ]
 
         paginator = Paginator(operations, 25)

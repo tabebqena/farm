@@ -330,7 +330,9 @@ class OperationListViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         listed_pks = {item["operation"].pk for item in response.context["operations"]}
         self.assertEqual(listed_pks, {injection.pk, loan.pk})
-        self.assertContains(response, 'type="checkbox"', count=2)
+        # Exactly the two type badges are checkboxes named "types" (the
+        # gear menu's display switch is a third, unrelated checkbox).
+        self.assertContains(response, 'name="types"', count=2)
         self.assertContains(response, 'value="LOAN"')
         self.assertContains(response, 'value="CASH_INJECTION"')
         self.assertEqual(
@@ -618,6 +620,63 @@ class OperationListViewTest(TestCase):
         self.assertEqual(
             pks, {feed_op.pk, salary_op.pk, invoice_op.pk, arabic_op.pk}
         )
+
+    def test_operation_list_renders_balance_after_extra_in_gear_menu(self):
+        """The gear menu toggles a hidden, muted balance-after line per row."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import (
+            CashInjectionOperation,
+            CashWithdrawalOperation,
+        )
+
+        world = Entity.create(EntityType.WORLD)
+        first = CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date(2024, 1, 1),
+        )
+        second = CashWithdrawalOperation.objects.create(
+            source=self.person,
+            destination=world,
+            officer=self.officer,
+            operation_type=OperationType.CASH_WITHDRAWAL,
+            amount=Decimal("30.00"),
+            date=datetime.date(2024, 1, 5),
+        )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        balances = {
+            item["operation"].pk: item["balance_after"]
+            for item in response.context["operations"]
+        }
+        self.assertEqual(
+            balances,
+            {first.pk: Decimal("100.0000"), second.pk: Decimal("70.0000")},
+        )
+
+        # Gear menu with the (unstored) show-balance switch.
+        self.assertContains(response, "bi-gear")
+        self.assertContains(response, 'id="show-balance-toggle"')
+        self.assertContains(response, "Show balance after operation")
+        self.assertContains(response, "operation-balance-toggle.js")
+        # The switch is a display-only control: it carries no form field
+        # name, so nothing about it is submitted or stored.
+        self.assertNotContains(response, 'name="show_balance"')
+
+        # Fixed presentation: hidden by default, small and muted (never the
+        # Amount column's bold coloured styling), explicitly labelled.
+        self.assertContains(response, "balance-after-extra d-none", count=2)
+        self.assertContains(response, "Balance after:", count=2)
+        self.assertContains(response, "balance-after-value", count=2)
 
     def test_operation_list_ignores_invalid_date_filter(self):
         """An unparseable date is ignored instead of raising an error."""

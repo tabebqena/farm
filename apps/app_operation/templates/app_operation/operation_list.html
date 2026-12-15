@@ -14,6 +14,25 @@
       <i class="bi bi-wallet2 fs-4 {% if balance >= 0 %}text-success{% else %}text-danger{% endif %}"></i>
     </div>
     {% endif %}
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary dropdown-toggle" type="button"
+        data-bs-toggle="dropdown" data-bs-auto-close="outside"
+        aria-label="{% trans 'Display extras' %}" title="{% trans 'Display extras' %}">
+        <i class="bi bi-gear"></i>
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end p-3" style="min-width: 17rem;">
+        <li>
+          <div class="form-check form-switch m-0">
+            <input class="form-check-input" type="checkbox" id="show-balance-toggle"
+              data-balance-target=".balance-after-extra">
+            <label class="form-check-label" for="show-balance-toggle">
+              {% trans 'Show balance after operation' %}
+            </label>
+          </div>
+          <div class="form-text">{% trans 'Small muted line under the counterparty; not the operation amount.' %}</div>
+        </li>
+      </ul>
+    </div>
     {% if can_write %}
     <div class="dropdown">
       <button class="btn btn-primary dropdown-toggle" type="button"
@@ -284,6 +303,12 @@
                   class="bi bi-chevron-expand ms-1"></i></button>{% else %}{{ op.description }}{% endif %}
             </small>
             {% endif %}
+            {% if item.balance_after is not none %}
+            <div class="balance-after-extra d-none mt-2">
+              <small class="text-muted"><i class="bi bi-wallet2 me-1"></i>{% trans 'Balance after:' %}
+                <span class="balance-after-value">{{ item.balance_after|money }}</span></small>
+            </div>
+            {% endif %}
           </div>
 
           <!-- Settlement status -->
@@ -401,4 +426,5 @@
 
 {% block extra_js %}
 <script src="{% static 'js/operation-items-modal.js' %}"></script>
+<script src="{% static 'js/operation-balance-toggle.js' %}"></script>
 {% endblock %}

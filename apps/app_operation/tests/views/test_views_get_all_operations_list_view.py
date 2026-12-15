@@ -263,6 +263,17 @@ class AllOperationsListViewTest(TestCase):
         self.assertEqual(self._listed_pks(response), set())
         self.assertContains(response, "No operations found.")
 
+    def test_has_no_balance_after_extra(self):
+        """The gear/balance extra is entity-scoped only, absent here."""
+        response = self.client.get(reverse("all_operations_list_view"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "balance-after-extra")
+        self.assertNotContains(response, "show-balance-toggle")
+        self.assertNotContains(response, "operation-balance-toggle.js")
+        for item in response.context["operations"]:
+            self.assertNotIn("balance_after", item)
+
     def test_excludes_soft_deleted_operations(self):
         """Soft-deleted operations stay out of the global list."""
         self.bob_op.delete()
