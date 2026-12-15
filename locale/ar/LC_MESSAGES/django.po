@@ -6390,16 +6390,16 @@ msgid "Display extras"
 msgstr "خيارات عرض إضافية"
 
 #: apps/app_operation/templates/app_operation/operation_list.html:29
-msgid "Show balance after operation"
-msgstr "إظهار الرصيد بعد العملية"
+msgid "Show end-of-day balance"
+msgstr "إظهار رصيد نهاية اليوم"
 
 #: apps/app_operation/templates/app_operation/operation_list.html:32
-msgid "Small muted line under the counterparty; not the operation amount."
-msgstr "سطر صغير باهت تحت الطرف المقابل؛ لا يُقصد به مبلغ العملية."
+msgid "Small muted line below the cards of each day; not the operation amount."
+msgstr "سطر صغير باهت أسفل بطاقات كل يوم؛ لا يُقصد به مبلغ العملية."
 
-#: apps/app_operation/templates/app_operation/operation_list.html:308
-msgid "Balance after:"
-msgstr "الرصيد بعد:"
+#: apps/app_operation/templates/app_operation/operation_list.html:399
+msgid "End-of-day balance:"
+msgstr "رصيد نهاية اليوم:"
 
 #: apps/app_operation/templates/app_operation/all_operations_list.html:58
 #: apps/app_operation/templates/app_operation/operation_list.html:154

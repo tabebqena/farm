@@ -272,7 +272,7 @@ class AllOperationsListViewTest(TestCase):
         self.assertNotContains(response, "show-balance-toggle")
         self.assertNotContains(response, "operation-balance-toggle.js")
         for item in response.context["operations"]:
-            self.assertNotIn("balance_after", item)
+            self.assertNotIn("day_balance", item)
 
     def test_excludes_soft_deleted_operations(self):
         """Soft-deleted operations stay out of the global list."""

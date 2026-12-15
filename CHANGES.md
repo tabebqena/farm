@@ -15,6 +15,22 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-15 — Entity operation list: end-of-day balance below each day's cards (2.6.0)
+
+### Changed
+- The gear menu's balance extra (2.5.0) now shows **one end-of-day balance
+  per day instead of a balance after every operation**: the small muted
+  line moved out of the operation card to below the day's cards (still
+  fixed presentation, still page-local and unstored), labelled
+  "End-of-day balance:". The value is the entity's cash balance at the end
+  of that calendar day (`balance_at(day)` semantics over the full payment
+  ledger), so same-day operations collapse into a single line and manual
+  payments count on their own date. A day split across pagination pages
+  shows its identical end-of-day balance under its last visible card on
+  each page.
+
+---
+
 ## 2026-12-15 — Entity operation list: gear menu with balance-after extra (2.5.0)
 
 ### Added

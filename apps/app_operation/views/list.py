@@ -17,7 +17,7 @@ from django.views import View
 from apps.app_base.logging_utils import logger
 from apps.app_base.navigation import set_entity_navigation
 from apps.app_entity.models import Entity
-from apps.app_operation.balances import balances_after_operations
+from apps.app_operation.balances import balances_by_date
 from apps.app_operation.filtering import (
     apply_filters,
     available_counterparty_choices,
@@ -102,24 +102,11 @@ class OperationListView(_OperationListMixin, View):
             f"entity_id={entity_person.id}"
         )
 
-        # Cash balance after each operation, for the gear menu's optional
-        # "Show balance after operation" extra (rendered hidden; the page
-        # script only unhides it, nothing is persisted). Priced over the
-        # entity's full payment ledger, not this filtered page.
-        balances_after = balances_after_operations(
-            entity_person, proxy_operations
-        )
-
         # Precompute user-friendly settlement values for the list template.
         # The kind (one_shot / paid / repayed) and paid/remaining/percent are
         # computed by Operation.settlement_summary().
         operations = [
-            {
-                "operation": op,
-                **op.settlement_summary(),
-                "balance_after": balances_after.get(op.pk),
-            }
-            for op in proxy_operations
+            {"operation": op, **op.settlement_summary()} for op in proxy_operations
         ]
 
         paginator = Paginator(operations, 25)
@@ -134,6 +121,27 @@ class OperationListView(_OperationListMixin, View):
         # Annotate rows with the period boundaries they start so the template
         # can render distinct year / month / day separators between groups.
         page_operations = self._annotate_period_headers(page_obj.object_list)
+
+        # End-of-day cash balance for the gear menu's optional extra
+        # (rendered hidden below each day's cards; the page script only
+        # unhides it, nothing is persisted). Stamped on the last rendered
+        # row of each day present on this page, so a day split across pages
+        # shows its (identical) end-of-day balance on both pages. Priced
+        # over the entity's full payment ledger, not this filtered page.
+        if page_operations:
+            day_balances = balances_by_date(
+                entity_person,
+                {item["operation"].date for item in page_operations},
+            )
+            for index, item in enumerate(page_operations):
+                item["day_balance"] = None
+                next_item = (
+                    page_operations[index + 1]
+                    if index + 1 < len(page_operations)
+                    else None
+                )
+                if next_item is None or next_item.get("day_header"):
+                    item["day_balance"] = day_balances[item["operation"].date]
 
         # Preserve active filters across pagination links.
         querystring = querystring_without_page(request)

@@ -621,8 +621,8 @@ class OperationListViewTest(TestCase):
             pks, {feed_op.pk, salary_op.pk, invoice_op.pk, arabic_op.pk}
         )
 
-    def test_operation_list_renders_balance_after_extra_in_gear_menu(self):
-        """The gear menu toggles a hidden, muted balance-after line per row."""
+    def test_operation_list_renders_day_balance_extra_in_gear_menu(self):
+        """The gear menu toggles one hidden end-of-day balance per day."""
         import datetime
         from decimal import Decimal
 
@@ -640,6 +640,14 @@ class OperationListViewTest(TestCase):
             amount=Decimal("100.00"),
             date=datetime.date(2024, 1, 1),
         )
+        same_day = CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("25.00"),
+            date=datetime.date(2024, 1, 1),
+        )
         second = CashWithdrawalOperation.objects.create(
             source=self.person,
             destination=world,
@@ -654,29 +662,39 @@ class OperationListViewTest(TestCase):
         response = self.client.get(url)
 
         self.assertEqual(response.status_code, 200)
+        # Stamped only on each day's last rendered row (rows render
+        # newest-first, so Jan 1's bottom card is its earliest operation):
+        # Jan 5 -> 95, Jan 1 (after both injections) -> 125; the other
+        # Jan 1 row carries no per-operation balance anymore.
         balances = {
-            item["operation"].pk: item["balance_after"]
+            item["operation"].pk: item["day_balance"]
             for item in response.context["operations"]
         }
         self.assertEqual(
             balances,
-            {first.pk: Decimal("100.0000"), second.pk: Decimal("70.0000")},
+            {
+                first.pk: Decimal("125.0000"),
+                same_day.pk: None,
+                second.pk: Decimal("95.0000"),
+            },
         )
 
         # Gear menu with the (unstored) show-balance switch.
         self.assertContains(response, "bi-gear")
         self.assertContains(response, 'id="show-balance-toggle"')
-        self.assertContains(response, "Show balance after operation")
+        self.assertContains(response, "Show end-of-day balance")
         self.assertContains(response, "operation-balance-toggle.js")
         # The switch is a display-only control: it carries no form field
         # name, so nothing about it is submitted or stored.
         self.assertNotContains(response, 'name="show_balance"')
 
-        # Fixed presentation: hidden by default, small and muted (never the
-        # Amount column's bold coloured styling), explicitly labelled.
+        # Fixed presentation below the cards: hidden by default, small and
+        # muted (never the Amount column's bold coloured styling), once per
+        # day rather than once per operation.
         self.assertContains(response, "balance-after-extra d-none", count=2)
-        self.assertContains(response, "Balance after:", count=2)
+        self.assertContains(response, "End-of-day balance:", count=2)
         self.assertContains(response, "balance-after-value", count=2)
+        self.assertNotContains(response, "Balance after:")
 
     def test_operation_list_ignores_invalid_date_filter(self):
         """An unparseable date is ignored instead of raising an error."""

@@ -26,10 +26,10 @@
             <input class="form-check-input" type="checkbox" id="show-balance-toggle"
               data-balance-target=".balance-after-extra">
             <label class="form-check-label" for="show-balance-toggle">
-              {% trans 'Show balance after operation' %}
+              {% trans 'Show end-of-day balance' %}
             </label>
           </div>
-          <div class="form-text">{% trans 'Small muted line under the counterparty; not the operation amount.' %}</div>
+          <div class="form-text">{% trans 'Small muted line below the cards of each day; not the operation amount.' %}</div>
         </li>
       </ul>
     </div>
@@ -303,12 +303,6 @@
                   class="bi bi-chevron-expand ms-1"></i></button>{% else %}{{ op.description }}{% endif %}
             </small>
             {% endif %}
-            {% if item.balance_after is not none %}
-            <div class="balance-after-extra d-none mt-2">
-              <small class="text-muted"><i class="bi bi-wallet2 me-1"></i>{% trans 'Balance after:' %}
-                <span class="balance-after-value">{{ item.balance_after|money }}</span></small>
-            </div>
-            {% endif %}
           </div>
 
           <!-- Settlement status -->
@@ -400,6 +394,12 @@
         </div>
         </div>
       </div>
+      {% if item.day_balance is not none %}
+      <div class="balance-after-extra d-none mb-2 text-end">
+        <small class="text-muted"><i class="bi bi-wallet2 me-1"></i>{% trans 'End-of-day balance:' %}
+          <span class="balance-after-value">{{ item.day_balance|money }}</span></small>
+      </div>
+      {% endif %}
       {% endwith %}
       {% empty %}
       <div class="card border-0 shadow-sm">

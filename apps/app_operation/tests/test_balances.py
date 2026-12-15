@@ -1,9 +1,9 @@
-"""Tests for post-operation cash balances (``balances_after_operations``).
+"""Tests for end-of-day cash balances (``balances_by_date``).
 
-The helper prices the entity operation list's optional "balance after"
-extra: the entity's cash balance immediately after each operation's
-creation payment, replayed over the full payment ledger in (date, pk)
-order — independent of any list filtering or pagination.
+The helper prices the entity operation list's optional end-of-day balance
+extra: the entity's cash balance at the end of each displayed day, replayed
+over the full payment ledger in (date, pk) order — independent of any list
+filtering or pagination.
 """
 
 import datetime
@@ -13,8 +13,7 @@ from django.test import TestCase
 
 from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.tests.general import make_user
-from apps.app_operation.balances import balances_after_operations
-from apps.app_operation.models.operation import Operation
+from apps.app_operation.balances import balances_by_date
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import (
     CashInjectionOperation,
@@ -23,7 +22,7 @@ from apps.app_operation.models.proxies import (
 )
 
 
-class BalancesAfterOperationsTest(TestCase):
+class BalancesByDateTest(TestCase):
     def setUp(self):
         self.officer = make_user(username="officer_balances", is_staff=True)
         self.world = Entity.create(EntityType.WORLD)
@@ -43,9 +42,9 @@ class BalancesAfterOperationsTest(TestCase):
             date=date,
         )
 
-    def test_balances_follow_cash_operations_in_ledger_order(self):
-        first = self.injection("100.00", datetime.date(2024, 1, 1))
-        second = self.injection("50.00", datetime.date(2024, 1, 3))
+    def test_balances_follow_cash_days_in_ledger_order(self):
+        self.injection("100.00", datetime.date(2024, 1, 1))
+        self.injection("50.00", datetime.date(2024, 1, 3))
         withdrawal = CashWithdrawalOperation.objects.create(
             source=self.person,
             destination=self.world,
@@ -55,36 +54,50 @@ class BalancesAfterOperationsTest(TestCase):
             date=datetime.date(2024, 1, 5),
         )
 
-        balances = balances_after_operations(
-            self.person, [withdrawal, second, first]
+        balances = balances_by_date(
+            self.person,
+            [
+                datetime.date(2024, 1, 5),
+                datetime.date(2024, 1, 1),
+                datetime.date(2024, 1, 4),  # gap day: balance carries over
+                datetime.date(2024, 1, 3),
+            ],
         )
 
-        self.assertEqual(balances[first.pk], Decimal("100.0000"))
-        self.assertEqual(balances[second.pk], Decimal("150.0000"))
-        self.assertEqual(balances[withdrawal.pk], Decimal("120.0000"))
-        # The last balance is the entity's current cash balance.
-        self.assertEqual(balances[withdrawal.pk], self.person.balance)
+        self.assertEqual(
+            balances,
+            {
+                datetime.date(2024, 1, 1): Decimal("100.0000"),
+                datetime.date(2024, 1, 3): Decimal("150.0000"),
+                datetime.date(2024, 1, 4): Decimal("150.0000"),
+                datetime.date(2024, 1, 5): Decimal("120.0000"),
+            },
+        )
+        # The latest day's balance is the entity's current cash balance.
+        self.assertEqual(
+            balances[withdrawal.date], self.person.balance
+        )
 
-    def test_same_day_operations_anchor_at_their_own_payment(self):
-        """Two same-day injections price sequentially, not end-of-day."""
-        morning = self.injection("100.00", datetime.date(2024, 2, 1))
-        afternoon = self.injection("25.00", datetime.date(2024, 2, 1))
+    def test_same_day_operations_collapse_to_one_end_of_day_balance(self):
+        """Two same-day injections produce a single end-of-day value."""
+        self.injection("100.00", datetime.date(2024, 2, 1))
+        self.injection("25.00", datetime.date(2024, 2, 1))
 
-        balances = balances_after_operations(self.person, [morning, afternoon])
+        balances = balances_by_date(self.person, [datetime.date(2024, 2, 1)])
 
-        self.assertEqual(balances[morning.pk], Decimal("100.0000"))
-        self.assertEqual(balances[afternoon.pk], Decimal("125.0000"))
+        self.assertEqual(
+            balances, {datetime.date(2024, 2, 1): Decimal("125.0000")}
+        )
 
-    def test_operation_without_creation_payment_uses_that_days_balance(self):
-        """A non-cash operation shows the balance as of its date."""
+    def test_day_without_cash_movement_keeps_previous_balance(self):
         borrower = Entity.create(
             EntityType.PERSON,
             name="Balance Borrower",
             start_date=datetime.date(2020, 1, 1),
         )
-        funding = self.injection("100.00", datetime.date(2024, 1, 1))
+        self.injection("100.00", datetime.date(2024, 1, 1))
         # No disbursement at creation: the loan itself moves no cash yet.
-        loan = LoanOperation.objects.create(
+        LoanOperation.objects.create(
             source=self.person,
             destination=borrower,
             officer=self.officer,
@@ -93,7 +106,7 @@ class BalancesAfterOperationsTest(TestCase):
             date=datetime.date(2024, 1, 2),
             description="Undisbursed loan",
         )
-        early_loan = LoanOperation.objects.create(
+        LoanOperation.objects.create(
             source=self.person,
             destination=borrower,
             officer=self.officer,
@@ -103,27 +116,66 @@ class BalancesAfterOperationsTest(TestCase):
             description="Loan before any cash",
         )
 
-        balances = balances_after_operations(
-            self.person, [funding, loan, early_loan]
+        balances = balances_by_date(
+            self.person,
+            [
+                datetime.date(2023, 12, 31),
+                datetime.date(2024, 1, 1),
+                datetime.date(2024, 1, 2),
+            ],
         )
 
-        self.assertEqual(balances[funding.pk], Decimal("100.0000"))
-        self.assertEqual(balances[loan.pk], Decimal("100.0000"))
-        self.assertEqual(balances[early_loan.pk], Decimal("0.0000"))
+        self.assertEqual(balances[datetime.date(2023, 12, 31)], Decimal("0.0000"))
+        self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("100.0000"))
+        self.assertEqual(balances[datetime.date(2024, 1, 2)], Decimal("100.0000"))
 
-    def test_reversed_and_reversal_rows_keep_their_point_in_history(self):
+    def test_manual_payment_lands_on_its_own_date(self):
+        """A later disbursement does not rewrite the loan date's balance."""
+        borrower = Entity.create(
+            EntityType.PERSON,
+            name="Balance Borrower",
+            start_date=datetime.date(2020, 1, 1),
+        )
+        self.injection("100.00", datetime.date(2023, 12, 31))
+        loan = LoanOperation.objects.create(
+            source=self.person,
+            destination=borrower,
+            officer=self.officer,
+            operation_type=OperationType.LOAN,
+            amount=Decimal("80.00"),
+            date=datetime.date(2024, 1, 1),
+            description="Loan disbursed later",
+        )
+        loan.create_payment_transaction(
+            amount=Decimal("80.00"),
+            officer=self.officer,
+            date=datetime.date(2024, 1, 4),
+        )
+
+        balances = balances_by_date(
+            self.person,
+            [datetime.date(2024, 1, 1), datetime.date(2024, 1, 4)],
+        )
+
+        # Jan 1: loan created but not yet disbursed -> still 100.
+        # Jan 4: the disbursement leaves the fund -> 20.
+        self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("100.0000"))
+        self.assertEqual(balances[datetime.date(2024, 1, 4)], Decimal("20.0000"))
+
+    def test_reversed_and_reversal_dates(self):
         original = self.injection("100.00", datetime.date(2024, 1, 1))
         # Real reversals are dated today; their mirror transactions land
-        # today too, so the reversal row's end-of-day balance is back to 0.
+        # today too, so today's end-of-day balance is back to 0 while the
+        # original date still shows the pre-reversal 100.
         original.reverse(officer=self.officer, date=datetime.date.today())
-        reversal = Operation.objects.get(reversal_of=original)
 
-        balances = balances_after_operations(self.person, [original, reversal])
+        balances = balances_by_date(
+            self.person,
+            [datetime.date(2024, 1, 1), datetime.date.today()],
+        )
 
-        # After the original payment the balance was 100; after the
-        # reversal operation it is back to 0.
-        self.assertEqual(balances[original.pk], Decimal("100.0000"))
-        self.assertEqual(balances[reversal.pk], Decimal("0.0000"))
+        self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("100.0000"))
+        self.assertEqual(balances[datetime.date.today()], Decimal("0.0000"))
 
-    def test_empty_operations_returns_empty_dict(self):
-        self.assertEqual(balances_after_operations(self.person, []), {})
+    def test_empty_dates_returns_empty_dict(self):
+        self.assertEqual(balances_by_date(self.person, []), {})
