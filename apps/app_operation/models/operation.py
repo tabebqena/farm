@@ -708,6 +708,18 @@ class Operation(
     # ------------------------------------------------------------------
 
     @property
+    def has_line_items(self) -> bool:
+        """Whether this operation carries displayable line rows.
+
+        True for invoice-driven operations (``has_invoice`` — purchase, sale,
+        stock events) and for expenses, whose lines live in ``expense_lines``.
+        Purely type/flag based — touches no related rows, so list views can
+        decide whether to offer a "Show Items" affordance before any click
+        without loading (or counting) the items.
+        """
+        return type(self).has_invoice or self.operation_type == OperationType.EXPENSE
+
+    @property
     def is_items_adjustable(self) -> bool:
         """Whether invoice-item adjustments are allowed on this operation.
 

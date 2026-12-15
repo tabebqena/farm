@@ -9220,3 +9220,33 @@ msgstr "المبيعات والمشتريات والمصروفات والمخز�
 
 msgid "Note: the sum of the operations shown in a drill-down list may differ slightly from the net amount above when adjustments or reversals dated inside the period belong to earlier operations."
 msgstr "ملحوظة: قد يختلف مجموع العمليات الظاهرة في صفحة التفصيل قليلا عن المبلغ الصافي أعلاه عندما تقع تعديلات أو قيود عكسية مؤرخة داخل الفترة على عمليات سابقة عليها."
+
+#: apps/app_operation/templates/app_operation/operation_list.html:229
+#: apps/app_operation/templates/app_operation/operation_list.html:230
+#: apps/app_operation/templates/app_operation/all_operations_list.html:120
+#: apps/app_operation/templates/app_operation/all_operations_list.html:121
+msgid "Show full description"
+msgstr "إظهار الوصف الكامل"
+
+#: apps/app_operation/templates/app_operation/operation_list.html:231
+#: apps/app_operation/templates/app_operation/all_operations_list.html:122
+msgid "Hide full description"
+msgstr "إخفاء الوصف الكامل"
+
+#: apps/app_operation/templates/app_operation/operation_list.html:305
+#: apps/app_operation/templates/app_operation/all_operations_list.html:193
+msgid "Show Items"
+msgstr "إظهار العناصر"
+
+#: apps/app_operation/templates/app_operation/snippets/items_modal.html:8
+#: apps/app_operation/templates/app_operation/snippets/items_modal.html:13
+msgid "Loading…"
+msgstr "جارٍ التحميل…"
+
+#: apps/app_operation/templates/app_operation/snippets/items_modal.html:7
+msgid "Could not load the items. Please try again."
+msgstr "تعذر تحميل العناصر. يرجى المحاولة مرة أخرى."
+
+#: apps/app_operation/templates/app_operation/snippets/detail/items_modal_body.html:75
+msgid "No expense lines."
+msgstr "لا توجد بنود مصروفات."

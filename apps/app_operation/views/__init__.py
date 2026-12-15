@@ -47,7 +47,7 @@ from .export import (
     OperationExportMarkdownView,
     OperationExportPdfView,
 )
-from .invoice_items import InvoiceItemsListView
+from .invoice_items import InvoiceItemsListView, OperationItemsFragmentView
 from .list import AllOperationsListView, OperationListView
 from .record_transaction import (
     RecordTransactionPaymentView,
@@ -58,6 +58,7 @@ from .reverse import OperationReverseView
 __all__ = [
     "AdjustmentsListView",
     "InvoiceItemsListView",
+    "OperationItemsFragmentView",
     "OperationAttachmentUploadView",
     "OperationAttachmentDownloadView",
     "AllOperationsListView",

@@ -14,6 +14,7 @@ from django.views import View
 from apps.app_adjustment.models import InvoiceItemAdjustment, InvoiceItemAdjustmentLine
 from apps.app_base.logging_utils import logger
 from apps.app_operation.models import Operation
+from apps.app_operation.models.operation_type import OperationType
 from farm.shortcuts import get_object_or_404
 
 
@@ -157,3 +158,58 @@ class InvoiceItemsListView(View):
             "total_adjusted": total_adjusted,
         }
         return render(request, "app_operation/invoice_items_list.html", context)
+
+
+class OperationItemsFragmentView(View):
+    """Render one operation's line rows as a modal fragment, on demand.
+
+    Backs the "Show Items" button on the operation lists: the lists never
+    load invoice items / expense lines (button visibility is type-based
+    only, see ``Operation.has_line_items``), so this view is the single
+    place where the rows are fetched — once, for the clicked operation.
+
+    The fragment mirrors the operation detail page: invoice operations
+    show their (adjustment-aware) invoice items, expenses their expense
+    lines. Every other type renders the empty state. Read-only.
+    """
+
+    def get(self, request, *args, **kwargs):
+        """Render the items fragment for the operation in the URL."""
+        pk = kwargs["pk"]
+        logger.debug(
+            f"Fetching operation items fragment | operation_pk={pk} | "
+            f"user={request.user.username}"
+        )
+        operation = get_object_or_404(
+            Operation, pk=pk, error_message="Operation not found or has been deleted."
+        )
+        operation = Operation.objects.cast(operation)
+        logger.debug(
+            f"Operation loaded | operation_id={operation.pk} | "
+            f"operation_type={operation.operation_type} | "
+            f"has_invoice={type(operation).has_invoice}"
+        )
+
+        items = None
+        expense_lines = None
+        if type(operation).has_invoice:
+            items = operation.items.select_related("product_template")
+        elif operation.operation_type == OperationType.EXPENSE:
+            expense_lines = operation.expense_lines.select_related("category")
+        logger.debug(
+            f"Line rows fetched | items={len(items) if items else 0} | "
+            f"expense_lines={len(expense_lines) if expense_lines else 0} | "
+            f"operation_id={operation.pk}"
+        )
+
+        context = {
+            "operation": operation,
+            "items": items,
+            "expense_lines": expense_lines,
+            "has_invoice": type(operation).has_invoice,
+        }
+        return render(
+            request,
+            "app_operation/snippets/detail/items_modal_body.html",
+            context,
+        )

@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load i18n %}
 {% load money %}
+{% load static %}
 
 {% block content %}
 <div class="container mt-4">
@@ -222,7 +223,16 @@
             </small>
             {% if op.description %}
             <small class="text-muted d-block mt-2 text-break fst-italic">
-              <i class="bi bi-chat-left-text me-1"></i>{{ op.description|truncatechars:60 }}
+              <i class="bi bi-chat-left-text me-1"></i>{% if op.description|length > 60 %}<button
+                type="button"
+                class="btn btn-link btn-sm p-0 text-muted fst-italic text-decoration-none operation-description-toggle"
+                aria-expanded="false" title="{% trans 'Show full description' %}"
+                data-show-label="{% trans 'Show full description' %}"
+                data-hide-label="{% trans 'Hide full description' %}"><span
+                  class="operation-description-short">{{ op.description|truncatechars:60 }}</span><span
+                  class="operation-description-full d-none"
+                  style="white-space: pre-line;">{{ op.description }}</span><i
+                  class="bi bi-chevron-expand ms-1"></i></button>{% else %}{{ op.description }}{% endif %}
             </small>
             {% endif %}
           </div>
@@ -286,9 +296,14 @@
           </div>
 
           <!-- Actions -->
-          <div class="col-12 col-lg-2 d-flex gap-1 align-items-lg-end justify-content-lg-end">
+          <div class="col-12 col-lg-2 d-flex flex-wrap gap-1 align-items-lg-end justify-content-lg-end">
             <a href="{% url 'operation_detail_view' op.pk %}"
               class="btn btn-sm btn-outline-primary flex-grow-1">{% trans 'View' %}</a>
+            {% if op.has_line_items %}
+            <button type="button" class="btn btn-sm btn-outline-dark flex-grow-1"
+              data-operation-items-url="{% url 'operation_items_fragment' op.pk %}"><i
+                class="bi bi-list-ul me-1"></i>{% trans 'Show Items' %}</button>
+            {% endif %}
             {% if not op.is_reversed and not op.is_reversal %}
             <a href="{% url 'operation_update_view' op.pk %}"
               class="btn btn-sm btn-outline-secondary flex-grow-1">{% trans 'Edit' %}</a>
@@ -332,4 +347,9 @@
     {% endif %}
   </div>
 </div>
+{% include 'app_operation/snippets/items_modal.html' %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/operation-items-modal.js' %}"></script>
 {% endblock %}

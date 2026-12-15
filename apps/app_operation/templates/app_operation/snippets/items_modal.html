@@ -1,0 +1,18 @@
+{% load i18n %}
+{# Shared "Show Items" modal shell for the operation lists. #}
+{# static/js/operation-items-modal.js fills .modal-content from the #}
+{# operation_items_fragment endpoint when a Show Items button is clicked. #}
+<div class="modal fade" id="operationItemsModal" tabindex="-1"
+  aria-labelledby="operationItemsModalLabel" aria-hidden="true"
+  data-error-message="{% trans 'Could not load the items. Please try again.' %}"
+  data-loading-label="{% trans 'Loading…' %}">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+          <span class="visually-hidden">{% trans 'Loading…' %}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,83 @@
+{% load i18n %}
+{% load money %}
+{# Items modal fragment — full modal-content for OperationItemsFragmentView. #}
+{# Mirrors the detail-page invoice_items / expense_lines snippets. #}
+<div class="modal-header">
+  <div>
+    <h5 class="modal-title" id="operationItemsModalLabel">
+      {{ operation.get_operation_type_display }} #{{ operation.pk }}
+    </h5>
+    <small class="text-muted">{{ operation.date }} &middot; {{ operation.source.name }} &rarr; {{ operation.destination.name }}</small>
+  </div>
+  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% trans 'Close' %}"></button>
+</div>
+<div class="modal-body p-0">
+  {% if has_invoice %}
+    {% if items %}
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0 align-middle">
+          <thead>
+            <tr>
+              <th scope="col">{% trans 'Product' %}</th>
+              <th scope="col">{% trans 'Description' %}</th>
+              <th scope="col" class="text-end">{% trans 'Qty' %}</th>
+              <th scope="col" class="text-end">{% trans 'Unit price' %}</th>
+              <th scope="col" class="text-end">{% trans 'Total' %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in items %}
+              <tr>
+                <td><a href="{% url 'product_detail' item.pk %}" class="text-decoration-none">{{ item.product_template.name }}</a></td>
+                <td class="text-muted small">{{ item.description|default:'—' }}</td>
+                <td class="text-end">{{ item.adjusted_quantity }}</td>
+                <td class="text-end small">{{ item.adjusted_unit_price|money }}</td>
+                <td class="text-end fw-bold">{{ item.adjusted_total_price|money }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="d-flex justify-content-end fw-bold py-2 px-3 border-top bg-light">
+        <span class="me-3">{% trans 'Total' %}</span>
+        <span>{{ operation.effective_amount|money }}</span>
+      </div>
+    {% else %}
+      <p class="text-muted text-center py-3 mb-0">{% trans 'No items.' %}</p>
+    {% endif %}
+  {% elif operation.operation_type == 'EXPENSE' %}
+    {% if expense_lines %}
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0 align-middle">
+          <thead>
+            <tr>
+              <th scope="col">{% trans 'Description' %}</th>
+              <th scope="col">{% trans 'Category' %}</th>
+              <th scope="col" class="text-end">{% trans 'Amount' %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for line in expense_lines %}
+              <tr>
+                <td class="fw-semibold text-break">{{ line.description }}</td>
+                <td><span class="badge bg-secondary bg-opacity-10 text-secondary small">{{ line.category.name }}</span></td>
+                <td class="text-end fw-bold font-monospace text-danger">-{{ line.amount|money }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="d-flex justify-content-end fw-bold py-2 px-3 border-top bg-light">
+        <span class="me-3">{% trans 'Total' %}</span>
+        <span>{{ operation.amount|money }}</span>
+      </div>
+    {% else %}
+      <p class="text-muted text-center py-3 mb-0">{% trans 'No expense lines.' %}</p>
+    {% endif %}
+  {% else %}
+    <p class="text-muted text-center py-3 mb-0">{% trans 'No items.' %}</p>
+  {% endif %}
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{% trans 'Close' %}</button>
+</div>

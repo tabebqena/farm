@@ -15,6 +15,31 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-15 — Operations lists: lazy "Show Items" modal + expandable descriptions (2.2.0)
+
+### Added
+- "Show Items" button on both operation lists (entity-scoped and global)
+  for every operation carrying line rows — invoice items on invoice-driven
+  operations (purchase, sale, stock events) and expense lines on expenses,
+  reversed/reversal rows included. Clicking it opens a shared Bootstrap
+  modal whose content is fetched on demand from the new
+  `operation_items_fragment` endpoint (`<pk>/items/`), mirroring the
+  operation detail page (adjustment-aware invoice lines / expense lines
+  with the same totals). The lists themselves never load or count item
+  rows: button visibility is type-based only
+  (`Operation.has_line_items`), so no extra item queries run before a
+  click.
+- Clicking a truncated (>60 char) operation description on either list
+  expands it in place to the full text (and collapses back); short
+  descriptions stay plain text. No request involved — the full text is
+  already rendered with the row.
+
+### Notes
+- Read-only throughout: the modal and the expand affordance only display
+  existing rows, for writers and read-only users alike.
+
+---
+
 ## 2026-12-14 — Basic Numbers page: plain project totals with drill-downs (2.1.0)
 
 ### Added

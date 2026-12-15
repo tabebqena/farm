@@ -212,6 +212,11 @@ urlpatterns = [
         name="invoice_items_list_view",
     ),
     path(
+        "<int:pk>/items/",
+        views.OperationItemsFragmentView.as_view(),
+        name="operation_items_fragment",
+    ),
+    path(
         "<int:pk>/reverse/",
         views.OperationReverseView.as_view(),
         name="operation_reverse_view",
