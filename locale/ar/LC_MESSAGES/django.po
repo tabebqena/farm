@@ -4913,6 +4913,8 @@ msgid "movements"
 msgstr "الحركات"
 
 #: apps/app_inventory/templates/app_inventory/stock_history.html:102
+#: apps/app_operation/templates/app_operation/all_operations_list.html:31
+#: apps/app_operation/templates/app_operation/operation_list.html:125
 #: apps/app_operation/templates/app_operation/period_ledger.html:71
 #: apps/app_transaction/templates/app_transaction/entity_payables.html:87
 #: apps/app_transaction/templates/app_transaction/entity_payment_transactions.html:93
@@ -6367,6 +6369,16 @@ msgstr "انقر على نوع لتبديله ثم طبّق. الاستهلاك 
 #: apps/app_operation/templates/app_operation/operation_list.html:150
 msgid "Reset filters"
 msgstr "إعادة ضبط التصفية"
+
+#: apps/app_operation/templates/app_operation/all_operations_list.html:33
+#: apps/app_operation/templates/app_operation/operation_list.html:127
+msgid "All counterparties"
+msgstr "كل الأطراف المقابلة"
+
+#: apps/app_operation/templates/app_operation/all_operations_list.html:72
+#: apps/app_operation/templates/app_operation/operation_list.html:166
+msgid "Export"
+msgstr "تصدير"
 
 #: apps/app_operation/templates/app_operation/all_operations_list.html:58
 #: apps/app_operation/templates/app_operation/operation_list.html:154

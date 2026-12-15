@@ -338,6 +338,91 @@ class OperationListViewTest(TestCase):
             {OperationType.CASH_INJECTION, OperationType.LOAN},
         )
 
+    def test_operation_list_filters_by_counterparty(self):
+        """The list only shows operations with the selected counterparty."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import (
+            CashInjectionOperation,
+            CashWithdrawalOperation,
+            LoanOperation,
+        )
+
+        world = Entity.create(EntityType.WORLD)
+        creditor = Entity.create(
+            EntityType.PERSON,
+            name="Counterparty Creditor",
+            start_date=datetime.date(2020, 1, 1),
+        )
+        injection = CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date.today(),
+        )
+        withdrawal = CashWithdrawalOperation.objects.create(
+            source=self.person,
+            destination=world,
+            officer=self.officer,
+            operation_type=OperationType.CASH_WITHDRAWAL,
+            amount=Decimal("40.00"),
+            date=datetime.date.today(),
+        )
+        loan = LoanOperation.objects.create(
+            source=creditor,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.LOAN,
+            amount=Decimal("500.00"),
+            date=datetime.date.today(),
+        )
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+
+        # Incoming counterparty: only the loan rows remain.
+        response = self.client.get(url, {"counterparty": creditor.pk})
+        self.assertEqual(response.status_code, 200)
+        listed_pks = {item["operation"].pk for item in response.context["operations"]}
+        self.assertEqual(listed_pks, {loan.pk})
+        self.assertEqual(response.context["filters"]["counterparty"], creditor.pk)
+        self.assertEqual(
+            response.context["filters"]["counterparty_label"],
+            "Counterparty Creditor",
+        )
+        # The choices are the other sides of this entity's operations; the
+        # entity itself is never offered as its own counterparty.
+        choice_ids = {
+            choice["id"] for choice in response.context["counterparty_choices"]
+        }
+        self.assertEqual(choice_ids, {world.pk, creditor.pk})
+        self.assertContains(response, 'name="counterparty"')
+        self.assertContains(response, "All counterparties")
+
+        # Outgoing counterparty: matching works on either side.
+        world_response = self.client.get(url, {"counterparty": world.pk})
+        self.assertEqual(world_response.status_code, 200)
+        listed_pks = {
+            item["operation"].pk for item in world_response.context["operations"]
+        }
+        self.assertEqual(listed_pks, {injection.pk, withdrawal.pk})
+
+        # Unknown or malformed ids are ignored instead of raising.
+        for bogus in ("not-an-id", "99999"):
+            bogus_response = self.client.get(url, {"counterparty": bogus})
+            self.assertEqual(bogus_response.status_code, 200)
+            listed_pks = {
+                item["operation"].pk
+                for item in bogus_response.context["operations"]
+            }
+            self.assertEqual(
+                listed_pks, {injection.pk, withdrawal.pk, loan.pk}, bogus
+            )
+            self.assertIsNone(bogus_response.context["filters"]["counterparty"])
+
     def test_operation_list_ignores_invalid_date_filter(self):
         """An unparseable date is ignored instead of raising an error."""
         import datetime
@@ -443,6 +528,8 @@ class OperationListViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'name="date_from"')
         self.assertContains(response, 'name="date_to"')
+        self.assertContains(response, 'name="counterparty"')
+        self.assertContains(response, "All counterparties")
         self.assertContains(response, 'name="types"')
         self.assertContains(response, 'type="checkbox"')
         self.assertContains(response, "Reset filters")

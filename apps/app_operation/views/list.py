@@ -2,7 +2,7 @@
 
 :class:`OperationListView` renders the paginated, filterable list of operations
 for an entity; :class:`AllOperationsListView` does the same for the whole
-ledger. Filtering (date range + operation-type badges) lives in
+ledger. Filtering (date range + counterparty + operation-type badges) lives in
 :mod:`apps.app_operation.filtering` so the CSV/PDF exports answer exactly the
 same query.
 """
@@ -18,6 +18,7 @@ from apps.app_base.navigation import set_entity_navigation
 from apps.app_entity.models import Entity
 from apps.app_operation.filtering import (
     apply_filters,
+    available_counterparty_choices,
     available_type_choices,
     cast_operations,
     parse_filters,
@@ -83,7 +84,12 @@ class OperationListView(_OperationListMixin, View):
             entity_operations
         )
 
-        filters = parse_filters(request, available_types)
+        # Available counterparties: the other side of this entity's operations.
+        counterparty_choices = available_counterparty_choices(
+            entity_operations, entity=entity_person
+        )
+
+        filters = parse_filters(request, available_types, counterparty_choices)
         filtered_operations = apply_filters(entity_operations, filters)
 
         logger.debug(f"Operations query executed | count={filtered_operations.count()}")
@@ -128,6 +134,7 @@ class OperationListView(_OperationListMixin, View):
             "balance": entity_person.balance,
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
             "operation_type_choices": operation_type_choices,
+            "counterparty_choices": counterparty_choices,
             "filters": filters,
             "querystring": querystring,
         }
@@ -152,7 +159,10 @@ class AllOperationsListView(_OperationListMixin, View):
             all_operations
         )
 
-        filters = parse_filters(request, available_types)
+        # Available counterparties: every entity on either side of a row.
+        counterparty_choices = available_counterparty_choices(all_operations)
+
+        filters = parse_filters(request, available_types, counterparty_choices)
         filtered_operations = apply_filters(all_operations, filters)
 
         logger.debug(
@@ -187,6 +197,7 @@ class AllOperationsListView(_OperationListMixin, View):
             "page_obj": page_obj,
             "paginator": paginator,
             "operation_type_choices": operation_type_choices,
+            "counterparty_choices": counterparty_choices,
             "filters": filters,
             "querystring": querystring,
         }

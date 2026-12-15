@@ -131,6 +131,40 @@ class OperationExportCsvTest(OperationExportTestBase):
         self.assertIn("Export Creditor", text)
         self.assertNotIn("Cash Injection", text)
 
+    def test_csv_filters_by_counterparty(self):
+        creditor = Entity.create(
+            EntityType.PERSON,
+            name="Export Counterparty Creditor",
+            start_date=datetime.date(2020, 1, 1),
+        )
+        LoanOperation.objects.create(
+            source=creditor,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.LOAN,
+            amount=Decimal("500.00"),
+            date=datetime.date(2024, 6, 12),
+        )
+
+        response = self.client.get(
+            self.csv_url(), {"counterparty": creditor.pk}
+        )
+        text = self.csv_text(response)
+
+        self.assertIn("Counterparty,Export Counterparty Creditor", text)
+        self.assertIn("Rows,1", text)
+        self.assertIn("Export Counterparty Creditor", text)
+        self.assertIn("2024-06-12", text)
+        self.assertNotIn("2024-01-15", text)
+        self.assertNotIn("2024-06-10", text)
+
+        # An unknown id is ignored, exporting every matching row again.
+        response = self.client.get(self.csv_url(), {"counterparty": "99999"})
+        text = self.csv_text(response)
+
+        self.assertIn("Counterparty,—", text)
+        self.assertIn("Rows,3", text)
+
     def test_csv_records_direction_and_totals(self):
         CashWithdrawalOperation.objects.create(
             source=self.person,
@@ -325,9 +359,29 @@ class AllOperationsExportTest(OperationExportTestBase):
         self.assertEqual(response["Content-Type"], "application/pdf")
         self.assertTrue(response.content.startswith(b"%PDF"))
 
+    def test_all_csv_filters_by_counterparty(self):
+        # Both seeded operations involve the export person (as destination).
+        response = self.client.get(
+            reverse("all_operations_export_csv_view"),
+            {"counterparty": self.person.pk},
+        )
+        text = self.csv_text(response)
+
+        self.assertIn("Counterparty,Export Person", text)
+        self.assertIn("Rows,2", text)
+
+        response = self.client.get(
+            reverse("all_operations_export_csv_view"),
+            {"counterparty": "99999"},
+        )
+        text = self.csv_text(response)
+
+        self.assertIn("Counterparty,—", text)
+        self.assertIn("Rows,2", text)
+
 
 class OperationListExportButtonsTest(OperationExportTestBase):
-    """Both list pages expose the export controls inside their filter form."""
+    """Both list pages expose one Export dropdown inside their filter form."""
 
     def test_entity_list_has_export_buttons(self):
         response = self.client.get(
@@ -351,6 +405,50 @@ class OperationListExportButtonsTest(OperationExportTestBase):
         )
         self.assertContains(
             response, reverse("all_operations_export_pdf_view")
+        )
+
+    def test_entity_list_export_options_live_in_one_dropdown(self):
+        """CSV/PDF/Markdown are menu items of a single Export dropdown."""
+        response = self.client.get(
+            reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+        )
+        content = response.content.decode()
+
+        # One dropdown toggle carrying the Export label. The page's other
+        # dropdown (New Operation) has no aria-expanded attribute, so this
+        # pins the toggle to the export control specifically.
+        self.assertContains(
+            response, 'data-bs-toggle="dropdown" aria-expanded="false"'
+        )
+        self.assertContains(response, "dropdown-menu dropdown-menu-end")
+        self.assertEqual(content.count("Export CSV"), 1)
+        self.assertEqual(content.count("Export PDF"), 1)
+        self.assertEqual(content.count("Export Markdown"), 1)
+        # Each option stays a submit button with formaction, so the export
+        # is built from the current filter form state.
+        self.assertContains(response, f'formaction="{self.csv_url()}"')
+        self.assertContains(response, f'formaction="{self.pdf_url()}"')
+        self.assertContains(response, f'formaction="{self.md_url()}"')
+
+    def test_all_operations_list_export_options_live_in_one_dropdown(self):
+        """The global list's CSV/PDF options share one Export dropdown."""
+        response = self.client.get(reverse("all_operations_list_view"))
+        content = response.content.decode()
+
+        self.assertContains(
+            response, 'data-bs-toggle="dropdown" aria-expanded="false"'
+        )
+        self.assertContains(response, "dropdown-menu dropdown-menu-end")
+        self.assertEqual(content.count("Export CSV"), 1)
+        self.assertEqual(content.count("Export PDF"), 1)
+        self.assertNotIn("Export Markdown", content)
+        self.assertContains(
+            response,
+            f'formaction="{reverse("all_operations_export_csv_view")}"',
+        )
+        self.assertContains(
+            response,
+            f'formaction="{reverse("all_operations_export_pdf_view")}"',
         )
 
     def test_entity_list_handles_bad_page_number(self):

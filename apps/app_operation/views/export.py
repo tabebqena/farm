@@ -34,6 +34,7 @@ from apps.app_operation.exporting import (
 )
 from apps.app_operation.filtering import (
     apply_filters,
+    available_counterparty_choices,
     available_type_choices,
     cast_operations,
     parse_filters,
@@ -69,7 +70,10 @@ class _OperationExportView(View):
             queryset = Operation.objects.select_related("source", "destination")
 
         available_types, _choices = available_type_choices(queryset)
-        filters = parse_filters(request, available_types)
+        counterparty_choices = available_counterparty_choices(
+            queryset, entity=entity
+        )
+        filters = parse_filters(request, available_types, counterparty_choices)
         filtered = apply_filters(queryset, filters)
         rows = build_export_rows(cast_operations(filtered), entity=entity)
         entity_scope = entity is not None

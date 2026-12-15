@@ -10,12 +10,13 @@ Both operation lists can be downloaded as a file:
 | All operations (`/operations/`) | `/operations/export/csv/` | `all_operations_export_csv_view` |
 | All operations | `/operations/export/pdf/` | `all_operations_export_pdf_view` |
 
-The **Export CSV**, **Export PDF** and **Export Markdown** buttons live in the
-filter card next to **Apply filters** (Markdown is entity-scoped only). They are
-submit buttons with `formaction`, so the file is built from the *current form
-state*: the selected date range and operation-type badges, whether or not
-**Apply filters** was clicked. The export never carries the `page` parameter —
-it always contains **every matching row**, not just the visible page.
+The format options live in a single **Export** dropdown button in the filter
+card next to **Apply filters** (Markdown is entity-scoped only). The dropdown
+items are submit buttons with `formaction`, so the file is built from the
+*current form state*: the selected date range, counterparty and operation-type
+badges, whether or not **Apply filters** was clicked. The export never carries
+the `page` parameter — it always contains **every matching row**, not just the
+visible page.
 
 ## Filter semantics
 
@@ -29,6 +30,11 @@ Exports reuse the exact filtering code as the pages
   selected — the same as the page.
 - Submitting the form with every badge cleared exports zero rows rather than
   falling back to the default.
+- `counterparty` is a single entity id from the filter card's Counterparty
+  dropdown ("All counterparties" submits nothing). On the entity-scoped list
+  it matches the *other* side of each operation; on the global list it
+  matches either side. Ids that do not occur in the scoped operations are
+  ignored, like unparseable dates.
 - Soft-deleted operations are never exported (`Operation.objects`).
 
 ## What the file records
@@ -41,6 +47,7 @@ file explains itself:
 | Scope | the entity name, or `All operations` |
 | Date from / Date to | the raw submitted values (or `—`) |
 | Operation types | the effective type selection (or `—`) |
+| Counterparty | the selected counterparty entity name (or `—`) |
 | Query | the raw GET querystring that produced the export (or `—`) |
 | Rows | number of exported rows |
 | Generated at | server-local timestamp |
@@ -141,5 +148,5 @@ WeasyPrint needs Pango/HarfBuzz and a font with Arabic coverage. The
 - `apps/app_operation/tests/test_markdown_export.py` — the Markdown document:
   reading contract, rows, escaping, totals, empty result and glossaries.
 - `apps/app_operation/tests/views/test_views_operation_export.py` — download
-  headers, applied filters, query recording, empty results, 404s and the list
-  buttons.
+  headers, applied filters (dates, types, counterparty), query recording,
+  empty results, 404s and the single Export dropdown on both lists.

@@ -109,7 +109,7 @@
   <!-- Filters -->
   <form method="get" class="card border-0 shadow-sm mb-4">
     <div class="card-body">
-      <!-- Dates -->
+      <!-- Dates & counterparty -->
       <div class="row g-2">
         <div class="col-12 col-sm-6 col-md-4 col-lg-3">
           <label for="filterDateFrom" class="form-label small fw-bold mb-0">{% trans 'From date' %}</label>
@@ -120,6 +120,18 @@
           <label for="filterDateTo" class="form-label small fw-bold mb-0">{% trans 'To date' %}</label>
           <input type="date" id="filterDateTo" name="date_to" value="{{ filters.date_to_raw }}"
             class="form-control form-control-sm">
+        </div>
+        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+          <label for="filterCounterparty" class="form-label small fw-bold mb-0">{% trans 'Counterparty' %}</label>
+          <select id="filterCounterparty" name="counterparty" class="form-select form-select-sm">
+            <option value="">{% trans 'All counterparties' %}</option>
+            {% for counterparty in counterparty_choices %}
+            <option value="{{ counterparty.id }}"
+              {% if counterparty.id == filters.counterparty %}selected{% endif %}>
+              {{ counterparty.label }}
+            </option>
+            {% endfor %}
+          </select>
         </div>
       </div>
 
@@ -148,18 +160,32 @@
           class="btn btn-outline-secondary btn-sm">
           <i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reset filters' %}
         </a>
-        <button type="submit" class="btn btn-outline-success btn-sm"
-          formaction="{% url 'operation_export_csv_view' entity_person.pk %}">
-          <i class="bi bi-filetype-csv me-1"></i>{% trans 'Export CSV' %}
-        </button>
-        <button type="submit" class="btn btn-outline-danger btn-sm"
-          formaction="{% url 'operation_export_pdf_view' entity_person.pk %}">
-          <i class="bi bi-filetype-pdf me-1"></i>{% trans 'Export PDF' %}
-        </button>
-        <button type="submit" class="btn btn-outline-dark btn-sm"
-          formaction="{% url 'operation_export_markdown_view' entity_person.pk %}">
-          <i class="bi bi-filetype-md me-1"></i>{% trans 'Export Markdown' %}
-        </button>
+        <div class="dropdown">
+          <button type="button" class="btn btn-outline-secondary btn-sm dropdown-toggle"
+            data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-download me-1"></i>{% trans 'Export' %}
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li>
+              <button type="submit" class="dropdown-item"
+                formaction="{% url 'operation_export_csv_view' entity_person.pk %}">
+                <i class="bi bi-filetype-csv me-1 text-success"></i>{% trans 'Export CSV' %}
+              </button>
+            </li>
+            <li>
+              <button type="submit" class="dropdown-item"
+                formaction="{% url 'operation_export_pdf_view' entity_person.pk %}">
+                <i class="bi bi-filetype-pdf me-1 text-danger"></i>{% trans 'Export PDF' %}
+              </button>
+            </li>
+            <li>
+              <button type="submit" class="dropdown-item"
+                formaction="{% url 'operation_export_markdown_view' entity_person.pk %}">
+                <i class="bi bi-filetype-md me-1 text-dark"></i>{% trans 'Export Markdown' %}
+              </button>
+            </li>
+          </ul>
+        </div>
         <button type="submit" class="btn btn-primary btn-sm">
           <i class="bi bi-funnel me-1"></i>{% trans 'Apply filters' %}
         </button>

@@ -15,6 +15,28 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-15 — Operation lists: counterparty filter + single Export menu (2.3.0)
+
+### Added
+- **Counterparty filter** on both operation lists (the entity history and
+  the global `/operations/` list): a dropdown in the filter card, next to
+  the date range, listing every entity on the other side of the scoped
+  operations ("All counterparties" is the unfiltered default). On an entity
+  list the selection matches the operation's other party; on the global
+  list it matches either side. Unknown or malformed ids are ignored, like
+  the existing invalid-date handling, and the selection survives pagination
+  and is carried into exports. Every export's metadata block now records
+  the selected counterparty next to the operation types.
+
+### Changed
+- The separate **Export CSV / Export PDF / Export Markdown** buttons on both
+  lists are now items of a single **Export** dropdown button. The items
+  remain submit buttons carrying the current filter form state (dates,
+  counterparty, type badges), so exports still answer exactly the query on
+  screen; Markdown stays entity-scoped only.
+
+---
+
 ## 2026-12-15 — Arabic money amounts in form summaries no longer reversed (2.2.1)
 
 ### Fixed

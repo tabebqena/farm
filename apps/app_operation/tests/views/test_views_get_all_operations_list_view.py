@@ -154,6 +154,48 @@ class AllOperationsListViewTest(TestCase):
         self.assertEqual(self._listed_pks(response), {withdrawal.pk})
         self.assertContains(response, 'value="CASH_WITHDRAWAL"')
 
+    def test_filters_by_counterparty(self):
+        """Only operations involving the selected entity (either side) are listed."""
+        url = reverse("all_operations_list_view")
+
+        alice_response = self.client.get(url, {"counterparty": self.alice.pk})
+        self.assertEqual(alice_response.status_code, 200)
+        self.assertEqual(self._listed_pks(alice_response), {self.alice_op.pk})
+        self.assertEqual(
+            alice_response.context["filters"]["counterparty"], self.alice.pk
+        )
+        self.assertEqual(
+            alice_response.context["filters"]["counterparty_label"], "Alice"
+        )
+        choice_ids = {
+            choice["id"]
+            for choice in alice_response.context["counterparty_choices"]
+        }
+        self.assertEqual(
+            choice_ids, {self.world.pk, self.alice.pk, self.bob.pk}
+        )
+        self.assertContains(alice_response, 'name="counterparty"')
+        self.assertContains(alice_response, "All counterparties")
+
+        # The world is the source of both seeded operations.
+        world_response = self.client.get(url, {"counterparty": self.world.pk})
+        self.assertEqual(world_response.status_code, 200)
+        self.assertEqual(
+            self._listed_pks(world_response),
+            {self.alice_op.pk, self.bob_op.pk},
+        )
+
+        # Unknown or malformed ids are ignored instead of raising.
+        for bogus in ("not-an-id", "99999"):
+            bogus_response = self.client.get(url, {"counterparty": bogus})
+            self.assertEqual(bogus_response.status_code, 200)
+            self.assertEqual(
+                self._listed_pks(bogus_response),
+                {self.alice_op.pk, self.bob_op.pk},
+                bogus,
+            )
+            self.assertIsNone(bogus_response.context["filters"]["counterparty"])
+
     def test_excludes_soft_deleted_operations(self):
         """Soft-deleted operations stay out of the global list."""
         self.bob_op.delete()
@@ -170,6 +212,7 @@ class AllOperationsListViewTest(TestCase):
             {
                 "date_from": "2024-01-01",
                 "types": OperationType.CASH_INJECTION,
+                "counterparty": self.alice.pk,
             },
         )
 
@@ -177,6 +220,7 @@ class AllOperationsListViewTest(TestCase):
         querystring = response.context["querystring"]
         self.assertIn("date_from=2024-01-01", querystring)
         self.assertIn("types=CASH_INJECTION", querystring)
+        self.assertIn(f"counterparty={self.alice.pk}", querystring)
         self.assertNotIn("page=", querystring)
 
     def test_invalid_page_number_falls_back_to_first_page(self):

@@ -227,6 +227,7 @@ def export_metadata(request, filters, scope_label, row_count):
         [_("Date from"), filters["date_from_raw"] or EMPTY],
         [_("Date to"), filters["date_to_raw"] or EMPTY],
         [_("Operation types"), "; ".join(types) if types else EMPTY],
+        [_("Counterparty"), filters.get("counterparty_label") or EMPTY],
         [_("Query"), request.GET.urlencode() or EMPTY],
         [_("Rows"), str(row_count)],
         [_("Generated at"), generated_at],
