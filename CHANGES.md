@@ -15,6 +15,27 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-17 — Debounced backups follow editing sessions (2.8.0)
+
+### Added
+- **`scripts/backup.sh --debounced`** — for a `*/30 * * * *` cron line around
+  the clock: each check fingerprints the data; a changed fingerprint is
+  recorded in `~/farm-backups/.pending` and the check exits, and only a
+  fingerprint identical to the previous check's (a full quiet interval —
+  the editing session is over) continues into the normal snapshot →
+  upload → verify path. Changes pending for at least
+  `FARM_BACKUP_MAX_PENDING_HOURS` hours (default **1**) force a backup
+  anyway, so continuous editing still backs up hourly; the existing 02:30
+  nightly run is kept as the safety net (and still owns the 3-day forced
+  backup). The pending marker is cleared only after a verified backup, so
+  a failed upload retries at the next check. Waiting checks touch neither
+  `last-run.txt` nor retention/healthcheck. Manual runs and `--force` are
+  unaffected.
+- Documented in `docs/guides/BACKUP_RESTORE.md` ("Backups follow editing
+  sessions") with the two cron lines and the stuck-pending failure mode.
+
+---
+
 ## 2026-12-17 — Public privacy policy page for Google OAuth branding (2.7.2)
 
 ### Added

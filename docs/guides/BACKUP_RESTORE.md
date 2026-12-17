@@ -103,6 +103,49 @@ Safety rules:
 - if the fingerprint command fails (for example the app or image is broken) the
   run logs a warning and takes a normal backup — a failure never causes a skip.
 
+## Backups follow editing sessions (`--debounced`)
+
+The nightly run backs up at a fixed time, hours after the work was done. With
+`--debounced` on a 30-minute cron line, the backup instead follows the editing
+session: it runs once editing has stopped for a whole poll interval.
+
+```cron
+*/30 * * * * /home/<deploy-user>/farm-hisab/scripts/backup.sh --debounced
+30 2 * * *   /home/<deploy-user>/farm-hisab/scripts/backup.sh
+```
+
+Each debounced check fingerprints the data and then decides:
+
+1. **Matches the verified backup** (`.fingerprint`) — nothing changed since
+   the last good backup; any stale pending marker is cleared and the check
+   exits. (The 3-day forced backup is *not* repeated here; the nightly run
+   above still owns it.)
+2. **Changed** — the fingerprint is written to `~/farm-backups/.pending`
+   (with `first_seen`, when the change was first seen) and the check exits.
+   If the next check sees yet another fingerprint, the marker is updated but
+   `first_seen` is kept.
+3. **Unchanged since the previous check** — the session is over; the run
+   continues into the normal snapshot → upload → verify path, and the
+   pending marker is deleted once `.fingerprint` is written.
+
+So a backup lands roughly 30–60 minutes after the last edit. Two limits keep
+this from ever going wrong:
+
+- **Max wait**: changes pending for at least `FARM_BACKUP_MAX_PENDING_HOURS`
+  hours (default **1**) force a backup anyway, so a continuous editing
+  session still gets backed up at least hourly — and the 02:30 run remains
+  the backstop.
+- **Failures keep the marker**: a failed upload (dead token, network) leaves
+  `.pending` in place, so the next 30-minute check retries instead of
+  forgetting the change. The preflight still catches a dead remote before
+  any snapshot is taken.
+
+Waiting checks are deliberately quiet: they write only their log file — no
+`last-run.txt` update, no retention prune, no healthcheck ping. Those belong
+to real runs, so `last-run.txt` keeps describing the last actual backup (or
+nightly skip). Manual `./scripts/backup.sh` runs are unaffected and stay
+immediate; `--force` also bypasses debouncing for a one-off full backup.
+
 ## One-time setup on the host
 
 Requirements: `docker` (the cron user must be in the `docker` group), `rclone`,
@@ -309,6 +352,7 @@ newest Drive copy into a scratch checkout and log into it.
 | No new folder for days, no mail | cron not running / wrong `PATH` | `systemctl status cron`, run the script by hand |
 | `last-run.txt` says `skip` for weeks | idle farm — no business writes, nothing to upload | expected; `./scripts/backup.sh --force` for a fresh copy now |
 | `warning: fingerprint failed` in the log | app/image cannot start, missing table | the backup still runs; fix the app and the skip resumes |
+| `--debounced` checks keep logging `changes detected; waiting…` and no backup appears | edits keep landing every interval (long session), or the upload keeps failing with the marker retained | expected during continuous editing — a backup is forced after `FARM_BACKUP_MAX_PENDING_HOURS` (default 1h) regardless; if log lines alternate with `ERROR: …invalid_grant` etc., fix that failure (token) and the retry succeeds |
 | `web container is not running` | stack down or renamed service | `docker compose ps`, then run again |
 | `rclone copy failed` | expired OAuth token, quota, network | `rclone lsd gdrive:FarmBackups`, `rclone config reconnect gdrive:` |
 | Uploads worked for exactly a week, then `invalid_grant` ("Token has been expired or revoked") | OAuth app left in `Testing` publishing status: its refresh tokens expire after 7 days | publish the app to Production first (see [Publish the OAuth app](#publish-the-oauth-app--do-not-leave-it-in-testing)), **then** `rclone config reconnect gdrive:` and re-run; publishing alone does not revive the dead token, reconnecting before publishing only buys another 7 days |

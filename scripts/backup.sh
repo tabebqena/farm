@@ -22,14 +22,25 @@
 # FARM_BACKUP_FORCE_AFTER_DAYS days, and any fingerprint problem falls back to
 # a normal backup.
 #
+# With --debounced (meant for a */30 cron line, around the clock) a run only
+# backs up once the data has been quiet for a whole poll interval: a changed
+# fingerprint is recorded in $FARM_BACKUP_DIR/.pending and the run exits, and
+# the next check backs up only if the fingerprint is then identical -- i.e.
+# the editing session is over. Changes pending for at least
+# FARM_BACKUP_MAX_PENDING_HOURS hours force a backup anyway, so a backup
+# lands at most that long after the first un-backed-up change; the nightly
+# run above remains as the safety net either way.
+#
 # Usage:
 #   ./scripts/backup.sh [--dry-run] [--prune-only] [--local-only] [--force]
+#                       [--debounced]
 #
 #   --dry-run     report the decision; create the local copy only when changed,
 #                 never upload and never delete
 #   --prune-only  only apply the retention policy (nothing is backed up)
 #   --local-only  never talk to rclone (no upload, no remote prune)
 #   --force       run a full backup even when the fingerprint says unchanged
+#   --debounced   back up only after a quiet poll interval (see above)
 #
 # Environment:
 #   FARM_APP_DIR           compose project directory   ($HOME/farm-hisab)
@@ -40,6 +51,8 @@
 #   FARM_BACKUP_KEEP_MONTHLY monthly folders kept      (12)
 #   FARM_BACKUP_SKIP_UNCHANGED  skip unchanged runs    (1; 0 disables)
 #   FARM_BACKUP_FORCE_AFTER_DAYS force a full run after N days (3)
+#   FARM_BACKUP_MAX_PENDING_HOURS --debounced: back up anyway after N hours
+#                                 of continuously pending changes (1)
 #   FARM_HEALTHCHECK_URL   optional healthchecks.io ping URL
 #   FARM_COMPOSE_CMD       compose command             (docker compose)
 #
@@ -56,8 +69,17 @@ KEEP_ALWAYS=3
 MIN_FREE_MB="${FARM_BACKUP_MIN_FREE_MB:-200}"
 SKIP_UNCHANGED="${FARM_BACKUP_SKIP_UNCHANGED:-1}"
 FORCE_AFTER_DAYS="${FARM_BACKUP_FORCE_AFTER_DAYS:-3}"
+# --debounced: force a backup when changes have been pending this many hours.
+MAX_PENDING_HOURS="${FARM_BACKUP_MAX_PENDING_HOURS:-1}"
+case "$MAX_PENDING_HOURS" in
+  '' | *[!0-9]* | 0) MAX_PENDING_HOURS=1 ;;
+esac
 # Fingerprint of the newest verified backup; written after a successful run.
 STATE_FILE="$BACKUP_DIR/.fingerprint"
+# --debounced only: fingerprint of changes seen but not yet backed up, plus
+# the epoch they were first seen. Written by waiting checks, cleared only
+# after a verified backup covers the changes.
+PENDING_FILE="$BACKUP_DIR/.pending"
 
 read -r -a COMPOSE <<<"${FARM_COMPOSE_CMD:-docker compose}"
 
@@ -65,12 +87,14 @@ DRY_RUN=0
 PRUNE_ONLY=0
 LOCAL_ONLY=0
 FORCE=0
+DEBOUNCED=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --prune-only) PRUNE_ONLY=1 ;;
     --local-only) LOCAL_ONLY=1 ;;
     --force) FORCE=1 ;;
+    --debounced) DEBOUNCED=1 ;;
     -h | --help)
       awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"
       exit 0
@@ -264,6 +288,37 @@ write_state() {
 }
 
 # --------------------------------------------------------------------------- #
+# Debounced runs (--debounced)
+# --------------------------------------------------------------------------- #
+# The pending file describes changes that have been seen but not yet backed
+# up: algo= / database= / media= (the fingerprint at the last check), plus
+# first_seen=<epoch> (when these changes were first seen; preserved across
+# updates so MAX_PENDING_HOURS can force a backup during a long session).
+# It is cleared only after a backup covering it was verified (write_state),
+# so a failed upload is retried at the next check instead of being forgotten.
+pending_get() {
+  [ -f "$PENDING_FILE" ] || return 0
+  sed -n "s/^$1=//p" "$PENDING_FILE" | head -n1
+}
+
+write_pending() {
+  local algo="$1" database="$2" media="$3" first_seen="$4"
+  local tmp="$PENDING_FILE.tmp"
+  {
+    printf 'algo=%s\n' "$algo"
+    printf 'database=%s\n' "$database"
+    printf 'media=%s\n' "$media"
+    printf 'first_seen=%s\n' "$first_seen"
+    printf 'at=%s\n' "$(date -Is)"
+  } >"$tmp" || return 1
+  mv -f "$tmp" "$PENDING_FILE"
+}
+
+clear_pending() {
+  rm -f "$PENDING_FILE" 2>/dev/null || true
+}
+
+# --------------------------------------------------------------------------- #
 # Checks
 # --------------------------------------------------------------------------- #
 check_space() {
@@ -314,7 +369,7 @@ if ((!LOCAL_ONLY)); then require rclone; fi
 check_space
 cd "$APP_DIR"
 
-log "starting backup $NAME (app=$APP_DIR, remote=$REMOTE, dry-run=$DRY_RUN)"
+log "starting backup $NAME (app=$APP_DIR, remote=$REMOTE, dry-run=$DRY_RUN, debounced=$DEBOUNCED)"
 
 CID="$("${COMPOSE[@]}" ps -q web 2>>"$LOG" || true)"
 [ -n "$CID" ] || fail "the 'web' container is not running in $APP_DIR"
@@ -326,7 +381,7 @@ CID="$("${COMPOSE[@]}" ps -q web 2>>"$LOG" || true)"
 FP_ALGO=""
 FP_DB=""
 FP_MEDIA=""
-if ((SKIP_UNCHANGED)); then
+if ((SKIP_UNCHANGED || DEBOUNCED)); then
   if ! FP="$("${COMPOSE[@]}" exec -T web python manage.py fingerprint 2>>"$LOG")"; then
     log "warning: fingerprint failed; taking a full backup"
     FP=""
@@ -339,6 +394,55 @@ fi
 
 STATE_NAME="$(state_get name)"
 NEWEST_LOCAL="$(list_local | head -n1)"
+
+# 0a. Debounced runs: back up only once the data has been quiet for a whole
+# poll interval. The fingerprint must differ from the verified backup to get
+# here at all (matching it means there is nothing to wait for); a fingerprint
+# still changing since the previous check (re)writes the pending marker and
+# exits, while an identical one falls through to the snapshot path. Waiting
+# exits deliberately do not prune, touch last-run.txt, or ping the
+# healthcheck -- those belong to real runs, nightly included. Changes
+# pending for at least MAX_PENDING_HOURS fall through regardless, so a
+# continuous editing session still gets a backup at most that often; the
+# marker is cleared only after the backup verifies, so failures retry at
+# the next poll instead of losing the pending change.
+if ((DEBOUNCED && !FORCE)); then
+  if [ -z "$FP_DB" ] || [ -z "$FP_MEDIA" ]; then
+    log "warning: fingerprint failed; taking a full backup"
+  elif [ -f "$STATE_FILE" ] &&
+    [ "$(state_get algo)" = "$FP_ALGO" ] &&
+    [ "$(state_get database)" = "$FP_DB" ] &&
+    [ "$(state_get media)" = "$FP_MEDIA" ] &&
+    { [ "$(state_get uploaded)" = "1" ] || ((LOCAL_ONLY)); }; then
+    if ((!DRY_RUN)); then clear_pending; fi
+    log "fingerprint matches verified backup ${STATE_NAME:-?}; no changes to wait for"
+    exit 0
+  elif [ -f "$PENDING_FILE" ] &&
+    [ "$(pending_get algo)" = "$FP_ALGO" ] &&
+    [ "$(pending_get database)" = "$FP_DB" ] &&
+    [ "$(pending_get media)" = "$FP_MEDIA" ]; then
+    log "no changes since the previous check; taking the backup now"
+  else
+    NOW_EPOCH="$(date +%s)"
+    FIRST_SEEN="$(pending_get first_seen)"
+    case "$FIRST_SEEN" in
+      '' | *[!0-9]*) FIRST_SEEN="$NOW_EPOCH" ;;
+    esac
+    if [ -f "$PENDING_FILE" ] &&
+      ((NOW_EPOCH - FIRST_SEEN >= MAX_PENDING_HOURS * 3600)); then
+      log "changes pending for at least ${MAX_PENDING_HOURS}h; taking the backup anyway"
+    elif ((DRY_RUN)); then
+      log "dry-run: changes detected; would record the pending fingerprint and wait for a quiet interval"
+      exit 0
+    else
+      write_pending "$FP_ALGO" "$FP_DB" "$FP_MEDIA" "$FIRST_SEEN" ||
+        fail "could not write $PENDING_FILE"
+      log "changes detected; waiting for a quiet interval before backing up"
+      exit 0
+    fi
+  fi
+fi
+
 if ((!FORCE)) &&
   [ -n "$FP_DB" ] &&
   [ -n "$FP_MEDIA" ] &&
@@ -418,9 +522,14 @@ fi
 if ((!DRY_RUN)); then
   if [ -n "$FP_DB" ] && [ -n "$FP_MEDIA" ]; then
     if ((LOCAL_ONLY)); then STATE_UPLOADED=0; else STATE_UPLOADED=1; fi
-    write_state "$FP_ALGO" "$FP_DB" "$FP_MEDIA" "$NAME" "$STATE_UPLOADED" ||
+    if write_state "$FP_ALGO" "$FP_DB" "$FP_MEDIA" "$NAME" "$STATE_UPLOADED"; then
+      # The verified state covers this fingerprint now; a pending marker a
+      # --debounced check recorded for it is obsolete.
+      clear_pending
+    else
       log "warning: could not write $STATE_FILE"
-  elif ((SKIP_UNCHANGED)); then
+    fi
+  elif ((SKIP_UNCHANGED || DEBOUNCED)); then
     log "warning: no fingerprint for this run; the next run will not skip"
   fi
 fi
