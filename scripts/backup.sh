@@ -274,11 +274,31 @@ check_space() {
   fi
 }
 
+# Fail before snapshotting when the remote is unreachable or its OAuth token
+# is dead, instead of after the local copy when the upload finally fails. A
+# Google OAuth app left in "Testing" publishing status issues refresh tokens
+# that expire after 7 days (observed live 2026-12-15/16: authorized 2026-12-07,
+# last good upload 2026-12-14, `invalid_grant` from 2026-12-15 on). The remedy
+# is to publish the app to Production first -- a reconnect done while still in
+# Testing only buys another 7 days -- and then reconnect to get a fresh token.
+check_remote() {
+  local err
+  if err="$(rclone lsf "$REMOTE/" 2>&1 >/dev/null)"; then
+    return 0
+  fi
+  printf '%s\n' "$err" >>"$LOG"
+  if grep -qiE 'invalid_grant|token has been expired|token.*revoked' <<<"$err"; then
+    fail "Google Drive token expired or revoked for $REMOTE (oauth2 invalid_grant): in Google Cloud Console publish the OAuth app to Production (APIs & Services > OAuth consent screen > Audience > Publish app; Testing-mode refresh tokens expire after 7 days), then reconnect with: rclone config reconnect ${REMOTE%%:*}: and re-run this script"
+  fi
+  fail "rclone cannot access $REMOTE (see log); test it with: rclone lsd $REMOTE"
+}
+
 # --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
 if ((PRUNE_ONLY)); then
   if ((!LOCAL_ONLY)); then require rclone; fi
+  if ((!LOCAL_ONLY && !DRY_RUN)); then check_remote; fi
   log "pruning only (dry-run=$DRY_RUN, local-only=$LOCAL_ONLY)"
   prune "$(date +%s)"
   log "done"
@@ -340,6 +360,10 @@ if ((!FORCE)) &&
   exit 0
 fi
 
+# 0b. Make sure the upload target works before taking a snapshot we cannot
+# send anywhere. Skipped runs (above) never reach this: nothing to upload.
+if ((!LOCAL_ONLY && !DRY_RUN)); then check_remote; fi
+
 # 1. Snapshot inside the container: consistent SQLite copy + media archive.
 CTR_OUT="/data/backups/$NAME"
 log "snapshot -> $CTR_OUT"
@@ -384,9 +408,9 @@ else
   rclone copy "$DEST" "$REMOTE/$NAME" \
     --checksum --transfers 1 --retries 3 --low-level-retries 5 \
     --stats-one-line --log-level INFO --log-file "$LOG" ||
-    fail "rclone copy failed"
+    fail "rclone copy failed (the local backup at $DEST is intact; upload it later with: rclone copy \"$DEST\" \"$REMOTE/$NAME\")"
   rclone check --one-way "$DEST" "$REMOTE/$NAME" --log-file "$LOG" --log-level ERROR ||
-    fail "rclone check failed: the uploaded copy does not match"
+    fail "rclone check failed: the uploaded copy does not match (local copy at $DEST is still good)"
   log "upload verified"
 fi
 

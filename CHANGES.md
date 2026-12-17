@@ -15,6 +15,30 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-17 — Backup fails fast on a dead Google Drive token (2.7.1)
+
+### Fixed
+- **`scripts/backup.sh` preflights the rclone remote** (`rclone lsf`) before
+  snapshotting on any run that will upload, and in `--prune-only` mode. A dead
+  OAuth token now fails the run in seconds — before the local copy — with the
+  remedy in the message, instead of a generic `rclone copy failed` after it.
+  Upload/check failures also name the intact local folder and how to upload
+  it later.
+- **Root cause of the 2026-12-15/16 failures**: the Drive OAuth app was left
+  in `Testing` publishing status, whose refresh tokens expire after 7 days —
+  token authorized 2026-12-07, last good upload 2026-12-14, `oauth2
+  "invalid_grant" "Token has been expired or revoked"` from 2026-12-15 on.
+  The fix is to publish the app to Production (unverified is fine for
+  personal use) and *then* `rclone config reconnect gdrive:`; reconnecting
+  while still in Testing only buys another 7 days.
+- **`docs/guides/BACKUP_RESTORE.md`**: publishing the OAuth app is now a
+  required setup step (with the greyed-out-button/branding workaround), a
+  backfill command for local folders whose upload failed, an `rclone lsd`
+  health check under "Prove it works", and a warning that with neither
+  `MAILTO` nor `FARM_HEALTHCHECK_URL` set, failures are silent.
+
+---
+
 ## 2026-12-15 — Query-result caching for reports and entity balances (2.7.0)
 
 ### Added

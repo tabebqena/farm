@@ -51,6 +51,12 @@ example SQLite → PostgreSQL), and dump **all** models when you do.
    failed upload never deletes the remote copy.
 5. Applies the retention policy locally and remotely, then writes `last-run.txt`.
 
+Before snapshotting, a run that will actually upload first preflights the
+remote with `rclone lsf`: a dead OAuth token fails the run there — with the
+publish/reconnect remedy in the message — instead of after the local copy,
+at upload time. A `--dry-run`, `--local-only` and unchanged-skip run never
+preflights.
+
 A finished folder looks like this:
 
 ```
@@ -126,6 +132,39 @@ ssh -L 53682:localhost:53682 farm@ssh.mazr3a.garden
 rclone config          # n) new remote, name: gdrive, type: drive, scope: drive
 ```
 
+#### Publish the OAuth app — do not leave it in "Testing"
+
+This step is **required**, not optional. A Google OAuth app whose consent
+screen publishing status is `Testing` issues refresh tokens that **expire
+after 7 days**, however often they are refreshed in between. The nightly
+backup then starts failing with
+`oauth2: "invalid_grant" "Token has been expired or revoked."` exactly one
+week after the token was authorized — seen live on 2026-12-15/16 here: token
+authorized 2026-12-07, last good upload 2026-12-14, `invalid_grant` from
+2026-12-15 on. `scripts/backup.sh` now preflights the remote and fails with
+these instructions instead of finding out at upload time.
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/) →
+   **APIs & Services → OAuth consent screen** (in the current console:
+   **Audience**) for the project that owns the `client_id` in the remote
+   config — the project number is the part before the `-` in the client ID.
+2. Click **Publish app** and confirm. The app stays *unverified*; that only
+   means a scary "unverified app" warning at sign-in time (click through
+   it). Verification is not required for personal use under 100 users, and
+   publishing is what stops the 7-day expiry.
+   - If **Publish app** is greyed out, Google now additionally wants a
+     homepage URL and a privacy policy URL: fill them in under
+     **Branding**, add the domain under **Authorized domains**, save, then
+     publish from **Audience**.
+3. **Then** (re)authorize, so the fresh token is issued under Production
+   status. Publishing alone does not revive a dead grant, and reconnecting
+   *before* publishing just restarts the 7-day clock:
+
+   ```bash
+   rclone config reconnect gdrive:   # reuses the stored client_id/secret/scope
+   rclone lsd gdrive:FarmBackups
+   ```
+
 Then check it:
 
 ```bash
@@ -162,7 +201,9 @@ error, so cron mails only when something breaks. `MAILTO` needs a working MTA on
 the host; if there is none, set `FARM_HEALTHCHECK_URL` to a
 [healthchecks.io](https://healthchecks.io) ping URL in the crontab instead — that
 also catches the cases cron cannot report itself (host down, cron dead, disk full
-before the run).
+before the run). With **neither** set, a failed run's only traces are
+`~/farm-backups/last-run.txt` (`failed …`) and its log file, and nobody is
+told — check `last-run.txt` by hand on a schedule, or set one of them.
 
 The cron line never changes when you deploy: `deploy.sh` pulls
 `scripts/backup.sh` into `~/farm-hisab` on every update, and the backup data
@@ -249,6 +290,10 @@ latest="$(ls -d ~/farm-backups/farm-* | tail -n1)"
 # The schedule itself: if this prints the file, cron has not run for over a day.
 find ~/farm-backups/last-run.txt -mtime +1 -print
 
+# The Drive remote itself (a dead OAuth token fails here, in seconds,
+# rather than at some future night's upload step):
+rclone lsd gdrive:FarmBackups
+
 # Skip behaviour: right after a good backup this must print "done (skipped)".
 ./scripts/backup.sh
 ```
@@ -266,7 +311,10 @@ newest Drive copy into a scratch checkout and log into it.
 | `warning: fingerprint failed` in the log | app/image cannot start, missing table | the backup still runs; fix the app and the skip resumes |
 | `web container is not running` | stack down or renamed service | `docker compose ps`, then run again |
 | `rclone copy failed` | expired OAuth token, quota, network | `rclone lsd gdrive:FarmBackups`, `rclone config reconnect gdrive:` |
+| Uploads worked for exactly a week, then `invalid_grant` ("Token has been expired or revoked") | OAuth app left in `Testing` publishing status: its refresh tokens expire after 7 days | publish the app to Production first (see [Publish the OAuth app](#publish-the-oauth-app--do-not-leave-it-in-testing)), **then** `rclone config reconnect gdrive:` and re-run; publishing alone does not revive the dead token, reconnecting before publishing only buys another 7 days |
+| `Google Drive token expired or revoked … (oauth2 invalid_grant)` (startup, before any snapshot) | same dead-token case, caught by the pre-upload preflight in `backup.sh` | same fix as above; no local folder was created by that run |
 | `rclone check failed` | truncated/partial upload | delete the remote folder for that run, re-run; the local copy is still good |
+| A run's local folder exists but was never uploaded (token died mid-week) | the snapshot succeeded, only the upload failed | after the reconnect, backfill it instead of losing that day: `rclone copy ~/farm-backups/farm-<stamp> gdrive:FarmBackups/farm-<stamp> --checksum` then `rclone check --one-way ~/farm-backups/farm-<stamp> gdrive:FarmBackups/farm-<stamp>` |
 | `integrity_check failed` | corrupted source database | do not upload; inspect the live DB, restore the previous backup if needed |
 | `only N MB free` | disk full | prune older folders or grow the disk |
 
