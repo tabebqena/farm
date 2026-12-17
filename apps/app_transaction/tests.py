@@ -13,6 +13,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.app_adjustment.models import Adjustment, AdjustmentType
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import (
@@ -22,6 +23,7 @@ from apps.app_operation.models.proxies import (
     WorkerAdvanceOperation,
 )
 from apps.app_operation.tests.base import assert_tx_types
+from apps.app_settlement.models import ObligationSettlement, SettlementKind
 from apps.app_transaction.models import Transaction
 from apps.app_transaction.transaction_type import TransactionType
 
@@ -904,6 +906,150 @@ class EntityPayablesViewTests(TestCase):
         self.assertEqual(response2.context["page_obj"].number, 2)
         self.assertEqual(len(response2.context["transactions"]), 1)
 
+    def _outstanding_url(self):
+        return f"{self._url()}?view=outstanding"
+
+    def test_outstanding_tab_shows_unpaid_and_partially_paid(self):
+        """Still-unpaid tab keeps unpaid + partially paid lines, with remaining."""
+        self._login()
+        _inject_funds(self.entity, Decimal("1000.00"), self.officer)
+        self._make_purchase_issuance(Decimal("500.00"))
+        partial = self._make_purchase_issuance(Decimal("500.00"))
+        self._pay(partial, Decimal("200.00"))
+
+        all_response = self.client.get(self._url())
+        response = self.client.get(self._outstanding_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["obligation_view"], "outstanding")
+        transactions = response.context["transactions"]
+        self.assertEqual(len(transactions), 3)
+        self.assertEqual(
+            [tx.obligation_remaining for tx in transactions],
+            [Decimal("500.00"), Decimal("300.00"), Decimal("300.00")],
+        )
+        self.assertTrue(all(tx.is_outstanding for tx in transactions))
+        self.assertEqual(response.context["outstanding_obligations_count"], 2)
+        self.assertEqual(response.context["outstanding_transactions_count"], 3)
+        self.assertEqual(response.context["total_transactions_count"], 3)
+        # Summary cards are global: identical on both tabs.
+        self.assertEqual(
+            response.context["current_obligation"],
+            all_response.context["current_obligation"],
+        )
+        self.assertEqual(response.context["current_obligation"], Decimal("800.00"))
+
+    def test_outstanding_tab_hides_fully_paid_purchase(self):
+        """A fully paid purchase disappears from the still-unpaid tab."""
+        self._login()
+        _inject_funds(self.entity, Decimal("1000.00"), self.officer)
+        op = self._make_purchase_issuance(Decimal("500.00"))
+        self._pay(op, Decimal("500.00"))
+
+        all_response = self.client.get(self._url())
+        response = self.client.get(self._outstanding_url())
+
+        self.assertEqual(len(all_response.context["transactions"]), 2)
+        self.assertEqual(len(response.context["transactions"]), 0)
+        self.assertEqual(response.context["outstanding_obligations_count"], 0)
+        self.assertEqual(response.context["current_obligation"], Decimal("0.00"))
+        self.assertContains(response, "?view=outstanding")
+        self.assertContains(response, "?view=all")
+
+    def test_outstanding_tab_groups_adjustment_with_parent_operation(self):
+        """Adjustment rows net against their parent operation, not alone."""
+        self._login()
+        _inject_funds(self.entity, Decimal("2000.00"), self.officer)
+        op = self._make_purchase_issuance(Decimal("500.00"))
+        Adjustment(
+            operation=op,
+            type=AdjustmentType.PURCHASE_UNDERCHARGE,
+            amount=Decimal("100.00"),
+            reason="",
+            date=timezone.now().date(),
+            officer=self.officer,
+        ).save()
+        self._pay(op, Decimal("600.00"))
+
+        all_response = self.client.get(self._url())
+        self.assertEqual(len(all_response.context["transactions"]), 3)
+        self.assertEqual(all_response.context["current_obligation"], Decimal("0.00"))
+
+        response = self.client.get(self._outstanding_url())
+        self.assertEqual(len(response.context["transactions"]), 0)
+
+    def test_outstanding_tab_hides_fully_written_off_advance(self):
+        """A bad-debt write-off settles the worker's payable (and receivable)."""
+        self._login()
+        _inject_funds(self.entity, Decimal("1000.00"), self.officer)
+        worker = _make_entity("Payables Worker", EntityType.PERSON, is_worker=True)
+        Stakeholder(
+            parent=self.entity,
+            target=worker,
+            role=StakeholderRole.WORKER,
+            active=True,
+        ).save()
+        op = WorkerAdvanceOperation.objects.create(
+            source=self.entity,
+            destination=worker,
+            amount=Decimal("500.00"),
+            operation_type=OperationType.WORKER_ADVANCE,
+            date=timezone.now().date(),
+            officer=self.officer,
+            description="Advance to write off",
+        )
+
+        worker_url = reverse("entity_payables_list", kwargs={"entity_pk": worker.pk})
+        before = self.client.get(f"{worker_url}?view=outstanding")
+        self.assertEqual(len(before.context["transactions"]), 1)
+        self.assertEqual(
+            before.context["transactions"][0].obligation_remaining,
+            Decimal("500.00"),
+        )
+
+        ObligationSettlement(
+            operation=op,
+            kind=SettlementKind.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
+            amount=Decimal("500.00"),
+            reason="Unrecoverable advance",
+            date=timezone.now().date(),
+            officer=self.officer,
+        ).save()
+
+        after = self.client.get(f"{worker_url}?view=outstanding")
+        self.assertEqual(len(after.context["transactions"]), 0)
+        receivables = self.client.get(f"{self._receivables_url()}?view=outstanding")
+        self.assertEqual(len(receivables.context["transactions"]), 0)
+
+    def _receivables_url(self):
+        return reverse("entity_receivables_list", kwargs={"entity_pk": self.entity.pk})
+
+    def test_invalid_view_param_defaults_to_all(self):
+        """An unknown ?view= value behaves like the All tab."""
+        self._login()
+        _inject_funds(self.entity, Decimal("1000.00"), self.officer)
+        op = self._make_purchase_issuance(Decimal("500.00"))
+        self._pay(op, Decimal("500.00"))
+
+        response = self.client.get(f"{self._url()}?view=bogus")
+
+        self.assertEqual(response.context["obligation_view"], "all")
+        self.assertEqual(len(response.context["transactions"]), 2)
+
+    def test_outstanding_pagination_counts_filtered_rows(self):
+        """Pagination pages over the outstanding rows only (25 per page)."""
+        self._login()
+        for i in range(26):
+            self._make_purchase_issuance(Decimal("10.00"))
+
+        response = self.client.get(self._outstanding_url())
+        self.assertEqual(len(response.context["transactions"]), 25)
+        self.assertEqual(response.context["paginator"].count, 26)
+
+        response2 = self.client.get(f"{self._outstanding_url()}&page=2")
+        self.assertEqual(response2.context["page_obj"].number, 2)
+        self.assertEqual(len(response2.context["transactions"]), 1)
+
 
 class EntityReceivablesViewTests(TestCase):
     """Test the entity receivables list view used to track outstanding receivables."""
@@ -1015,6 +1161,37 @@ class EntityReceivablesViewTests(TestCase):
         self.assertEqual(response2.status_code, 200)
         self.assertEqual(response2.context["page_obj"].number, 2)
         self.assertEqual(len(response2.context["transactions"]), 1)
+
+    def test_outstanding_tab_shows_partially_repaid_advance_only(self):
+        """Still-unpaid tab hides the fully repaid advance, keeps the partial."""
+        self._login()
+        partial = self._make_worker_advance(Decimal("500.00"))
+        partial.create_repayment_transaction(
+            amount=Decimal("200.00"),
+            officer=self.officer,
+            date=timezone.now().date(),
+        )
+        repaid = self._make_worker_advance(Decimal("400.00"))
+        repaid.create_repayment_transaction(
+            amount=Decimal("400.00"),
+            officer=self.officer,
+            date=timezone.now().date(),
+        )
+
+        all_response = self.client.get(self._url())
+        self.assertEqual(len(all_response.context["transactions"]), 4)
+
+        response = self.client.get(f"{self._url()}?view=outstanding")
+        transactions = response.context["transactions"]
+
+        self.assertEqual(response.context["obligation_view"], "outstanding")
+        self.assertEqual(len(transactions), 2)
+        self.assertEqual(
+            [tx.obligation_remaining for tx in transactions],
+            [Decimal("300.00"), Decimal("300.00")],
+        )
+        self.assertEqual(response.context["outstanding_obligations_count"], 1)
+        self.assertEqual(response.context["current_obligation"], Decimal("300.00"))
 
 
 class EntityObligationRepaymentReversalTests(TestCase):

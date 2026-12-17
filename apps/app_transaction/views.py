@@ -6,9 +6,12 @@ transaction.
 """
 
 from datetime import date
+from decimal import Decimal
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import FieldDoesNotExist
 from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -41,6 +44,56 @@ def _is_world_counterparty_payment(transaction) -> bool:
     )
 
 
+def _ultimate_obligation_keys(annotated_transactions):
+    """Map each transaction pk to the key of its ultimate parent operation.
+
+    Issuance/payment rows point straight at their operation, but adjustment
+    and bad-debt write-off rows point at their own document (``Adjustment`` /
+    ``ObligationSettlement``), which in turn points at the operation it
+    adjusts/settles. Resolving through that indirection is what lets a
+    "still unpaid" filter net an operation's issuance, adjustments, payments
+    and write-offs into one remaining balance. Documents with no parent
+    operation fall back to their own generic key (one obligation per row).
+    """
+    from apps.app_operation.models.operation import Operation
+
+    wanted = {}
+    for tx in annotated_transactions:
+        wanted.setdefault(tx.content_type_id, set()).add(tx.object_id)
+
+    resolved_operation_pk = {}
+    for content_type_id, object_ids in wanted.items():
+        content_type = ContentType.objects.filter(pk=content_type_id).first()
+        model = content_type.model_class() if content_type else None
+        if model is None:
+            continue
+        try:
+            model._meta.get_field("operation")
+            operation_field = "operation_id"
+        except FieldDoesNotExist:
+            operation_field = None
+        is_operation_model = isinstance(model, type) and issubclass(
+            model, Operation
+        )
+        if operation_field is None and not is_operation_model:
+            continue
+        manager = getattr(model, "all_objects", model.objects)
+        rows = manager.filter(pk__in=object_ids).values_list(
+            "pk", operation_field or "pk"
+        )
+        for doc_pk, operation_pk in rows:
+            resolved_operation_pk[(content_type_id, doc_pk)] = operation_pk
+
+    keys = {}
+    for tx in annotated_transactions:
+        document_key = (tx.content_type_id, tx.object_id)
+        if document_key in resolved_operation_pk:
+            keys[tx.pk] = ("operation", resolved_operation_pk[document_key])
+        else:
+            keys[tx.pk] = ("document", *document_key)
+    return keys
+
+
 def _build_obligation_transactions(
     entity,
     increase_source_types,
@@ -55,6 +108,11 @@ def _build_obligation_transactions(
     Each returned transaction gets:
       - ``direction``: ``"increase"`` or ``"decrease"`` relative to the obligation
       - ``running_balance``: the cumulative obligation after this transaction
+      - ``obligation_group_key``: key of the ultimate parent operation
+      - ``obligation_remaining``: net remaining balance of that whole
+        obligation (its increases minus its decreases across all its rows)
+      - ``is_outstanding``: ``True`` when ``obligation_remaining`` is positive,
+        i.e. the obligation is not yet fully paid/settled
 
     Returns a tuple ``(annotated_transactions, total_increase, total_decrease)``.
     """
@@ -97,6 +155,21 @@ def _build_obligation_transactions(
         tx.direction = direction
         tx.running_balance = balance
         annotated_transactions.append(tx)
+
+    # Net each ultimate obligation (parent operation) so callers can filter
+    # to obligations that are not yet fully paid/settled. Netting the same
+    # reversal-filtered rows used for the running balance keeps the
+    # outstanding groups summing exactly to total_increase - total_decrease.
+    group_keys = _ultimate_obligation_keys(annotated_transactions)
+    group_remaining = {}
+    for tx in annotated_transactions:
+        key = group_keys[tx.pk]
+        tx.obligation_group_key = key
+        signed = tx.amount if tx.direction == "increase" else -tx.amount
+        group_remaining[key] = group_remaining.get(key, Decimal("0.00")) + signed
+    for tx in annotated_transactions:
+        tx.obligation_remaining = group_remaining[tx.obligation_group_key]
+        tx.is_outstanding = tx.obligation_remaining > 0
 
     return annotated_transactions, total_increase, total_decrease
 
@@ -297,9 +370,25 @@ class _ObligationListView(View):
             f"running_balance={total_increase - total_decrease}"
         )
 
+        # "All | Still unpaid" tabs: ?view=outstanding keeps only the rows
+        # belonging to obligations whose net remaining balance is positive.
+        # Totals above are computed over ALL rows first, so the summary cards
+        # stay identical on both tabs; only the listed rows change.
+        obligation_view = request.GET.get("view", "all")
+        if obligation_view not in ("all", "outstanding"):
+            obligation_view = "all"
+        outstanding_transactions = [
+            tx for tx in annotated_transactions if tx.is_outstanding
+        ]
+        visible_transactions = (
+            outstanding_transactions
+            if obligation_view == "outstanding"
+            else annotated_transactions
+        )
+
         # Paginate the annotated list (running balance is computed over ALL rows
         # first, so it remains correct across pages).
-        page_obj, paginator = paginate(request, annotated_transactions)
+        page_obj, paginator = paginate(request, visible_transactions)
 
         set_entity_navigation(request, entity)
 
@@ -312,6 +401,12 @@ class _ObligationListView(View):
             "total_increase": total_increase,
             "total_decrease": total_decrease,
             "current_obligation": total_increase - total_decrease,
+            "obligation_view": obligation_view,
+            "total_transactions_count": len(annotated_transactions),
+            "outstanding_transactions_count": len(outstanding_transactions),
+            "outstanding_obligations_count": len(
+                {tx.obligation_group_key for tx in outstanding_transactions}
+            ),
         }
         return render(request, self.template_name, context)
 

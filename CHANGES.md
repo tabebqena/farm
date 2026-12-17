@@ -15,6 +15,26 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-17 — Still-unpaid tabs on entity payables/receivables (2.9.0)
+
+### Added
+- **All | Still unpaid tabs** (`?view=outstanding`) on the entity payables
+  and receivables pages (`EntityPayablesView` / `EntityReceivablesView` in
+  `apps/app_transaction/views.py`, templates `entity_payables.html` /
+  `entity_receivables.html`). Rows are netted by their ultimate parent
+  operation — adjustment and bad-debt write-off rows resolve through their
+  document to the operation — and the tab lists only the lines of
+  obligations whose net remaining balance is still positive, with a
+  per-line "Still owed" column. Fully paid/settled operations disappear;
+  the summary cards and running balances are computed over all rows first,
+  so they stay identical on both tabs (and reconcile with
+  `Entity.payables` / `receivables`). Pagination preserves the tab.
+  Covered by new cases in `EntityPayablesViewTests` /
+  `EntityReceivablesViewTests` (unpaid, partially paid, fully paid,
+  adjustment-grouped, write-off-grouped, invalid `?view=`, pagination).
+
+---
+
 ## 2026-12-17 — Debounced backups follow editing sessions (2.8.0)
 
 ### Added
