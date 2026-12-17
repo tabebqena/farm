@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — hisab.mazr3a.garden</title>
+  <style>
+    body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+           line-height: 1.6; color: #1a1a1a; max-width: 44rem; margin: 2rem auto;
+           padding: 0 1rem 3rem; }
+    h1 { font-size: 1.6rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+    .updated { color: #555; }
+    code { background: #f2f2f2; padding: 0.1em 0.35em; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Privacy Policy</h1>
+  <p class="updated">Effective: December 17, 2026 &middot; Applies to <code>hisab.mazr3a.garden</code></p>
+
+  <h2>What this site is</h2>
+  <p>
+    This is a private, single-operator financial record-keeping application for a
+    livestock farm business. It is not a public service: there is no public
+    registration, and access is limited to accounts created by the operator.
+    The application source is published at
+    <a href="https://github.com/tabebqena/farm">github.com/tabebqena/farm</a>.
+  </p>
+
+  <h2>Data stored by the application</h2>
+  <p>
+    The application stores only the business data its operator enters into it —
+    entities (people, projects, vendors, clients), operations, ledger
+    transactions, invoices, inventory and animal records — together with any
+    files the operator uploads (for example attachments and media), and the
+    operator's own login accounts. Basic server and application logs are kept
+    for operation and security.
+  </p>
+
+  <h2>Google Drive backups (the Google API connection)</h2>
+  <p>
+    Each night the application creates a backup of its database and uploaded
+    files and copies it, using the <code>rclone</code> tool over the Google
+    Drive API, to a <code>FarmBackups</code> folder in the operator's own
+    Google Drive account. This connection exists solely for that backup; the
+    application does not access, read or modify any other files in that Drive
+    account, and it does not share the backups with anyone else. Backups are
+    stored unencrypted in the operator's Drive account by design, so access to
+    them is controlled by that Google account (which is protected with
+    two-factor authentication). Older backups are deleted on a retention
+    schedule (14 daily, 8 weekly and 12 monthly copies).
+  </p>
+  <p>
+    The operator can disconnect this access at any time (for example via
+    <code>rclone config reconnect</code> on the server, or from the Google
+    Account permissions page), after which no further backups are uploaded.
+  </p>
+
+  <h2>Sharing, advertising and tracking</h2>
+  <p>
+    The application does not sell or share personal data with third parties.
+    It runs no advertising, analytics or tracking scripts, and sets only the
+    session cookie required to keep an operator signed in.
+  </p>
+
+  <h2>Changes and contact</h2>
+  <p>
+    If this policy changes, the updated version will be published at this
+    address. Questions about this policy or the data held by the application
+    can be raised with the site operator through the project repository linked
+    above.
+  </p>
+</body>
+</html>

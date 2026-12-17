@@ -9,6 +9,18 @@ def healthz(request):
     return HttpResponse("ok", content_type="text/plain")
 
 
+def privacy_policy(request):
+    """Public privacy policy page.
+
+    Required as branding for the Google OAuth client this deployment uses
+    for its rclone Google Drive backups: the console refuses Publishing
+    without homepage/privacy URLs on an authorized domain, and a grant
+    issued while the app sits in "Testing" status expires after 7 days.
+    Deliberately outside i18n_patterns so the URL is stable in any language.
+    """
+    return render(request, "privacy_policy.html")
+
+
 def handler404(request, exception=None):
 	"""Handle 404 errors with custom error messages."""
 	error_message = None

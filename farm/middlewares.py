@@ -1,8 +1,9 @@
 """Custom middleware for the farm project.
 
 :class:`LoginRequiredMiddleware` redirects unauthenticated visitors to the login
-page (keeping the ``next`` URL), exempting the login page, the admin index and
-the ``/i18n/`` language-switching endpoint.
+page (keeping the ``next`` URL), exempting the login page, the admin index,
+the public endpoints (health probe, privacy policy) and the ``/i18n/``
+language-switching endpoint.
 
 :class:`ReadOnlyMiddleware` turns every authenticated non-staff account into a
 read-only account: unsafe HTTP methods are rejected unless the target view is
@@ -53,6 +54,8 @@ class LoginRequiredMiddleware:
                 reverse("login"),
                 reverse("admin:index"),
                 reverse("healthz"),
+                # Public privacy policy page (Google OAuth branding).
+                reverse("privacy_policy"),
                 "/i18n/",  # Language switching endpoint
             ]
         return self._exempt_patterns

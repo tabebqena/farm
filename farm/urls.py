@@ -30,6 +30,9 @@ urlpatterns = [
     path("i18n/", include("django.conf.urls.i18n")),
     # Unauthenticated liveness probe for the load balancer / orchestrator.
     path("healthz/", error_views.healthz, name="healthz"),
+    # Public privacy policy (Google OAuth branding for the backup remote);
+    # outside i18n_patterns so its URL never carries a language prefix.
+    path("privacy/", error_views.privacy_policy, name="privacy_policy"),
 ]
 
 urlpatterns += i18n_patterns(

@@ -15,6 +15,24 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-17 — Public privacy policy page for Google OAuth branding (2.7.2)
+
+### Added
+- **`/privacy/`** (`farm/views.py:privacy_policy`, deliberately outside
+  `i18n_patterns`): a standalone, login-free privacy policy page served by
+  the app itself. The Google Cloud Console now requires a homepage URL and a
+  privacy-policy URL on an authorized domain before an OAuth app can be
+  published to Production (see 2.7.1), so the deployment provides both on
+  `hisab.mazr3a.garden`: homepage `/`, privacy policy `/privacy/`. It
+  describes the application's data and the rclone Google Drive backup
+  connection (operator's own account, `FarmBackups` folder only, deletion
+  on request, no advertising/analytics/tracking beyond the session cookie).
+- `LoginRequiredMiddleware` exempts `/privacy/` alongside `/healthz/`, and
+  tests in `apps/app_base/tests/test_health.py` pin the page as public at
+  the fixed, prefix-free URL.
+
+---
+
 ## 2026-12-17 — Backup fails fast on a dead Google Drive token (2.7.1)
 
 ### Fixed
