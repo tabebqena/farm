@@ -3,11 +3,12 @@
 Tests that ensure authorized users can make GET requests to pages without errors.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.db import connection
 from django.test import Client, TestCase
+from django.utils import timezone
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
@@ -233,6 +234,102 @@ class StockDetailViewTest(TestCase):
         self.assertIn("physically_present_products", response.context)
         self.assertIn("search_query", response.context)
         self.assertIn("obligated_outbound_qty", response.context)
+
+    def _make_dated_feed(self):
+        """Feed bought 10 days ago and fully consumed today (nothing live now)."""
+        past = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
+        )
+        self.entity.start_date = past
+        self.entity.save()
+        template = ProductTemplate.objects.create(
+            name="Dated Feed",
+            nature=ProductTemplate.Nature.FEED,
+            sub_category="Feed",
+            default_unit="Kg",
+            minimum_quantity=Decimal("0.01"),
+        )
+        template.entities.add(self.entity)
+        StockDetailViewTest._vendor_seq += 1
+        vendor = Entity.create(
+            EntityType.PERSON,
+            name=f"Dated Vendor-{StockDetailViewTest._vendor_seq}",
+            is_vendor=True,
+        )
+        vendor.start_date = past
+        vendor.save()
+        Stakeholder.objects.create(
+            parent=self.entity, target=vendor, active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        purchase_op = make_operation(
+            self.entity, vendor, self.officer,
+            PurchaseOperation, OperationType.PURCHASE, amount=Decimal("500.00"),
+        )
+        purchase_item = make_invoice_item(
+            purchase_op, template, Decimal("5.00"), Decimal("100.00")
+        )
+        product = Product.objects.create(
+            product_template=template, entity=self.entity,
+            unit_price=Decimal("100.00"), quantity=5,
+        )
+        product.invoice_items.add(purchase_item)
+        InventoryMovementLine.objects.create(
+            operation=purchase_op, invoice_item=purchase_item, product=product,
+            quantity=Decimal("5.00"), date=date.today() - timedelta(days=10),
+            officer=self.officer,
+        )
+        system = Entity.create(EntityType.SYSTEM)
+        consumption_op = make_operation(
+            self.entity, system, self.officer,
+            ConsumptionOperation, OperationType.CONSUMPTION, amount=Decimal("500.00"),
+        )
+        consumption_item = make_invoice_item(
+            consumption_op, template, Decimal("5.00"), Decimal("100.00")
+        )
+        product.invoice_items.add(consumption_item)
+        InventoryMovementLine.objects.create(
+            operation=consumption_op, invoice_item=consumption_item, product=product,
+            quantity=Decimal("5.00"), date=date.today(), officer=self.officer,
+        )
+        return product
+
+    def test_as_of_snapshot_shows_stock_before_consumption_readonly(self):
+        """?as_of= yesterday shows the feed still present, without write actions."""
+        product = self._make_dated_feed()
+        self.client.login(username="officer_stock", password="testpass")
+        url = reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+
+        today_response = self.client.get(url)
+        self.assertEqual(today_response.context["stock_as_of"], date.today())
+        self.assertFalse(today_response.context["is_historical_stock"])
+        self.assertNotIn(product, today_response.context["products"])
+
+        yesterday = date.today() - timedelta(days=1)
+        response = self.client.get(url, {"as_of": yesterday.isoformat()})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["stock_as_of"], yesterday)
+        self.assertTrue(response.context["is_historical_stock"])
+        self.assertIn(product, response.context["products"])
+        entries = response.context["physically_present_products"]
+        self.assertEqual(entries[0]["quantity"], Decimal("5.00"))
+        self.assertContains(response, f"Historical snapshot as of {yesterday.isoformat()}")
+        # Read-only: no quick-consume (or other write) actions on a past date.
+        self.assertNotContains(response, "Consume from stock")
+        self.assertNotContains(
+            response, reverse("quick_consume", kwargs={"entity_pk": self.entity.pk})
+        )
+
+    def test_as_of_invalid_and_future_fall_back_to_today(self):
+        """Unparseable or future ?as_of= values show live stock."""
+        self.client.login(username="officer_stock", password="testpass")
+        url = reverse("stock_detail", kwargs={"entity_pk": self.entity.pk})
+
+        for raw in ("not-a-date", (date.today() + timedelta(days=30)).isoformat()):
+            response = self.client.get(url, {"as_of": raw})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context["stock_as_of"], date.today())
+            self.assertFalse(response.context["is_historical_stock"])
 
     def test_physically_present_animal_renders_own_card(self):
         """An individually-tracked animal gets its own card with its tag/ID."""

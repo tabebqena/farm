@@ -2513,6 +2513,9 @@ msgstr "الملخص المالي"
 msgid "Current Balance"
 msgstr "الرصيد الحالي"
 
+msgid "Balance as of"
+msgstr "الرصيد حتى"
+
 #: apps/app_entity/templates/app_entity/entity_detail.html:126
 #: apps/app_report/templates/app_report/report_hub.html:129
 msgid "Stock Value"
@@ -4702,6 +4705,14 @@ msgstr ""
 msgid "Live Stock"
 msgstr "المواشي الحية"
 
+#, python-format
+msgid "Stock as of %(as_of)s"
+msgstr "المخزون حتى %(as_of)s"
+
+#, python-format
+msgid "Historical snapshot as of %(as_of)s — read-only. Stock actions are unavailable for a past date."
+msgstr "لقطة تاريخية حتى %(as_of)s — للقراءة فقط. إجراءات المخزون غير متاحة لتاريخ سابق."
+
 #: apps/app_inventory/templates/app_inventory/stock_detail.html:43
 msgid "Search tag or template..."
 msgstr "ابحث بالوسم أو النموذج..."
@@ -4777,6 +4788,9 @@ msgstr "لا توجد منتجات مطابقة للنموذج المحدد."
 #: apps/app_inventory/templates/app_inventory/stock_detail.html:177
 msgid "No physically present stock for this entity."
 msgstr "لا يوجد مخزون موجود فعليًا لهذا الكيان."
+
+msgid "No physically present stock as of this date."
+msgstr "لا يوجد مخزون موجود فعليًا حتى هذا التاريخ."
 
 #: apps/app_inventory/templates/app_inventory/stock_detail.html:186
 #: apps/app_inventory/templates/app_inventory/stock_history.html:171
@@ -8355,6 +8369,28 @@ msgstr "المعاملات التي تساهم في مستحقات الدفع ا
 msgid "Current Payables"
 msgstr "مستحقات الدفع الحالية"
 
+msgid "Payables as of"
+msgstr "مستحقات الدفع حتى"
+
+msgid "Still unpaid"
+msgstr "لم يُسدّد بعد"
+
+msgid "Still owed"
+msgstr "ما زال مستحقا"
+
+msgid "Nothing outstanding — all obligations are fully settled."
+msgstr "لا شيء مستحق — جميع الالتزامات مسددة بالكامل."
+
+#, python-format
+msgid "Showing %(shown)s of %(total)s transactions in %(obligations)s still-unpaid obligation."
+msgid_plural "Showing %(shown)s of %(total)s transactions in %(obligations)s still-unpaid obligations."
+msgstr[0] "عرض %(shown)s من %(total)s معاملة في %(obligations)s التزام غير مسدد."
+msgstr[1] "عرض %(shown)s من %(total)s معاملة في التزام غير مسدد واحد (العدد %(obligations)s)."
+msgstr[2] "عرض %(shown)s من %(total)s معاملة في التزامين غير مسددين (العدد %(obligations)s)."
+msgstr[3] "عرض %(shown)s من %(total)s معاملة في %(obligations)s التزامات غير مسددة."
+msgstr[4] "عرض %(shown)s من %(total)s معاملة في %(obligations)s التزاما غير مسدد."
+msgstr[5] "عرض %(shown)s من %(total)s معاملة في %(obligations)s التزام غير مسدد."
+
 #: apps/app_transaction/templates/app_transaction/entity_payables.html:49
 #: apps/app_transaction/templates/app_transaction/entity_receivables.html:49
 msgid "Total Added"
@@ -8431,6 +8467,9 @@ msgstr "المعاملات التي تساهم في مستحقات القبض ا
 #: apps/app_transaction/templates/app_transaction/entity_receivables.html:39
 msgid "Current Receivables"
 msgstr "مستحقات القبض الحالية"
+
+msgid "Receivables as of"
+msgstr "مستحقات القبض حتى"
 
 #: apps/app_transaction/templates/app_transaction/entity_receivables.html:57
 msgid "Total Collected"
@@ -9170,11 +9209,14 @@ msgstr "تحويلات مخزون مسلمة"
 msgid "How to read this page"
 msgstr "كيف تقرأ هذه الصفحة"
 
-msgid "The main amounts below are on the accrual basis: sales, purchases and expenses are counted when they arise, after increase and decrease adjustments. The cash line under each amount shows what was actually received or paid in the selected period."
-msgstr "المبالغ الرئيسية أدناه على أساس الاستحقاق: تُحسب المبيعات والمشتريات والمصروفات عند نشوئها بعد تعديلات الزيادة والنقصان. وسطر النقد تحت كل مبلغ يبين ما قُبض أو دُفع فعلا خلال الفترة المختارة."
+msgid "The main amounts below are on the accrual basis: sales, purchases and expenses are counted when they arise, after increase and decrease adjustments. The cash line under each amount shows the net cash actually received or paid in the selected period."
+msgstr "المبالغ الرئيسية أدناه على أساس الاستحقاق: تُحسب المبيعات والمشتريات والمصروفات عند نشوئها بعد تعديلات الزيادة والنقصان. وسطر النقد الصافي تحت كل مبلغ يبين صافي ما قُبض أو دُفع فعلا خلال الفترة المختارة."
 
-msgid "Inventory, liabilities, receivables and cash are balances as of the end date. Open any amount to see the operations behind it with the same filters applied."
-msgstr "المخزون والالتزامات والاستحقاقات والنقد أرصدة قائمة حتى تاريخ النهاية. افتح أي مبلغ لترى العمليات المكونة له بالفلاتر نفسها مطبقة."
+msgid "Inventory, liabilities, receivables and cash are balances as of the date shown on each card. Open any amount to see the operations behind it with the same filters applied."
+msgstr "المخزون والالتزامات والاستحقاقات والنقد أرصدة قائمة حتى التاريخ المبين على كل بطاقة. افتح أي مبلغ لترى العمليات المكونة له بالفلاتر نفسها مطبقة."
+
+msgid "Sales minus purchases minus expenses is not profit: purchases still held as stock are counted in purchases, and stock consumed during the period is shown separately below (not in expenses). For profit including unsold stock, see"
+msgstr "المبيعات ناقص المشتريات ناقص المصروفات ليس ربحا: المشتريات المحتجزة كمخزون تُحسب ضمن المشتريات، والمخزون المستهلك خلال الفترة يظهر منفصلا أدناه (وليس ضمن المصروفات). وللربح شاملا المخزون غير المباع، انظر"
 
 msgid "Total Sales"
 msgstr "إجمالي المبيعات"
@@ -9191,8 +9233,8 @@ msgstr "يخصم: تعديلات التخفيض والمردودات"
 msgid "Net sales (accrual)"
 msgstr "صافي المبيعات (استحقاق)"
 
-msgid "Received in cash during the period"
-msgstr "المقبوض نقدا خلال الفترة"
+msgid "Net cash received during the period"
+msgstr "صافي النقد المقبوض خلال الفترة"
 
 msgid "Total Purchases"
 msgstr "إجمالي المشتريات"
@@ -9206,11 +9248,17 @@ msgstr "يخصم: تعديلات التخفيض"
 msgid "Net purchases (accrual)"
 msgstr "صافي المشتريات (استحقاق)"
 
-msgid "Purchases by product nature (invoice items)"
-msgstr "المشتريات حسب طبيعة الصنف (بنود الفواتير)"
+msgid "Purchases by product nature (from purchase invoice items)"
+msgstr "المشتريات حسب طبيعة الصنف (من بنود فواتير الشراء)"
 
-msgid "Paid in cash during the period"
-msgstr "المدفوع نقدا خلال الفترة"
+msgid "Total of the invoice items above"
+msgstr "مجموع بنود الفواتير أعلاه"
+
+msgid "This invoice-item total is before unallocated financial adjustments and may differ from net purchases above."
+msgstr "مجموع بنود الفواتير هذا قبل التسويات المالية غير الموزعة وقد يختلف عن صافي المشتريات أعلاه."
+
+msgid "Net cash paid during the period"
+msgstr "صافي النقد المدفوع خلال الفترة"
 
 msgid "Total Expenses"
 msgstr "إجمالي المصروفات"
@@ -9221,17 +9269,34 @@ msgstr "إجمالي المصروفات قبل التعديلات"
 msgid "Net expenses (accrual)"
 msgstr "صافي المصروفات (استحقاق)"
 
-msgid "Expenses by category (expense lines)"
-msgstr "المصروفات حسب التصنيف (بنود المصروف)"
+msgid "Expenses by category (from expense lines)"
+msgstr "المصروفات حسب التصنيف (من بنود المصروف)"
 
-msgid "Inventory as of the end date"
-msgstr "المخزون حتى تاريخ النهاية"
+msgid "Total of the expense lines above"
+msgstr "مجموع بنود المصروفات أعلاه"
+
+msgid "This expense-line total is before adjustment increases and decreases and may differ from net expenses above."
+msgstr "مجموع بنود المصروفات هذا قبل تعديلات الزيادة والنقصان وقد يختلف عن صافي المصروفات أعلاه."
+
+msgid "Stock Consumed"
+msgstr "المخزون المستهلك"
+
+msgid "not included in expenses above"
+msgstr "غير مشمول في المصروفات أعلاه"
+
+msgid "Consumed from stock during the period (at carried cost)"
+msgstr "المستهلك من المخزون خلال الفترة (بالتكلفة المحمولة)"
+
+#, python-format
+msgid "Inventory as of %(as_of)s"
+msgstr "المخزون حتى %(as_of)s"
 
 msgid "what the project owes others"
 msgstr "ما يدينه المشروع للغير"
 
-msgid "Total liabilities as of the end date"
-msgstr "إجمالي الالتزامات حتى تاريخ النهاية"
+#, python-format
+msgid "Total liabilities as of %(as_of)s"
+msgstr "إجمالي الالتزامات حتى %(as_of)s"
 
 msgid "Total Receivables"
 msgstr "إجمالي الاستحقاقات"
@@ -9239,20 +9304,25 @@ msgstr "إجمالي الاستحقاقات"
 msgid "what the project is owed by others"
 msgstr "ما يستحقه المشروع لدى الغير"
 
-msgid "Total receivables as of the end date"
-msgstr "إجمالي الاستحقاقات حتى تاريخ النهاية"
+#, python-format
+msgid "Total receivables as of %(as_of)s"
+msgstr "إجمالي الاستحقاقات حتى %(as_of)s"
 
 msgid "Cash Balance"
 msgstr "الرصيد النقدي"
 
-msgid "Cash as of the end date"
-msgstr "النقد حتى تاريخ النهاية"
+#, python-format
+msgid "Cash as of %(as_of)s"
+msgstr "النقد حتى %(as_of)s"
+
+msgid "no end date"
+msgstr "بدون تاريخ نهاية"
 
 msgid "Sales, purchases, expenses, inventory, liabilities, receivables and cash for the selected range."
 msgstr "المبيعات والمشتريات والمصروفات والمخزون والالتزامات والاستحقاقات والنقد في النطاق المختار."
 
-msgid "Note: the sum of the operations shown in a drill-down list may differ slightly from the net amount above when adjustments or reversals dated inside the period belong to earlier operations."
-msgstr "ملحوظة: قد يختلف مجموع العمليات الظاهرة في صفحة التفصيل قليلا عن المبلغ الصافي أعلاه عندما تقع تعديلات أو قيود عكسية مؤرخة داخل الفترة على عمليات سابقة عليها."
+msgid "Note: the sum of the operations shown in a drill-down list may differ slightly from a net amount above when adjustments or reversals dated inside the period belong to earlier operations."
+msgstr "ملحوظة: قد يختلف مجموع العمليات الظاهرة في صفحة التفصيل قليلا عن مبلغ صافٍ أعلاه عندما تقع تعديلات أو قيود عكسية مؤرخة داخل الفترة على عمليات سابقة عليها."
 
 #: apps/app_operation/templates/app_operation/operation_list.html:229
 #: apps/app_operation/templates/app_operation/operation_list.html:230

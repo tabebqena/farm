@@ -36,7 +36,7 @@
     <div class="col-6 col-lg-3">
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body">
-          <div class="small text-muted text-uppercase fw-bold mb-1">{% trans 'Current Balance' %}</div>
+          <div class="small text-muted text-uppercase fw-bold mb-1">{% if balance_as_of %}{% trans 'Balance as of' %} {{ balance_as_of|date:"Y-m-d" }}{% else %}{% trans 'Current Balance' %}{% endif %}</div>
           <div class="fw-bold fs-4 {% if current_balance < 0 %}text-danger{% else %}text-success{% endif %}">
             {{ current_balance|money }}
           </div>

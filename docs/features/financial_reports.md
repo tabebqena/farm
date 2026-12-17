@@ -306,9 +306,15 @@ what are we owed, and what cash do we have?*
   adjusted totals and a net `PURCHASE_PAYMENT` cash line.
 - **Expenses (accrual):** `EXPENSE_ISSUANCE` / `EXPENSE_ADJUSTMENT_INCREASE`
   (source side) **−** `EXPENSE_ADJUSTMENT_DECREASE` (target side), with a
-  by-category breakdown from `ExpenseLine` rows and a net
-  `EXPENSE_PAYMENT` cash line. Feed consumption is a stock event, not an
-  expense row here (see R5b / the future standard income statement).
+  by-category breakdown from `ExpenseLine` rows (labelled as from expense
+  lines, with its own subtotal — it is before adjustments and may differ
+  from net expenses) and a net `EXPENSE_PAYMENT` cash line.
+- **Stock consumed (informational):** the value of stock consumed in
+  `[start, end]` at carried cost (`CONSUMPTION` active movement lines ×
+  `Product.unit_price`, the same helper as the R13 pool component). Shown
+  on its own card, explicitly **not included in expenses** — consumption is
+  a stock event with no ledger rows (see R5b for the stock-inclusive
+  result). Capital valuations are not allocated to the consumed portion.
 - **Inventory / payables / receivables / cash (balances):** `inventory_value`
   as of `end`; `Entity.payables_at` / `receivables_at` as of `end`, each
   partitioned into economic components (suppliers, expenses due, purchases
@@ -317,14 +323,25 @@ what are we owed, and what cash do we have?*
   same as-of buckets so components always sum to the model totals; cash is
   `balance_at(end)`.
 - **Guidance & drill-downs:** an explanation block heads the page (accrual
-  headline vs cash companion; balances as of the end date). Sales /
-  purchases / expenses headings link to the entity operations list preset
-  with `types=SALE|PURCHASE|EXPENSE` and the same `date_from`/`date_to`;
-  cash lines link to the payment-transactions page preset with `type=` and
-  the same `start`/`end` (that page accepts the optional range). A footnote
-  warns that drill-down operation sums can differ slightly from the net
-  card amount when adjustments/reversals dated in range belong to earlier
-  operations.
+  headline vs **net** cash companion; balances as of the concrete date shown
+  on each card — the block prints with the page) and states that
+  sales − purchases − expenses is **not profit** (purchases still in stock
+  are counted in purchases; consumed stock is shown separately), linking to
+  Current Profit & Loss with the same range. Sales / purchases / expenses
+  headings link to the entity operations list preset with
+  `types=SALE|PURCHASE|EXPENSE` and the same `date_from`/`date_to`; cash
+  lines link to the payment-transactions page preset with `type=` and the
+  same `start`/`end` (that page accepts the optional range, and its balance
+  card then shows the balance as of `end`). The Cash Balance link carries
+  the same range. Balance links (inventory / payables / receivables) pass
+  `?as_of=<end>` when the range end is in the past, so the destination shows
+  the same date's snapshot: payables/receivables lists bound rows to
+  `date ≤ as_of` exactly like `payables_at`/`receivables_at`, and the stock
+  page renders a read-only as‑of snapshot (write actions hidden). The
+  consumption card links to Stock History filtered to outbound
+  `CONSUMPTION` lines in range. A note in the guidance block warns that
+  drill-down operation sums can differ slightly from the net card amount
+  when adjustments/reversals dated in range belong to earlier operations.
 - **Status:** implemented — `app_report.reporting.basic_numbers` +
   `BasicNumbersView` (`reports/<entity_pk>/basic-numbers/`), first card on
   the report hub for projects.
@@ -403,7 +420,7 @@ what are we owed, and what cash do we have?*
 | Currency | `settings.CURRENCY_SYMBOL` on every page |
 | Navigation | entries for payment transactions, payables, receivables, stock (project), and Reports (hub + four statements) |
 | Report hub | `reports/<int:entity_pk>/` — cards for the available statements (project: all four + Current Profit & Loss; person: Cash Flow + Equity) plus the operational pages |
-| Basic Numbers page | `reports/<int:entity_pk>/basic-numbers/` — guidance block, then Total Sales / Total Purchases / Total Expenses (accrual net + cash companion, preset-filtered operation/payment drill-down links), Inventory Value, Total Liabilities, Total Receivables, Cash Balance |
+| Basic Numbers page | `reports/<int:entity_pk>/basic-numbers/` — guidance block (prints; incl. "not profit" note + Current Profit & Loss link), then Total Sales / Total Purchases / Total Expenses (accrual net + **net** cash companion, preset-filtered operation/payment drill-down links; by-nature/by-category breakdowns below the cash line with subtotals and may-differ notes), Stock Consumed (informational, not in expenses), Inventory Value, Total Liabilities, Total Receivables, Cash Balance (balances labelled with the concrete as‑of date; balance drill‑downs pass `?as_of=` for a past range end) |
 | Income Statement page | `reports/<int:entity_pk>/income-statement/` — Revenue / Costs & Expenses / Net Profit with `?start=`/`?end=` date-range inputs (plus presets) and a link to Current Profit & Loss |
 | Current Profit & Loss page | `reports/<int:entity_pk>/current-result/` — Realized profit/loss, Change in stock value, **Current profit incl. unsold stock** for the selected range, then the since-project-start result, with `?start=`/`?end=` date-range inputs (plus presets) |
 | Sold-Animal Profitability page | `reports/<int:entity_pk>/sold-animal-profitability/` — consumed/expense pool, cost per animal, sold vs retained share, per-sale and per-animal primary and adjusted profit, with `?start=`/`?end=` date-range inputs (plus presets) |
@@ -439,7 +456,7 @@ what are we owed, and what cash do we have?*
 
 **R13 sold-animal profitability:** scope all-time or `[start, end]` · sold animal sale lines (active, project as seller) · revenue = adjusted sale unit price × heads · cost = carried unit price × heads · consumption pool = active consumption lines × carried cost · expense pool = reversal-aware expense transactions · population = heads present in scope · equal rate = pool ÷ population · sold share = rate × sold heads · adjusted = primary − sold share · retained share = pool − sold share · project only · zero population yields rate 0
 
-**R14 basic numbers:** accrual flows (sales/purchases/expenses) = gross issuance + adjustment increases − adjustment decreases, reversal-aware signed sums in `[start, end]`, decreases summed on the reversed side · companion cash lines = net plain payment-type cash in range · balances as of `end` = `inventory_value`, `payables_at`/`receivables_at` partitioned into components summing to the totals, `balance_at` · project only · drill-down links preset operation/payment filters to the same range
+**R14 basic numbers:** accrual flows (sales/purchases/expenses) = gross issuance + adjustment increases − adjustment decreases, reversal-aware signed sums in `[start, end]`, decreases summed on the reversed side · companion cash lines = **net** plain payment-type cash in range · informational stock-consumed line = active `CONSUMPTION` lines × carried cost in range (never added to expenses) · balances as of `end` = `inventory_value`, `payables_at`/`receivables_at` partitioned into components summing to the totals, `balance_at` · project only · drill-down links preset operation/payment filters to the same range · balance drill-downs pass `?as_of=<end>` for a past end (payables/receivables lists and the read-only stock snapshot bound to that date) · guidance states sales − purchases − expenses is not profit
 
 ---
 
@@ -456,4 +473,4 @@ what are we owed, and what cash do we have?*
 | P&L reversal invariance | consumption create/reverse tests (`test_consumption_*` — consumption does not change `profit_loss`) | R5 |
 | P&L date-range scope | `apps/app_report/tests.py` (`test_date_range_bounds_are_inclusive`) | R5 |
 | Sold-animal profitability | `SoldAnimalProfitabilityReportingTest` (equal-share pool incl. expenses, date-range scope, reversed sale/consumption/expense, zero population), `SoldAnimalProfitabilityViewTest` (render, default all-time, range scope, invalid range fallback, person 403, hub link, auth) | R13 |
-| Basic numbers | `BasicNumbersReportingTest` (accrual gross/increase/decrease/net + cash companions incl. reversal netting, range-vs-balance dates, obligation components reconciling to model totals, inventory/purchases by nature, expenses by category), `BasicNumbersViewTest` (render + guidance, preset operation-filter link applied by the list view, payment-page date range, person 403, hub link, auth) | R14 |
+| Basic numbers | `BasicNumbersReportingTest` (accrual gross/increase/decrease/net + cash companions incl. reversal netting, range-vs-balance dates, obligation components reconciling to model totals, inventory/purchases by nature, expenses by category, breakdown subtotals, consumption line separate from expenses incl. range/reversal scope), `BasicNumbersViewTest` (render + guidance incl. not-profit/consumption/as‑of labels, `?as_of=` balance drill-down links, consumption stock-history link, preset operation-filter link applied by the list view, payment-page date range, person 403, hub link, auth), `EntityPayablesViewTests`/`EntityReceivablesViewTests` (`?as_of=` snapshot incl. reversed-after-as‑of), `EntityTransactionsViewTests` (balance card as of `end`), stock-detail tests (`?as_of=` read-only snapshot, invalid/future fallback) | R14 |

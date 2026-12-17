@@ -15,6 +15,43 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-17 — Basic Numbers clarity: consumption line + as-of drill-downs (2.10.0)
+
+### Added
+- **Stock Consumed card** on the Basic Numbers page (`basic_numbers` in
+  `apps/app_report/reporting.py`, same carried-cost computation as the
+  sold-animal pool): the value of stock consumed in the selected period,
+  shown separately and explicitly **not** included in expenses, with a
+  drill-down to Stock History filtered to outbound consumption lines.
+- **`?as_of=YYYY-MM-DD` snapshots** on the drill-down destinations:
+  payables/receivables lists (`_build_obligation_transactions` now bounds
+  rows to `date ≤ as_of` with post-as-of reversals still counted, matching
+  `payables_at`/`receivables_at`), the stock page (read-only historical
+  snapshot — banner, write actions hidden — invalid/future dates fall back
+  to live stock), and the payment-transactions page balance card (shows
+  the balance as of `end` when `end` is given).
+
+### Changed
+- Basic Numbers guidance rewritten and now prints with the page: states
+  sales − purchases − expenses is **not profit** (with a Current Profit &
+  Loss link at the same range), explains the drill-down-may-differ note up
+  front, and labels cash companions as **net**. Balance cards show the
+  concrete as-of date; flow cards show the selected period. Purchases-by-
+  nature / expenses-by-category breakdowns moved below the cash lines,
+  relabelled with their basis, and given subtotals plus may-differ notes.
+  The Cash Balance link now carries the period range, and balance
+  drill-downs pass `?as_of=` for a past range end so destinations show the
+  same date as the figure (previously they silently switched to today).
+- Arabic catalog: translations for the new strings, plus the four
+  still-unpaid-tab strings missed in 2.9.0 (`i18n_audit --strict` green
+  again); spec `docs/features/financial_reports.md` §3.9/§7/§8 updated.
+- Covered by new cases in `BasicNumbersReportingTest` /
+  `BasicNumbersViewTest`, `EntityTransactionsViewTests`,
+  `EntityPayablesViewTests`, `EntityReceivablesViewTests`, and the
+  stock-detail view tests.
+
+---
+
 ## 2026-12-17 — Still-unpaid tabs on entity payables/receivables (2.9.0)
 
 ### Added

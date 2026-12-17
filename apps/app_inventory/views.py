@@ -66,10 +66,26 @@ def _build_consume_raw_post(quantity, unit_price, description, product):
 
 
 class StockDetailView(View):
-    """Display the physical stock portfolio for an entity."""
+    """Display the physical stock portfolio for an entity.
 
-    def _present_products_qs(self, entity, search_query, template_id=None):
-        """Physically present products (movement quantity > 0 as of today),
+    Live (today) by default; ``?as_of=YYYY-MM-DD`` renders a read-only
+    historical snapshot (used by the Basic Numbers drill-down for a past
+    range end). Invalid or future dates fall back to today.
+    """
+
+    def _effective_as_of(self, raw_as_of):
+        """Parse the ``?as_of=`` snapshot date, clamped to today."""
+        today = today_date.today()
+        if not raw_as_of:
+            return today
+        try:
+            parsed = today_date.fromisoformat(raw_as_of.strip())
+        except ValueError:
+            return today
+        return parsed if parsed <= today else today
+
+    def _present_products_qs(self, entity, search_query, template_id=None, as_of=None):
+        """Physically present products (movement quantity > 0 as of *as_of*),
         optionally filtered by *template_id* and *search_query*, ordered for
         display.
 
@@ -81,7 +97,7 @@ class StockDetailView(View):
 
         from apps.app_inventory.stock import portfolio_queryset
 
-        qs = portfolio_queryset(entity, as_of=today_date.today())
+        qs = portfolio_queryset(entity, as_of=as_of or today_date.today())
         if template_id:
             qs = qs.filter(product_template_id=template_id)
         if search_query:
@@ -106,7 +122,7 @@ class StockDetailView(View):
             return None, None
         return template.pk, template
 
-    def _filter_templates(self, entity):
+    def _filter_templates(self, entity, as_of=None):
         """Templates that currently have physically present stock.
 
         Only these are offered in the filter button — selecting a template
@@ -115,7 +131,7 @@ class StockDetailView(View):
         from apps.app_inventory.stock import portfolio_queryset
 
         present_template_ids = (
-            portfolio_queryset(entity, as_of=today_date.today())
+            portfolio_queryset(entity, as_of=as_of or today_date.today())
             .values_list("product_template_id", flat=True)
             .distinct()
         )
@@ -124,11 +140,11 @@ class StockDetailView(View):
             .order_by("nature", "sub_category", "name")
         )
 
-    def _obligated_outbound_qty(self, entity):
+    def _obligated_outbound_qty(self, entity, as_of=None):
         """Obligated outbound — aggregate warning only (not per-product metric)."""
         from apps.app_inventory.stock import obligated_outbound_qty
 
-        return obligated_outbound_qty(entity, as_of=today_date.today())
+        return obligated_outbound_qty(entity, as_of=as_of or today_date.today())
 
     def get(self, request, *args, **kwargs):
         """Render the physical stock portfolio for an entity."""
@@ -137,11 +153,15 @@ class StockDetailView(View):
             Entity, pk=entity_pk, error_message=_("Entity not found or has been deleted.")
         )
 
+        as_of = self._effective_as_of(request.GET.get("as_of", "").strip())
+        is_historical_stock = as_of < today_date.today()
         search_query = request.GET.get("q", "").strip()
         template_id, selected_template = self._selected_template(
             entity, request.GET.get("template", "").strip()
         )
-        products_qs = self._present_products_qs(entity, search_query, template_id)
+        products_qs = self._present_products_qs(
+            entity, search_query, template_id, as_of=as_of
+        )
 
         # Keep every non-page parameter on the pagination links (search +
         # template filter), without duplicating ``page``.
@@ -158,13 +178,15 @@ class StockDetailView(View):
             "app_inventory/stock_detail.html",
             {
                 "entity": entity,
+                "stock_as_of": as_of,
+                "is_historical_stock": is_historical_stock,
                 "physically_present_products": physically_present_products,
-                "obligated_outbound_qty": self._obligated_outbound_qty(entity),
+                "obligated_outbound_qty": self._obligated_outbound_qty(entity, as_of=as_of),
                 "products": page_obj.object_list,
                 "page_obj": page_obj,
                 "paginator": paginator,
                 "search_query": search_query,
-                "templates": self._filter_templates(entity),
+                "templates": self._filter_templates(entity, as_of=as_of),
                 "selected_template": selected_template,
                 "filter_query": filter_params.urlencode(),
             },

@@ -85,6 +85,30 @@ def _inject_funds(entity, amount, officer):
     ).save()
 
 
+def _backdate_starts(*entities):
+    """Move entities' entry floors into the past so dated rows can be seeded."""
+    past = timezone.make_aware(
+        datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
+    )
+    for entity in entities:
+        entity.start_date = past
+        entity.save()
+
+
+def _direct_tx(source, target, tx_type, amount, officer, when, document):
+    """Create one ledger row dated *when* (for as-of snapshot tests)."""
+    return Transaction.objects.create(
+        source=source,
+        target=target,
+        type=tx_type,
+        amount=amount,
+        officer=officer,
+        description="dated test tx",
+        date=when,
+        document=document,
+    )
+
+
 # =============================================================================
 # Transaction Auto-Creation Tests (via Operations)
 # =============================================================================
@@ -635,6 +659,29 @@ class EntityTransactionsViewTests(TestCase):
         self.assertEqual(response.context["total_outgoing"], Decimal("200.00"))
         self.assertEqual(response.context["current_balance"], Decimal("800.00"))
 
+    def test_end_date_sets_balance_as_of(self):
+        """?end= makes the balance card the balance as of that date."""
+        self._login()
+        funder = _make_entity("Funder Person", EntityType.PERSON)
+        _backdate_starts(self.entity, funder)
+        yesterday = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=1), datetime.min.time())
+        )
+        _direct_tx(funder, self.entity, TransactionType.CASH_INJECTION_PAYMENT,
+                   Decimal("1000.00"), self.officer, yesterday, self.entity)
+        _direct_tx(funder, self.entity, TransactionType.CASH_INJECTION_PAYMENT,
+                   Decimal("200.00"), self.officer, timezone.now(), self.entity)
+
+        response = self.client.get(self._url(), {"end": yesterday.date().isoformat()})
+        self.assertEqual(response.context["balance_as_of"], yesterday.date())
+        self.assertEqual(response.context["current_balance"], Decimal("1000.00"))
+        self.assertEqual(response.context["total_incoming"], Decimal("1000.00"))
+        self.assertContains(response, f"Balance as of {yesterday.date().isoformat()}")
+
+        response = self.client.get(self._url())
+        self.assertIsNone(response.context["balance_as_of"])
+        self.assertEqual(response.context["current_balance"], Decimal("1200.00"))
+
     def test_transactions_for_other_entities_are_excluded(self):
         """Only transactions where the entity is source or target are listed."""
         self._login()
@@ -864,6 +911,41 @@ class EntityPayablesViewTests(TestCase):
 
         self.assertEqual(response.context["total_increase"], Decimal("500.00"))
         self.assertEqual(response.context["total_decrease"], Decimal("200.00"))
+        self.assertEqual(response.context["current_obligation"], Decimal("300.00"))
+
+    def test_as_of_snapshot_excludes_later_rows_and_counts_reversed_after(self):
+        """?as_of= matches payables_at(as_of): later rows out, rows reversed
+        after as_of still in; invalid dates fall back to today."""
+        self._login()
+        _backdate_starts(self.entity, self.vendor)
+        yesterday = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=1), datetime.min.time())
+        )
+        old_tx = _direct_tx(self.entity, self.vendor, TransactionType.PURCHASE_ISSUANCE,
+                            Decimal("500.00"), self.officer, yesterday, self.entity)
+        _direct_tx(self.entity, self.vendor, TransactionType.PURCHASE_ISSUANCE,
+                   Decimal("300.00"), self.officer, timezone.now(), self.entity)
+
+        response = self.client.get(self._url(), {"as_of": yesterday.date().isoformat()})
+        self.assertEqual(response.context["obligation_as_of"], yesterday.date())
+        self.assertTrue(response.context["is_as_of_past"])
+        self.assertEqual(response.context["current_obligation"], Decimal("500.00"))
+        self.assertEqual(len(response.context["transactions"]), 1)
+        self.assertContains(response, f"Payables as of {yesterday.date().isoformat()}")
+
+        # Reversed today: still counted at yesterday, excluded today — and the
+        # ?as_of= rides along on the tab/pagination links.
+        old_tx.reverse(officer=self.officer, reason="as_of test")
+        response = self.client.get(self._url(), {"as_of": yesterday.date().isoformat()})
+        self.assertEqual(response.context["current_obligation"], Decimal("500.00"))
+        self.assertContains(response, f"?view=all&amp;as_of={yesterday.date().isoformat()}")
+
+        response = self.client.get(self._url())
+        self.assertEqual(response.context["current_obligation"], Decimal("300.00"))
+        self.assertFalse(response.context["is_as_of_past"])
+
+        response = self.client.get(self._url(), {"as_of": "not-a-date"})
+        self.assertEqual(response.context["obligation_as_of"], date.today())
         self.assertEqual(response.context["current_obligation"], Decimal("300.00"))
 
     def test_non_payable_transactions_are_excluded(self):
@@ -1121,6 +1203,27 @@ class EntityReceivablesViewTests(TestCase):
         self.assertEqual(response.context["total_increase"], Decimal("500.00"))
         self.assertEqual(response.context["total_decrease"], Decimal("200.00"))
         self.assertEqual(response.context["current_obligation"], Decimal("300.00"))
+
+    def test_as_of_snapshot_excludes_later_rows(self):
+        """?as_of= matches receivables_at(as_of)."""
+        self._login()
+        client_entity = _make_entity("Receivables Client", EntityType.PERSON)
+        client_entity.is_client = True
+        _backdate_starts(self.entity, client_entity)
+        yesterday = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=1), datetime.min.time())
+        )
+        _direct_tx(client_entity, self.entity, TransactionType.SALE_ISSUANCE,
+                   Decimal("400.00"), self.officer, yesterday, self.entity)
+        _direct_tx(client_entity, self.entity, TransactionType.SALE_ISSUANCE,
+                   Decimal("100.00"), self.officer, timezone.now(), self.entity)
+
+        response = self.client.get(self._url(), {"as_of": yesterday.date().isoformat()})
+        self.assertEqual(response.context["current_obligation"], Decimal("400.00"))
+        self.assertContains(response, f"Receivables as of {yesterday.date().isoformat()}")
+
+        response = self.client.get(self._url())
+        self.assertEqual(response.context["current_obligation"], Decimal("500.00"))
 
     def test_non_receivable_transactions_are_excluded(self):
         """CAPITAL_GAIN_PAYMENT (not a receivable) must be excluded."""

@@ -167,8 +167,10 @@ class BasicNumbersView(_ReportBaseView):
             )
             return f"{base}?{urlencode(params)}"
 
-        def cash_url(tx_type):
-            params = {"type": tx_type}
+        def cash_url(tx_type=None):
+            params = {}
+            if tx_type is not None:
+                params["type"] = tx_type
             if start is not None:
                 params["start"] = start.isoformat()
             if end is not None:
@@ -176,6 +178,27 @@ class BasicNumbersView(_ReportBaseView):
             base = reverse(
                 "entity_payment_transactions_list", args=[entity.pk]
             )
+            return f"{base}?{urlencode(params)}" if params else base
+
+        def as_of_url(name):
+            """Balance drill-down honoring the card's as-of date.
+
+            The balance cards are as of ``end`` (else today); a past ``end``
+            is passed as ``?as_of=`` so the destination page shows the same
+            date's snapshot instead of silently switching to today.
+            """
+            base = reverse(name, args=[entity.pk])
+            if end is not None and end < date.today():
+                return f"{base}?as_of={end.isoformat()}"
+            return base
+
+        def consumption_url():
+            params = {"direction": "out", "op_type": "CONSUMPTION"}
+            if start is not None:
+                params["from"] = start.isoformat()
+            if end is not None:
+                params["to"] = end.isoformat()
+            base = reverse("stock_history", args=[entity.pk])
             return f"{base}?{urlencode(params)}"
 
         return {
@@ -185,14 +208,11 @@ class BasicNumbersView(_ReportBaseView):
             "sales_cash": cash_url("SALE_COLLECTION"),
             "purchases_cash": cash_url("PURCHASE_PAYMENT"),
             "expenses_cash": cash_url("EXPENSE_PAYMENT"),
-            "inventory": reverse("stock_detail", args=[entity.pk]),
-            "payables": reverse("entity_payables_list", args=[entity.pk]),
-            "receivables": reverse(
-                "entity_receivables_list", args=[entity.pk]
-            ),
-            "cash": reverse(
-                "entity_payment_transactions_list", args=[entity.pk]
-            ),
+            "consumption": consumption_url(),
+            "inventory": as_of_url("stock_detail"),
+            "payables": as_of_url("entity_payables_list"),
+            "receivables": as_of_url("entity_receivables_list"),
+            "cash": cash_url(),
         }
 
 

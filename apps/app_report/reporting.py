@@ -704,6 +704,10 @@ def _equity_compute(entity, start=None, end=None):
 #   received / paid in the same range). Adjustment-decrease rows are recorded
 #   against the operation direction (the counterparty pays), so their sums are
 #   taken from the opposite side of the entity.
+# * ``consumption`` is an informational *flow* in ``[start, end]``: the value
+#   of stock consumed in the period at carried cost. It is deliberately NOT
+#   part of ``expenses`` (consumption is a stock event with no ledger rows);
+#   the template shows it separately so it cannot be mistaken for an expense.
 # * ``inventory`` / ``payables`` / ``receivables`` / ``cash`` are *balances*
 #   as of ``end`` (else today); ``start`` does not affect them. The payables /
 #   receivables totals are ``Entity.payables_at`` / ``receivables_at`` and the
@@ -1054,6 +1058,9 @@ def _basic_numbers_compute(entity, start=None, end=None):
         cash_key="cash_paid",
     )
     purchases["by_nature"] = _purchases_by_nature(entity, start, end)
+    purchases["by_nature_total"] = _money(
+        sum((row["value"] for row in purchases["by_nature"]), Decimal("0.00"))
+    )
     expenses = _accrual_flow(
         entity,
         tx_valid,
@@ -1068,11 +1075,18 @@ def _basic_numbers_compute(entity, start=None, end=None):
         cash_key="cash_paid",
     )
     expenses["by_category"] = _expenses_by_category(entity, start, end)
+    expenses["by_category_total"] = _money(
+        sum((row["value"] for row in expenses["by_category"]), Decimal("0.00"))
+    )
+    # Informational only — consumption has no ledger rows, so it is kept out
+    # of the expenses flow above (same computation as the R13 pool component).
+    consumption = _money(_consumption_total(entity, start, end))
 
     return {
         "sales": sales,
         "purchases": purchases,
         "expenses": expenses,
+        "consumption": consumption,
         "inventory": {
             "total": _money(inventory_value(entity, as_of)),
             "by_nature": _inventory_by_nature(entity, as_of),

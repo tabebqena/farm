@@ -1146,10 +1146,88 @@ class BasicNumbersReportingTest(ReportBaseTestCase):
         self.assertEqual(len(by_nature), 1)
         self.assertEqual(by_nature[0]["nature"], ProductTemplate.Nature.ANIMAL)
         self.assertEqual(by_nature[0]["value"], Decimal("100.00"))
+        self.assertEqual(stmt["purchases"]["by_nature_total"], Decimal("100.00"))
         by_category = stmt["expenses"]["by_category"]
         self.assertEqual(len(by_category), 1)
         self.assertEqual(by_category[0]["label"], "Basic Vet Category")
         self.assertEqual(by_category[0]["value"], Decimal("20.00"))
+        self.assertEqual(stmt["expenses"]["by_category_total"], Decimal("20.00"))
+
+    def _seed_consumption(self, line_date, quantity="40.00", unit_price=Decimal("2.50")):
+        """Feed purchase + consumption lines for the project; return the line."""
+        system = Entity.create(EntityType.SYSTEM)
+        template = ProductTemplate.objects.create(
+            name="Basic Feed",
+            nature=ProductTemplate.Nature.FEED,
+            tracking_mode=ProductTemplate.TrackingMode.COMMODITY,
+            default_unit="Kg",
+        )
+        product = make_product(
+            template, unit_price=unit_price, quantity=int(Decimal(quantity)),
+            entity=self.project,
+        )
+        Stakeholder.objects.create(
+            parent=self.project, target=self.vendor, active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        purchase = make_operation(
+            self.project, self.vendor, self.officer,
+            PurchaseOperation, OperationType.PURCHASE,
+            amount=Decimal(quantity) * unit_price,
+        )
+        purchase_item = make_invoice_item(purchase, template, Decimal(quantity), unit_price)
+        product.invoice_items.add(purchase_item)
+        InventoryMovementLine.objects.create(
+            operation=purchase, invoice_item=purchase_item, product=product,
+            quantity=Decimal(quantity), date=line_date, officer=self.officer,
+        )
+        consumption_op = make_operation(
+            self.project, system, self.officer,
+            ConsumptionOperation, OperationType.CONSUMPTION,
+            amount=Decimal(quantity) * unit_price,
+        )
+        consumption_item = make_invoice_item(
+            consumption_op, template, Decimal(quantity), unit_price
+        )
+        product.invoice_items.add(consumption_item)
+        return InventoryMovementLine.objects.create(
+            operation=consumption_op, invoice_item=consumption_item, product=product,
+            quantity=Decimal(quantity), date=line_date, officer=self.officer,
+        )
+
+    def test_consumption_reported_separately_from_expenses(self):
+        self._seed_consumption(date.today())
+        self._tx(self.project, self.world, TransactionType.EXPENSE_ISSUANCE, "20.00")
+
+        stmt = reporting.basic_numbers(self.project)
+
+        self.assertEqual(stmt["consumption"], Decimal("100.00"))
+        # Consumption is informational: it must not inflate net expenses.
+        self.assertEqual(stmt["expenses"]["net"], Decimal("20.00"))
+
+    def test_consumption_respects_range_and_reversal(self):
+        past_start = timezone.make_aware(
+            datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
+        )
+        self.project.start_date = past_start
+        self.project.save()
+        self.vendor.start_date = past_start
+        self.vendor.save()
+        yesterday = date.today() - timedelta(days=1)
+        line = self._seed_consumption(yesterday)
+
+        self.assertEqual(
+            reporting.basic_numbers(self.project, start=date.today())["consumption"],
+            Decimal("0.00"),
+        )
+        self.assertEqual(
+            reporting.basic_numbers(self.project)["consumption"], Decimal("100.00")
+        )
+
+        line.reverse(officer=self.officer)
+        self.assertEqual(
+            reporting.basic_numbers(self.project)["consumption"], Decimal("0.00")
+        )
 
 
 class BasicNumbersViewTest(ReportBaseTestCase):
@@ -1175,6 +1253,32 @@ class BasicNumbersViewTest(ReportBaseTestCase):
         self.assertIn(f"date_to={today}", links["sales_operations"])
         self.assertIn("type=SALE_COLLECTION", links["sales_cash"])
         self.assertIn(f"start={today}", links["sales_cash"])
+
+    def test_page_shows_consumption_not_profit_and_asof_drilldowns(self):
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        resp = self.client.get(
+            reverse("basic_numbers", args=[self.project.pk]), {"end": yesterday}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Stock Consumed")
+        self.assertContains(resp, "not included in expenses above")
+        self.assertContains(resp, "Net cash received during the period")
+        self.assertContains(resp, "is not profit")
+        self.assertContains(resp, f"Inventory as of {yesterday}")
+        self.assertContains(resp, f"Total liabilities as of {yesterday}")
+        self.assertContains(resp, f"Cash as of {yesterday}")
+        self.assertContains(resp, reverse("current_result", args=[self.project.pk]))
+
+        links = resp.context["links"]
+        # Balance drill-downs honor the as-of date instead of jumping to today.
+        self.assertIn(f"as_of={yesterday}", links["inventory"])
+        self.assertIn(f"as_of={yesterday}", links["payables"])
+        self.assertIn(f"as_of={yesterday}", links["receivables"])
+        # The cash drill-down carries the period bounds.
+        self.assertIn(f"end={yesterday}", links["cash"])
+        # Consumption drills down to the stock history (outbound consumption).
+        self.assertIn("op_type=CONSUMPTION", links["consumption"])
+        self.assertIn(f"to={yesterday}", links["consumption"])
 
     def test_operations_link_applies_type_and_date_filters(self):
         today = date.today().isoformat()

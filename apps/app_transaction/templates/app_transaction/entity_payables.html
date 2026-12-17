@@ -36,7 +36,7 @@
     <div class="col-6 col-lg-3">
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body">
-          <div class="small text-muted text-uppercase fw-bold mb-1">{% trans 'Current Payables' %}</div>
+          <div class="small text-muted text-uppercase fw-bold mb-1">{% if is_as_of_past %}{% trans 'Payables as of' %} {{ obligation_as_of|date:"Y-m-d" }}{% else %}{% trans 'Current Payables' %}{% endif %}</div>
           <div class="fw-bold fs-4 {% if current_obligation > 0 %}text-danger{% else %}text-success{% endif %}">
             {{ current_obligation|money }}
           </div>
@@ -75,10 +75,10 @@
       <h5 class="mb-0 fw-bold"><i class="bi bi-receipt me-2"></i>{% trans 'Payables Transactions' %}</h5>
       <ul class="nav nav-pills">
         <li class="nav-item">
-          <a class="nav-link py-1 px-3{% if obligation_view != 'outstanding' %} active{% endif %}" href="?view=all"{% if obligation_view != 'outstanding' %} aria-current="page"{% endif %}>{% trans 'All' %}</a>
+          <a class="nav-link py-1 px-3{% if obligation_view != 'outstanding' %} active{% endif %}" href="?view=all{{ as_of_query }}"{% if obligation_view != 'outstanding' %} aria-current="page"{% endif %}>{% trans 'All' %}</a>
         </li>
         <li class="nav-item">
-          <a class="nav-link py-1 px-3{% if obligation_view == 'outstanding' %} active{% endif %}" href="?view=outstanding"{% if obligation_view == 'outstanding' %} aria-current="page"{% endif %}>{% trans 'Still unpaid' %}</a>
+          <a class="nav-link py-1 px-3{% if obligation_view == 'outstanding' %} active{% endif %}" href="?view=outstanding{{ as_of_query }}"{% if obligation_view == 'outstanding' %} aria-current="page"{% endif %}>{% trans 'Still unpaid' %}</a>
         </li>
       </ul>
       <span class="badge bg-secondary">{{ transactions|length }}</span>

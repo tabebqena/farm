@@ -100,6 +100,7 @@ def _build_obligation_transactions(
     decrease_source_types,
     increase_target_types,
     decrease_target_types,
+    as_of=None,
 ):
     """
     Annotate the transactions that increase or decrease an entity's outstanding
@@ -115,7 +116,13 @@ def _build_obligation_transactions(
         i.e. the obligation is not yet fully paid/settled
 
     Returns a tuple ``(annotated_transactions, total_increase, total_decrease)``.
+
+    ``as_of`` (default today) bounds the rows exactly like
+    ``Entity.payables_at`` / ``receivables_at``: transactions dated after
+    ``as_of`` are excluded, and originals reversed after ``as_of`` still
+    count, so the totals reconcile with the model total at that date.
     """
+    as_of = as_of or date.today()
     transactions = (
         Transaction.objects.filter(
             Q(source=entity, type__in=increase_source_types + decrease_source_types)
@@ -129,14 +136,16 @@ def _build_obligation_transactions(
         .order_by("date", "pk")
     )
 
-    # Match Entity.payables_at()/receivables_at(): exclude transactions already
-    # reversed as of today (or reversed after today — still counted today) and
-    # exclude reversal (mirror) transactions — they are not obligations and
-    # their swapped source/target role would otherwise be miscounted.
+    # Match Entity.payables_at()/receivables_at(): only transactions dated on
+    # or before ``as_of``; exclude transactions already reversed as of that
+    # date (or reversed after it — still counted at ``as_of``) and exclude
+    # reversal (mirror) transactions — they are not obligations and their
+    # swapped source/target role would otherwise be miscounted.
     transactions = transactions.filter(
         reversal_of__isnull=True,
+        date__date__lte=as_of,
     ).filter(
-        Q(reversed_by__isnull=True) | Q(reversed_by__date__date__gt=date.today())
+        Q(reversed_by__isnull=True) | Q(reversed_by__date__date__gt=as_of)
     )
 
     def _classify(tx):
@@ -216,6 +225,7 @@ class EntityPaymentTransactionsView(View):
         # Optional inclusive date range (used by the Basic Numbers drill-down
         # cash links so the listed rows match the displayed cash total).
         # Unparseable bounds are ignored rather than failing the page.
+        end_date = None
         for param, lookup in (("start", "date__date__gte"), ("end", "date__date__lte")):
             raw = request.GET.get(param, "").strip()
             if not raw:
@@ -225,6 +235,8 @@ class EntityPaymentTransactionsView(View):
             except ValueError:
                 continue
             transactions = transactions.filter(**{lookup: bound})
+            if param == "end":
+                end_date = bound
 
         # Annotate each transaction with its direction relative to this entity
         # and compute a running balance (incoming increases, outgoing decreases).
@@ -263,7 +275,12 @@ class EntityPaymentTransactionsView(View):
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
             "total_incoming": total_incoming,
             "total_outgoing": total_outgoing,
-            "current_balance": entity.balance,
+            # With an explicit end date (e.g. a historical drill-down) the
+            # balance card shows the balance as of that date, not today's.
+            "current_balance": (
+                entity.balance_at(end_date) if end_date is not None else entity.balance
+            ),
+            "balance_as_of": end_date,
             "selected_type": selected_type,
         }
         return render(
@@ -297,6 +314,19 @@ class _ObligationListView(View):
             f"Entity loaded | entity_id={entity.id} | entity_type={entity.entity_type} | "
             f"entity_name={entity.name}"
         )
+
+        # Optional ?as_of=YYYY-MM-DD snapshot date (used by the Basic Numbers
+        # drill-down for a past range end). Invalid or future dates fall back
+        # to today rather than failing the page.
+        as_of = date.today()
+        raw_as_of = request.GET.get("as_of", "").strip()
+        if raw_as_of:
+            try:
+                parsed_as_of = date.fromisoformat(raw_as_of)
+            except ValueError:
+                parsed_as_of = None
+            if parsed_as_of is not None and parsed_as_of <= as_of:
+                as_of = parsed_as_of
 
         T = TransactionType
         if kind == "payables":
@@ -361,6 +391,7 @@ class _ObligationListView(View):
                 decrease_source_types,
                 increase_target_types,
                 decrease_target_types,
+                as_of=as_of,
             )
         )
 
@@ -401,6 +432,9 @@ class _ObligationListView(View):
             "total_increase": total_increase,
             "total_decrease": total_decrease,
             "current_obligation": total_increase - total_decrease,
+            "obligation_as_of": as_of,
+            "is_as_of_past": as_of < date.today(),
+            "as_of_query": f"&as_of={as_of.isoformat()}" if as_of < date.today() else "",
             "obligation_view": obligation_view,
             "total_transactions_count": len(annotated_transactions),
             "outstanding_transactions_count": len(outstanding_transactions),
