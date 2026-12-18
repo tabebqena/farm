@@ -150,6 +150,11 @@ class BalanceSheetReportingTest(ReportBaseTestCase):
         self.assertEqual(stmt["inventory"], Decimal("500.00"))
         self.assertEqual(stmt["assets"], stmt["cash"] + stmt["receivables"] + stmt["inventory"])
 
+    def test_balance_sheet_reports_its_as_of_date(self):
+        self.assertEqual(reporting.balance_sheet(self.project)["as_of"], date.today())
+        past = date.today() - timedelta(days=30)
+        self.assertEqual(reporting.balance_sheet(self.project, past)["as_of"], past)
+
 
 class CashFlowReportingTest(ReportBaseTestCase):
     def test_activity_split(self):
@@ -263,6 +268,36 @@ class IncomeStatementViewTest(ReportBaseTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIsNone(resp.context["start_date"])
 
+    def test_human_labels_and_drill_downs_apply_type_and_range(self):
+        self._tx(self.project, self.world, TransactionType.EXPENSE_ISSUANCE, "20.00")
+        start = date.today() - timedelta(days=30)
+        end = date.today()
+        resp = self.client.get(
+            reverse("income_statement", args=[self.project.pk]),
+            {"start": start.isoformat(), "end": end.isoformat()},
+        )
+        self.assertEqual(resp.status_code, 200)
+        # Human-readable type labels, not raw enum keys.
+        self.assertContains(resp, "Sale — obligation")
+        self.assertContains(resp, "Expense — obligation")
+        self.assertNotContains(resp, "sale_issuance")
+        # Accrual/realized basis is stated on the total and in the footnote.
+        self.assertContains(resp, "Net Profit / (Loss) (realized, accrual)")
+        self.assertContains(resp, "counted when they arise")
+        # Each line links to the operations behind it, same type + range.
+        self.assertContains(resp, "types=SALE")
+        self.assertContains(resp, "types=EXPENSE")
+        self.assertContains(resp, f"date_from={start.isoformat()}")
+        self.assertContains(resp, f"date_to={end.isoformat()}")
+
+    def test_print_header_keeps_title_outside_no_print(self):
+        resp = self.client.get(reverse("income_statement", args=[self.project.pk]))
+        self.assertEqual(resp.status_code, 200)
+        # The identifying header (title/entity/period) prints; only the
+        # controls carry no-print.
+        self.assertNotContains(resp, "pb-3 border-bottom no-print")
+        self.assertContains(resp, "align-items-center no-print")
+
 
 class CurrentResultViewTest(ReportBaseTestCase):
     def setUp(self):
@@ -298,6 +333,29 @@ class CurrentResultViewTest(ReportBaseTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIsNone(resp.context["start_date"])
 
+    def test_range_shows_stock_bounds_with_as_of_links(self):
+        start = date.today() - timedelta(days=60)
+        end = date.today() - timedelta(days=30)
+        resp = self.client.get(
+            reverse("current_result", args=[self.project.pk]),
+            {"start": start.isoformat(), "end": end.isoformat()},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            resp.context["current"]["inventory_start_date"],
+            start - timedelta(days=1),
+        )
+        self.assertEqual(resp.context["current"]["inventory_end_date"], end)
+        self.assertContains(resp, "Stock value at the start of the range")
+        self.assertContains(resp, "Stock value at the end of the range")
+        self.assertContains(
+            resp, f"as_of={(start - timedelta(days=1)).isoformat()}"
+        )
+        self.assertContains(resp, f"as_of={end.isoformat()}")
+        # Lifetime card shows its opening stock and is explained as to-today.
+        self.assertContains(resp, "Stock value at project start")
+        self.assertContains(resp, "always runs to today")
+
 
 class BalanceSheetViewTest(ReportBaseTestCase):
     def setUp(self):
@@ -319,6 +377,26 @@ class BalanceSheetViewTest(ReportBaseTestCase):
         self.assertContains(resp, reverse("entity_payment_transactions_list", args=[self.project.pk]))
         self.assertContains(resp, reverse("stock_detail", args=[self.project.pk]))
 
+    def test_past_end_drill_downs_carry_as_of_date(self):
+        end = date.today() - timedelta(days=30)
+        resp = self.client.get(
+            reverse("balance_sheet", args=[self.project.pk]),
+            {
+                "start": (end - timedelta(days=30)).isoformat(),
+                "end": end.isoformat(),
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["statement"]["as_of"], end)
+        links = resp.context["links"]
+        for key in ("payables", "receivables", "inventory"):
+            self.assertTrue(
+                links[key].endswith(f"?as_of={end.isoformat()}"), links[key]
+            )
+        self.assertTrue(links["cash"].endswith(f"?end={end.isoformat()}"))
+        self.assertContains(resp, f"Position as of {end.isoformat()}")
+        self.assertContains(resp, "not market value")
+
 
 class CashFlowViewTest(ReportBaseTestCase):
     def setUp(self):
@@ -336,6 +414,25 @@ class CashFlowViewTest(ReportBaseTestCase):
         resp = self.client.get(reverse("cash_flow", args=[self.person.pk]))
         self.assertEqual(resp.status_code, 200)
 
+    def test_beginning_and_ending_links_respect_range(self):
+        start = date.today() - timedelta(days=10)
+        end = date.today() - timedelta(days=5)
+        resp = self.client.get(
+            reverse("cash_flow", args=[self.project.pk]),
+            {"start": start.isoformat(), "end": end.isoformat()},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(
+            resp.context["beginning_url"].endswith(
+                f"?end={(start - timedelta(days=1)).isoformat()}"
+            )
+        )
+        self.assertTrue(
+            resp.context["ending_url"].endswith(f"?end={end.isoformat()}")
+        )
+        self.assertContains(resp, "Cash basis: only payment transactions")
+        self.assertContains(resp, "currently $0")
+
 
 class EquityStatementViewTest(ReportBaseTestCase):
     def setUp(self):
@@ -351,6 +448,24 @@ class EquityStatementViewTest(ReportBaseTestCase):
     def test_project_equity_renders(self):
         resp = self.client.get(reverse("equity_statement", args=[self.project.pk]))
         self.assertEqual(resp.status_code, 200)
+
+    def test_project_equity_explains_other_changes_and_links(self):
+        resp = self.client.get(reverse("equity_statement", args=[self.project.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Other changes (balancing difference)")
+        self.assertContains(resp, "not share capital")
+        self.assertContains(resp, "(realized, income statement)")
+        self.assertContains(
+            resp, reverse("balance_sheet", args=[self.project.pk])
+        )
+
+    def test_person_equity_explains_other_changes_without_balance_sheet(self):
+        resp = self.client.get(reverse("equity_statement", args=[self.person.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "simply the fund balance")
+        self.assertNotContains(
+            resp, reverse("balance_sheet", args=[self.person.pk])
+        )
 
 
 class PaymentTransactionsTypeFilterTest(ReportBaseTestCase):
@@ -478,6 +593,19 @@ class CurrentResultReportingTest(ReportBaseTestCase):
 
     def test_person_has_no_current_result(self):
         self.assertIsNone(reporting.lifetime_result(self.person))
+
+    def test_inventory_bound_dates_are_reported(self):
+        start = date.today() - timedelta(days=10)
+        end = date.today() - timedelta(days=5)
+        current = reporting.current_result(self.project, start=start, end=end)
+        self.assertEqual(
+            current["inventory_start_date"], start - timedelta(days=1)
+        )
+        self.assertEqual(current["inventory_end_date"], end)
+        all_time = reporting.current_result(self.project)
+        self.assertIsNone(all_time["inventory_start_date"])
+        self.assertEqual(all_time["inventory_end_date"], date.today())
+        self.assertIsNotNone(reporting.lifetime_result(self.project)["opening_date"])
 
 
 class SoldAnimalFixtureMixin:
@@ -960,6 +1088,26 @@ class SoldAnimalProfitabilityViewTest(SoldAnimalFixtureMixin, ReportBaseTestCase
             reverse("sold_animal_profitability", args=[self.project.pk])
         )
         self.assertEqual(resp.status_code, 302)
+
+    def test_cards_link_to_consumption_and_expenses_in_range(self):
+        start = date.today() - timedelta(days=30)
+        end = date.today()
+        resp = self.client.get(
+            reverse("sold_animal_profitability", args=[self.project.pk]),
+            {"start": start.isoformat(), "end": end.isoformat()},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Cost per animal present in scope")
+        self.assertContains(resp, "excludes capital revaluations")
+        consumption_url = resp.context["consumption_url"]
+        self.assertIn("direction=out", consumption_url)
+        self.assertIn("op_type=CONSUMPTION", consumption_url)
+        self.assertIn(f"from={start.isoformat()}", consumption_url)
+        self.assertIn(f"to={end.isoformat()}", consumption_url)
+        expenses_url = resp.context["expenses_url"]
+        self.assertIn("types=EXPENSE", expenses_url)
+        self.assertIn(f"date_from={start.isoformat()}", expenses_url)
+        self.assertIn(f"date_to={end.isoformat()}", expenses_url)
 
 
 class BasicNumbersReportingTest(ReportBaseTestCase):

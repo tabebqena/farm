@@ -8000,6 +8000,22 @@ msgstr "قائمة التدفقات النقدية"
 msgid "Beginning cash"
 msgstr "النقد في بداية الفترة"
 
+msgid "Cash basis: only payment transactions are counted here; unpaid sales, purchases and expenses are excluded — see the Income Statement (accrual) for those. Investing activities have no recorded transaction types yet, so that section is currently $0."
+msgstr "الأساس النقدي: تُحسب هنا معاملات الدفع فقط؛ أما المبيعات والمشتريات والمصروفات غير المدفوعة فمستثناة — راجع قائمة الدخل (الاستحقاق) بشأنها. لا توجد أنواع معاملات استثمارية مسجلة بعد، لذا فإن ذلك القسم صفر حاليا."
+
+msgid "Inventory is valued at purchase cost plus capital revaluations, not market value. Receivables and payables include loans and advances given and received, not only trade balances."
+msgstr "يُقيَّم المخزون بتكلفة الشراء زائد إعادة التقييمات الرأسمالية، وليس بالقيمة السوقية. وتشمل المستحققات والمستحقات القروض والسلف الممنوحة والمستلمة، وليس فقط الأرصدة التجارية."
+
+#, python-format
+msgid "Position as of %(as_of)s — the selected start date does not change this sheet"
+msgstr "المركز المالي حتى %(as_of)s — تاريخ البداية المحدد لا يغير هذه القائمة"
+
+msgid "Net Profit / (Loss) (realized, accrual)"
+msgstr "صافي الربح / (الخسارة) (محقق، استحقاق)"
+
+msgid "Realized accrual result: revenue and costs are counted when they arise — issuances and adjustments, after reversals — not when cash moves. Purchases of animals still held as stock are included in costs here. See"
+msgstr "نتيجة محققة على أساس الاستحقاق: تُحتسب الإيرادات والتكاليف عند نشوئها — الإصدارات والتسويات، بعد القيود العكسية — وليس عند حركة النقد. وتُحتسب مشتريات الحيوانات المحتجزة كمخزون ضمن التكاليف هنا. انظر"
+
 #: apps/app_report/templates/app_report/cash_flow.html:21
 msgid "Operating activities"
 msgstr "الأنشطة التشغيلية"
@@ -8072,6 +8088,18 @@ msgstr "الربح / (الخسارة) المحقق، كل الفترات"
 msgid "Stock value today"
 msgstr "قيمة المخزون اليوم"
 
+msgid "Stock value at the start of the range"
+msgstr "قيمة المخزون في بداية الفترة المحددة"
+
+msgid "Stock value at the end of the range"
+msgstr "قيمة المخزون في نهاية الفترة المحددة"
+
+msgid "Stock value at project start"
+msgstr "قيمة المخزون في بداية المشروع"
+
+msgid "The since-project-start result below always runs to today, regardless of the range selected above."
+msgstr "نتيجة «منذ بداية المشروع» أدناه تمتد دائما حتى اليوم، بغض النظر عن الفترة المحددة أعلاه."
+
 #: apps/app_report/templates/app_report/current_result.html:81
 msgid "Profit / (Loss) since start incl. unsold stock"
 msgstr "الربح / (الخسارة) منذ البداية شاملاً المخزون غير المباع"
@@ -8113,6 +8141,18 @@ msgstr "السحوبات خلال الفترة"
 #: apps/app_report/templates/app_report/equity_statement.html:48
 msgid "Other changes"
 msgstr "تغيرات أخرى"
+
+msgid "Other changes (balancing difference)"
+msgstr "تغيرات أخرى (فرق موازنة)"
+
+msgid "Net profit / (loss) for the selected range (realized, income statement)"
+msgstr "صافي الربح / (الخسارة) للفترة المحددة (محقق، قائمة الدخل)"
+
+msgid "Capital contributed is net financing cash — funding and injections less refunds, withdrawals, loan and advance movements and corrections — not share capital. Net profit / (loss) above is the realized accrual result (Income Statement) and excludes the change in unsold stock value (see Current Profit & Loss for that). Other changes is the balancing difference — mainly the change in inventory value and capital revaluations — so that opening equity plus the rows above equals closing equity on the Balance Sheet."
+msgstr "المساهمة الرأسمالية هي صافي النقد التمويلي — التمويل والضخ ناقص المبالغ المستردة والمسحوبات وحركات القروض والسلف والتصحيحات — وليست رأس مال أسهم. صافي الربح / (الخسارة) أعلاه هو النتيجة المحققة على أساس الاستحقاق (قائمة الدخل) ولا يشمل تغير قيمة المخزون غير المباع (انظر الربح والخسارة الحالي لذلك). «تغيرات أخرى» هي فرق الموازنة — وبشكل رئيسي تغير قيمة المخزون وإعادة التقييمات الرأسمالية — بحيث يساوي مجموع حقوق الملكية الافتتاحية والبنود أعلاه حقوق الملكية الختامية في الميزانية العمومية."
+
+msgid "For a person, equity is simply the fund balance. Capital contributed and withdrawals show only injections, funding, withdrawals and refunds; loan, advance and correction cash movements fall into Other changes."
+msgstr "بالنسبة للشخص، حقوق الملكية هي ببساطة رصيد الصندوق. تُظهر المساهمة الرأسمالية والمسحوبات فقط عمليات الضخ والتمويل والمسحوبات والمبالغ المستردة؛ أما حركات القروض والسلف والتصحيحات النقدية فتقع ضمن «تغيرات أخرى»."
 
 #: apps/app_report/templates/app_report/equity_statement.html:59
 msgid "Equity at end of period"
@@ -8226,6 +8266,12 @@ msgstr "وعاء التوزيع"
 #: apps/app_report/templates/app_report/sold_animal_profitability.html:78
 msgid "Cost per animal"
 msgstr "التكلفة لكل حيوان"
+
+msgid "Cost per animal present in scope"
+msgstr "التكلفة لكل حيوان حاضر في النطاق"
+
+msgid "Purchase cost is the carried purchase cost and excludes capital revaluations recorded on the animal."
+msgstr "تكلفة الشراء هي التكلفة المحمولة ولا تشمل إعادة التقييمات الرأسمالية المسجلة على الحيوان."
 
 #: apps/app_report/templates/app_report/sold_animal_profitability.html:89
 msgid "Animals in scope"

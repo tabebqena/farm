@@ -10,10 +10,10 @@
     <div class="card-body">
       <div class="report-list">
         <div class="report-row report-section"><div class="report-label">{% trans 'Revenue' %}</div></div>
-        {% for type, amount in statement.income.items %}
+        {% for row in income_rows %}
           <div class="report-row">
-            <div class="report-label"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></div>
-            <div class="report-value money">{{ amount|money }}</div>
+            <div class="report-label"><a href="{{ row.url }}">{{ row.label }}</a></div>
+            <div class="report-value money">{{ row.amount|money }}</div>
           </div>
         {% empty %}
           <div class="report-row">
@@ -23,10 +23,10 @@
         {% endfor %}
         {% if statement.income_decrease %}
           <div class="report-row report-note"><div class="report-label">{% trans 'Less: revenue reductions' %}</div></div>
-          {% for type, amount in statement.income_decrease.items %}
+          {% for row in income_decrease_rows %}
             <div class="report-row">
-              <div class="report-label report-sub"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></div>
-              <div class="report-value money">{{ amount|money }}</div>
+              <div class="report-label report-sub"><a href="{{ row.url }}">{{ row.label }}</a></div>
+              <div class="report-value money">{{ row.amount|money }}</div>
             </div>
           {% endfor %}
         {% endif %}
@@ -36,10 +36,10 @@
         </div>
 
         <div class="report-row report-section"><div class="report-label">{% trans 'Costs & Expenses' %}</div></div>
-        {% for type, amount in statement.costs.items %}
+        {% for row in cost_rows %}
           <div class="report-row">
-            <div class="report-label"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></div>
-            <div class="report-value money">{{ amount|money }}</div>
+            <div class="report-label"><a href="{{ row.url }}">{{ row.label }}</a></div>
+            <div class="report-value money">{{ row.amount|money }}</div>
           </div>
         {% empty %}
           <div class="report-row">
@@ -49,10 +49,10 @@
         {% endfor %}
         {% if statement.costs_decrease %}
           <div class="report-row report-note"><div class="report-label">{% trans 'Less: cost reductions' %}</div></div>
-          {% for type, amount in statement.costs_decrease.items %}
+          {% for row in cost_decrease_rows %}
             <div class="report-row">
-              <div class="report-label report-sub"><a href="{% url 'operation_list_view' entity.pk %}">{{ type|lower }}</a></div>
-              <div class="report-value money">{{ amount|money }}</div>
+              <div class="report-label report-sub"><a href="{{ row.url }}">{{ row.label }}</a></div>
+              <div class="report-value money">{{ row.amount|money }}</div>
             </div>
           {% endfor %}
         {% endif %}
@@ -62,7 +62,7 @@
         </div>
 
         <div class="report-row report-grand-total">
-          <div class="report-label">{% trans 'Net Profit / (Loss)' %}</div>
+          <div class="report-label">{% trans 'Net Profit / (Loss) (realized, accrual)' %}</div>
           <div class="report-value money">
             {% if statement.net >= 0 %}
               <span class="text-success">{{ statement.net|money_signed }}</span>
@@ -73,7 +73,7 @@
         </div>
       </div>
       <p class="small text-muted mt-3 mb-0">
-        {% trans 'Realized only. See' %}
+        {% trans 'Realized accrual result: revenue and costs are counted when they arise — issuances and adjustments, after reversals — not when cash moves. Purchases of animals still held as stock are included in costs here. See' %}
         <a href="{% url 'current_result' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Current Profit & Loss' %}</a>
         {% trans 'for the result including unsold stock.' %}
       </p>

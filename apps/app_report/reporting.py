@@ -282,7 +282,9 @@ def _current_result_compute(entity, start=None, end=None):
     return {
         "realized": realized,
         "inventory_start": inventory_start,
+        "inventory_start_date": start - timedelta(days=1) if start is not None else None,
         "inventory_end": inventory_end,
+        "inventory_end_date": end or date.today(),
         "inventory_change": inventory_change,
         "total": realized + inventory_change,
     }
@@ -317,6 +319,7 @@ def _lifetime_result_compute(entity):
     return {
         "realized": realized,
         "inventory_start": opening,
+        "opening_date": floor - timedelta(days=1) if floor is not None else None,
         "inventory_end": inventory_end,
         "inventory_change": inventory_end - opening,
         "total": realized + inventory_end - opening,
@@ -567,6 +570,7 @@ def _balance_sheet_compute(entity, as_of=None):
     assets = cash + receivables + inventory
     liabilities = payables
     return {
+        "as_of": as_of,
         "cash": cash,
         "receivables": receivables,
         "inventory": inventory,

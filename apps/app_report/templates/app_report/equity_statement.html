@@ -16,11 +16,11 @@
 
         {% if statement.is_project %}
           <div class="report-row">
-            <div class="report-label">{% trans 'Capital contributed during the selected range' %}</div>
+            <div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Capital contributed during the selected range' %}</a></div>
             <div class="report-value money">{{ statement.contributed_capital|money }}</div>
           </div>
           <div class="report-row">
-            <div class="report-label">{% trans 'Net profit / (loss) for the selected range' %}</div>
+            <div class="report-label"><a href="{% url 'income_statement' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Net profit / (loss) for the selected range (realized, income statement)' %}</a></div>
             <div class="report-value money">
               {% if statement.retained_earnings >= 0 %}
                 <span class="text-success">{{ statement.retained_earnings|money_signed }}</span>
@@ -31,17 +31,17 @@
           </div>
         {% else %}
           <div class="report-row">
-            <div class="report-label">{% trans 'Capital contributed during the selected range' %}</div>
+            <div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Capital contributed during the selected range' %}</a></div>
             <div class="report-value money text-success">{{ statement.contributions|money }}</div>
           </div>
           <div class="report-row">
-            <div class="report-label">{% trans 'Withdrawals during the selected range' %}</div>
+            <div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Withdrawals during the selected range' %}</a></div>
             <div class="report-value money text-danger">({{ statement.withdrawals|money }})</div>
           </div>
         {% endif %}
 
         <div class="report-row">
-          <div class="report-label">{% trans 'Other changes' %}</div>
+          <div class="report-label">{% trans 'Other changes (balancing difference)' %}</div>
           <div class="report-value money">
             {% if statement.other_changes >= 0 %}
               <span class="text-success">{{ statement.other_changes|money_signed }}</span>
@@ -52,7 +52,13 @@
         </div>
 
         <div class="report-row report-grand-total">
-          <div class="report-label">{% trans 'Equity at end of the selected range' %}</div>
+          <div class="report-label">
+            {% if statement.is_project %}
+              <a href="{% url 'balance_sheet' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Equity at end of the selected range' %}</a>
+            {% else %}
+              {% trans 'Equity at end of the selected range' %}
+            {% endif %}
+          </div>
           <div class="report-value money">
             {% if statement.closing >= 0 %}
               <span class="text-success">{{ statement.closing|money }}</span>
@@ -64,5 +70,14 @@
       </div>
     </div>
   </div>
+  {% if statement.is_project %}
+    <p class="small text-muted mt-3 mb-0">
+      {% trans 'Capital contributed is net financing cash — funding and injections less refunds, withdrawals, loan and advance movements and corrections — not share capital. Net profit / (loss) above is the realized accrual result (Income Statement) and excludes the change in unsold stock value (see Current Profit & Loss for that). Other changes is the balancing difference — mainly the change in inventory value and capital revaluations — so that opening equity plus the rows above equals closing equity on the Balance Sheet.' %}
+    </p>
+  {% else %}
+    <p class="small text-muted mt-3 mb-0">
+      {% trans 'For a person, equity is simply the fund balance. Capital contributed and withdrawals show only injections, funding, withdrawals and refunds; loan, advance and correction cash movements fall into Other changes.' %}
+    </p>
+  {% endif %}
 </div>
 {% endblock %}

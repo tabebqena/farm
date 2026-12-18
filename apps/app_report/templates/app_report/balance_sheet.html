@@ -9,17 +9,18 @@
   <div class="card border-0 shadow-sm">
     <div class="card-body">
       <div class="report-list">
+        <div class="report-row report-note"><div class="report-label">{% blocktrans with as_of=statement.as_of|date:"Y-m-d" %}Position as of {{ as_of }} — the selected start date does not change this sheet{% endblocktrans %}</div></div>
         <div class="report-row report-section"><div class="report-label">{% trans 'Assets' %}</div></div>
         <div class="report-row">
-          <div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}">{% trans 'Cash & fund balance' %}</a></div>
+          <div class="report-label"><a href="{{ links.cash }}">{% trans 'Cash & fund balance' %}</a></div>
           <div class="report-value money">{{ statement.cash|money }}</div>
         </div>
         <div class="report-row">
-          <div class="report-label"><a href="{% url 'entity_receivables_list' entity.pk %}">{% trans 'Receivables' %}</a></div>
+          <div class="report-label"><a href="{{ links.receivables }}">{% trans 'Receivables' %}</a></div>
           <div class="report-value money">{{ statement.receivables|money }}</div>
         </div>
         <div class="report-row">
-          <div class="report-label"><a href="{% url 'stock_detail' entity.pk %}">{% trans 'Inventory value' %}</a></div>
+          <div class="report-label"><a href="{{ links.inventory }}">{% trans 'Inventory value' %}</a></div>
           <div class="report-value money">{{ statement.inventory|money }}</div>
         </div>
         <div class="report-row report-total">
@@ -29,7 +30,7 @@
 
         <div class="report-row report-section"><div class="report-label">{% trans 'Liabilities' %}</div></div>
         <div class="report-row">
-          <div class="report-label"><a href="{% url 'entity_payables_list' entity.pk %}">{% trans 'Payables' %}</a></div>
+          <div class="report-label"><a href="{{ links.payables }}">{% trans 'Payables' %}</a></div>
           <div class="report-value money">{{ statement.payables|money }}</div>
         </div>
         <div class="report-row report-total">
@@ -56,5 +57,8 @@
       </div>
     </div>
   </div>
+  <p class="small text-muted mt-3 mb-0">
+    {% trans 'Inventory is valued at purchase cost plus capital revaluations, not market value. Receivables and payables include loans and advances given and received, not only trade balances.' %}
+  </p>
 </div>
 {% endblock %}

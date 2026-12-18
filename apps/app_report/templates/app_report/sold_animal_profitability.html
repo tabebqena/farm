@@ -17,7 +17,7 @@
     <div class="col-6 col-md-3">
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body">
-          <div class="small text-muted">{% trans 'Consumed products' %}</div>
+          <div class="small text-muted"><a class="text-muted text-decoration-none" href="{{ consumption_url }}">{% trans 'Consumed products' %}</a></div>
           <div class="fs-5 fw-bold">{{ statement.consumption|money }}</div>
         </div>
       </div>
@@ -25,7 +25,7 @@
     <div class="col-6 col-md-3">
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body">
-          <div class="small text-muted">{% trans 'Expenses' %}</div>
+          <div class="small text-muted"><a class="text-muted text-decoration-none" href="{{ expenses_url }}">{% trans 'Expenses' %}</a></div>
           <div class="fs-5 fw-bold">{{ statement.expenses|money }}</div>
         </div>
       </div>
@@ -41,7 +41,7 @@
     <div class="col-6 col-md-3">
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body">
-          <div class="small text-muted">{% trans 'Cost per animal' %}</div>
+          <div class="small text-muted">{% trans 'Cost per animal present in scope' %}</div>
           <div class="fs-5 fw-bold">{{ statement.rate|money }}</div>
         </div>
       </div>
@@ -252,6 +252,9 @@
     {% blocktrans trimmed %}
       Consumed products and expenses are pooled and split equally across every animal present in the scope (pool ÷ animals), and each sold animal carries that equal share against its sale revenue and purchase cost. Consumption is a stock event and purchases/expenses are already in the ledger, so this report allocates existing costs — it does not restate the income statement.
     {% endblocktrans %}
+  </p>
+  <p class="small text-muted mt-2 mb-0">
+    {% trans 'Purchase cost is the carried purchase cost and excludes capital revaluations recorded on the animal.' %}
   </p>
 </div>
 {% endblock %}

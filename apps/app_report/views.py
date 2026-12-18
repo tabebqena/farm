@@ -22,9 +22,30 @@ from django.views import View
 from apps.app_base.logging_utils import logger
 from apps.app_base.navigation import set_entity_navigation
 from apps.app_entity.models import Entity
+from apps.app_transaction.transaction_type import (
+    TransactionType,
+    _TX_OPERATION_MAP,
+)
 from farm.shortcuts import get_object_or_404
 
 from . import reporting
+
+
+def _operations_url(entity, operation_types, start=None, end=None):
+    """Operation-list drill-down filtered by operation types + range.
+
+    The list view accepts repeated ``types`` plus ``date_from``/``date_to``
+    bounds (same preset pattern as the Basic Numbers links).
+    """
+    params = {}
+    if operation_types:
+        params["types"] = [getattr(t, "value", t) for t in operation_types]
+    if start is not None:
+        params["date_from"] = start.isoformat()
+    if end is not None:
+        params["date_to"] = end.isoformat()
+    base = reverse("operation_list_view", kwargs={"person_pk": entity.pk})
+    return f"{base}?{urlencode(params, doseq=True)}" if params else base
 
 
 class _ReportBaseView(LoginRequiredMixin, View):
@@ -229,8 +250,38 @@ class IncomeStatementView(_ReportBaseView):
                 _("The Income Statement is only available for project entities.")
             )
         context = self._base_context(entity, start, end)
-        context["statement"] = reporting.income_statement(entity, start, end)
+        statement = reporting.income_statement(entity, start, end)
+        context["statement"] = statement
+        for context_key, segment in (
+            ("income_rows", "income"),
+            ("income_decrease_rows", "income_decrease"),
+            ("cost_rows", "costs"),
+            ("cost_decrease_rows", "costs_decrease"),
+        ):
+            context[context_key] = self._rows(entity, statement[segment], start, end)
         return render(request, self.template_name, context)
+
+    @staticmethod
+    def _rows(entity, amounts, start, end):
+        """Display rows (human label + operation drill-down) for one bucket.
+
+        The builder stays keyed by transaction type (other callers pin that
+        shape); the view resolves the human-readable type label and maps the
+        transaction type to its operation types for the drill-down link.
+        """
+        rows = []
+        for code, amount in amounts.items():
+            tx_type = TransactionType(code)
+            rows.append(
+                {
+                    "label": tx_type.label,
+                    "amount": amount,
+                    "url": _operations_url(
+                        entity, _TX_OPERATION_MAP.get(tx_type, ()), start, end
+                    ),
+                }
+            )
+        return rows
 
 
 class CurrentResultView(_ReportBaseView):
@@ -273,6 +324,16 @@ class SoldAnimalProfitabilityView(_ReportBaseView):
         context = self._base_context(entity, start, end)
         context["scope_is_all"] = start is None and end is None
         context["statement"] = reporting.sold_animal_profitability(entity, start, end)
+        context["expenses_url"] = _operations_url(entity, ["EXPENSE"], start, end)
+        consumption_params = {"direction": "out", "op_type": "CONSUMPTION"}
+        if start is not None:
+            consumption_params["from"] = start.isoformat()
+        if end is not None:
+            consumption_params["to"] = end.isoformat()
+        history_base = reverse("stock_history", args=[entity.pk])
+        context["consumption_url"] = (
+            f"{history_base}?{urlencode(consumption_params)}"
+        )
         return render(request, self.template_name, context)
 
 
@@ -290,7 +351,36 @@ class BalanceSheetView(_ReportBaseView):
             )
         context = self._base_context(entity, start, end)
         context["statement"] = reporting.balance_sheet(entity, end)
+        context["links"] = self._drill_down_links(entity, end)
         return render(request, self.template_name, context)
+
+    @staticmethod
+    def _drill_down_links(entity, end):
+        """Balance drill-downs honoring the sheet's as-of date (= ``end``).
+
+        Same pattern as Basic Numbers: a past ``end`` is passed as
+        ``?as_of=`` (payables/receivables/stock support the snapshot) and
+        ``?end=`` for the payment page, whose balance card then shows the
+        balance as of that date instead of today's.
+        """
+
+        def as_of_url(name):
+            base = reverse(name, args=[entity.pk])
+            if end is not None and end < date.today():
+                return f"{base}?as_of={end.isoformat()}"
+            return base
+
+        payment_base = reverse("entity_payment_transactions_list", args=[entity.pk])
+        return {
+            "cash": (
+                f"{payment_base}?end={end.isoformat()}"
+                if end is not None
+                else payment_base
+            ),
+            "receivables": as_of_url("entity_receivables_list"),
+            "inventory": as_of_url("stock_detail"),
+            "payables": as_of_url("entity_payables_list"),
+        }
 
 
 class CashFlowView(_ReportBaseView):
@@ -303,6 +393,17 @@ class CashFlowView(_ReportBaseView):
         entity, start, end = self._resolve(kwargs["entity_pk"])
         context = self._base_context(entity, start, end)
         context["statement"] = reporting.cash_flow(entity, start, end)
+        # Beginning cash is the balance at ``start - 1``; the payment page
+        # shows that figure on its balance card when passed ``?end=``.
+        payment_base = reverse("entity_payment_transactions_list", args=[entity.pk])
+        context["beginning_url"] = (
+            f"{payment_base}?end={(start - timedelta(days=1)).isoformat()}"
+            if start is not None
+            else payment_base
+        )
+        context["ending_url"] = (
+            f"{payment_base}?end={end.isoformat()}" if end is not None else payment_base
+        )
         return render(request, self.template_name, context)
 
 

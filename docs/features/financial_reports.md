@@ -171,10 +171,11 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
   - **P&L = income − costs**
 - **Deliberately excluded:** Capital Gain, Capital Loss, Consumption are **not** accounting transactions — their value effect flows through inventory value (`stock.inventory_value`), not P&L.
 - **Reversal handling:** originals **and** reversals are included with the correct sign (reversals negated), so cross-period reversals land in the right period.
+- **Presentation:** lines carry the human-readable transaction-type labels (not enum keys) and link to the entity operations list filtered by the mapped operation types (`_TX_OPERATION_MAP`) with the same `date_from`/`date_to`; the grand total is labelled realized/accrual and the printed footnote states revenue/costs are accrual (not cash) and that purchases of animals still held as stock are included in costs, linking to R5b with the same range.
 - **Status:** implemented — `Entity.profit_loss(start, end)`; surfaced by the Income Statement report.
 - **Stock-inclusive current result (R5b):** the income statement is realized-only, so a stock-heavy project looks loss-making while its animals are still on hand. `app_report.reporting.current_result(entity, start, end)` composes
   **realized P&L + (inventory value at range end − inventory value at `start − 1 day`)**;
-  `lifetime_result(entity)` is the since-entity-start variant. It has its **own report page** (`reports/<entity_pk>/current-result/`, a report-hub card and navigation entry) rather than being mixed into the Income Statement. Inventory is valued at purchase cost plus capital revaluations (§3.4), so the result is at cost unless the herd is marked to market. Invoiced-but-not-yet-received/dispatched items can temporarily skew the stock change (P&L recognizes the invoice, inventory follows the physical movement); the stock page flags them as pending.
+  `lifetime_result(entity)` is the since-entity-start variant. It has its **own report page** (`reports/<entity_pk>/current-result/`, a report-hub card and navigation entry) rather than being mixed into the Income Statement. Inventory is valued at purchase cost plus capital revaluations (§3.4), so the result is at cost unless the herd is marked to market. Invoiced-but-not-yet-received/dispatched items can temporarily skew the stock change (P&L recognizes the invoice, inventory follows the physical movement); the stock page flags them as pending. The page shows the opening (`start − 1 day`) and closing stock values with `?as_of=` snapshot links (the change row itself is unlinked), and the lifetime card shows its opening stock at the entry floor and always runs to today regardless of the selected range (stated in the printed footnote).
 
 ---
 
@@ -192,6 +193,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
   - **Liabilities** = payables.
   - **Equity** = Assets − Liabilities (residual) = contributed capital + cumulative retained earnings (P&L).
 - **Current implementation:** the full reconciled sheet — cash + receivables (incl. loans/advances given) + inventory vs payables (incl. loans/advances received) — is rendered by `app_report.reporting.balance_sheet` on the Balance Sheet page (R6), so Assets − Liabilities reconciles exactly to contributed capital + cumulative P&L.
+- **Presentation:** the sheet states its concrete as-of date and that the selected start date does not affect it; drill-downs pass `?as_of=<end>` for a past end (payables/receivables/stock snapshots) and `?end=<end>` for the payment page (balance card as of that date); the printed footnote states inventory is at cost plus capital revaluations (not market value) and that receivables/payables include loans/advances.
 - **Status:** implemented — `app_report.reporting.balance_sheet` on the Balance Sheet page (R6).
 
 ---
@@ -208,6 +210,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
     - *Operating* — `PURCHASE_PAYMENT`, `SALE_COLLECTION`, `EXPENSE_PAYMENT`.
     - *Financing* — `CASH_INJECTION_PAYMENT`, `CAPITAL_WITHDRAWAL_PAYMENT`, `PROJECT_FUNDING_PAYMENT`, `PROJECT_REFUND_PAYMENT`, `LOAN_PAYMENT`, `LOAN_REPAYMENT`, `WORKER_ADVANCE_PAYMENT`, `WORKER_ADVANCE_REPAYMENT`, `INTERNAL_TRANSFER_PAYMENT`, `CORRECTION_CREDIT_PAYMENT`, `CORRECTION_DEBIT_PAYMENT`.
     - *Investing* — none today (Birth / Death / Capital Gain / Capital Loss are non-cash; value flows via inventory).
+- **Presentation:** the printed footnote states the cash basis (payment transactions only; unpaid issuances excluded, see R5 for accrual) and that Investing has no recorded transaction types yet ($0). Beginning cash links to the payment page with `?end=<start − 1 day>` (its balance card then shows the opening balance), ending cash with `?end=<end>`, and the activity section headings link to the payment page with the same range.
 - **Current implementation:** the activity-split statement is rendered by `app_report.reporting.cash_flow` on the Cash Flow page (R7).
 - **Status:** implemented — `app_report.reporting.cash_flow` (R7).
 
@@ -229,6 +232,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
     - retained earnings = `profit_loss(start, end)` over the selected range
     - distributions via `DistributionPlan` / `ShareholderAllocation` (models not yet present — future)
     - closing equity = Assets − Liabilities (R6).
+- **Presentation:** the statement labels the residual honestly — *Other changes (balancing difference)* — with a printed footnote per entity type: for projects, contributed capital is **net financing cash, not share capital**, retained earnings is the **realized** accrual result (excludes unsold-stock change, linked to R5 with the same range), and the balancing difference is mainly the inventory change plus capital revaluations; for persons, only injections/funding/withdrawals/refunds are shown as such and loan/advance/correction movements fall into Other changes. Contributed/withdrawal rows link to the payment page with the same range; the closing row links to the Balance Sheet (same range) for projects only.
 - **Status:** implemented — `app_report.reporting.equity` renders the statement on the Equity page (R8). Distributions via `DistributionPlan` / `ShareholderAllocation` remain a future Epic 7 deliverable.
 
 ---
@@ -280,6 +284,7 @@ they consumed and the period's expenses?*
 - **Not a ledger restatement:** purchases and expenses are already recognized in
   `profit_loss`; this report allocates those existing costs and must not be added
   to or subtracted from the income statement.
+- **Presentation:** the rate card is labelled *per animal present in scope* (the pool divisor, not per animal sold); *Purchase cost* is the carried unit cost and **excludes capital revaluations** on the animal (stated in a printed note). The consumed-products card links to Stock History (outbound `CONSUMPTION` in scope) and the expenses card to the operations list (`types=EXPENSE` in scope), mirroring R14.
 - **Status:** implemented — `app_report.reporting.sold_animal_profitability`
   renders the page (R13).
 
@@ -421,15 +426,15 @@ what are we owed, and what cash do we have?*
 | Navigation | entries for payment transactions, payables, receivables, stock (project), and Reports (hub + four statements) |
 | Report hub | `reports/<int:entity_pk>/` — cards for the available statements (project: all four + Current Profit & Loss; person: Cash Flow + Equity) plus the operational pages |
 | Basic Numbers page | `reports/<int:entity_pk>/basic-numbers/` — guidance block (prints; incl. "not profit" note + Current Profit & Loss link), then Total Sales / Total Purchases / Total Expenses (accrual net + **net** cash companion, preset-filtered operation/payment drill-down links; by-nature/by-category breakdowns below the cash line with subtotals and may-differ notes), Stock Consumed (informational, not in expenses), Inventory Value, Total Liabilities, Total Receivables, Cash Balance (balances labelled with the concrete as‑of date; balance drill‑downs pass `?as_of=` for a past range end) |
-| Income Statement page | `reports/<int:entity_pk>/income-statement/` — Revenue / Costs & Expenses / Net Profit with `?start=`/`?end=` date-range inputs (plus presets) and a link to Current Profit & Loss |
-| Current Profit & Loss page | `reports/<int:entity_pk>/current-result/` — Realized profit/loss, Change in stock value, **Current profit incl. unsold stock** for the selected range, then the since-project-start result, with `?start=`/`?end=` date-range inputs (plus presets) |
-| Sold-Animal Profitability page | `reports/<int:entity_pk>/sold-animal-profitability/` — consumed/expense pool, cost per animal, sold vs retained share, per-sale and per-animal primary and adjusted profit, with `?start=`/`?end=` date-range inputs (plus presets) |
-| Balance Sheet page | `reports/<int:entity_pk>/balance-sheet/` — Assets / Liabilities / Equity with the reconciliation footer |
-| Cash Flow page | `reports/<int:entity_pk>/cash-flow/` — opening, operating / financing / investing, ending cash |
-| Equity page | `reports/<int:entity_pk>/equity/` — opening, contributions / withdrawals (person) or contributed capital + retained earnings (project), closing |
+| Income Statement page | `reports/<int:entity_pk>/income-statement/` — Revenue / Costs & Expenses with human-readable type labels linking to the operations list (mapped operation types + same range), **Net Profit / (Loss) (realized, accrual)**, printed accrual/realized footnote, and a link to Current Profit & Loss (same range) |
+| Current Profit & Loss page | `reports/<int:entity_pk>/current-result/` — Realized profit/loss, stock value at range start/end (as-of snapshot links), change in stock value, **Current profit incl. unsold stock**, then the since-project-start result (opening stock shown; always to today), with `?start=`/`?end=` inputs (plus presets) |
+| Sold-Animal Profitability page | `reports/<int:entity_pk>/sold-animal-profitability/` — consumed/expense pool (both cards linked in-scope), cost per animal present in scope, sold vs retained share, per-sale and per-animal primary and adjusted profit, printed allocation + revaluation-exclusion notes, with `?start=`/`?end=` inputs (plus presets) |
+| Balance Sheet page | `reports/<int:entity_pk>/balance-sheet/` — concrete as-of note (start date ignored), Assets / Liabilities / Equity with as-of drill-downs, reconciliation footer, printed valuation footnote |
+| Cash Flow page | `reports/<int:entity_pk>/cash-flow/` — beginning (linked `?end=<start−1>`), operating / financing / investing (section links carry the range), ending cash (linked `?end=<end>`), printed cash-basis footnote |
+| Equity page | `reports/<int:entity_pk>/equity/` — opening, contributed/withdrawals or net-financing contributed capital + realized retained earnings (linked), **Other changes (balancing difference)** explained in a printed per-type footnote, closing (linked to Balance Sheet for projects) |
 | Entity detail | "Financial Reports" button links to the hub |
 | Drill-downs | line items link to payables / receivables / payment transactions / stock / operations (see §3.4–§3.7) |
-| Print | statements hide navigation and controls under `@media print` |
+| Print | statements hide navigation and controls under `@media print`; the report-header identification block (title, entity, period/as-of, lock date) **prints** with the statement |
 | Future (Epic 7) | profit-distribution equity line items; dashboard; export (PDF/CSV) |
 
 ---
@@ -474,3 +479,4 @@ what are we owed, and what cash do we have?*
 | P&L date-range scope | `apps/app_report/tests.py` (`test_date_range_bounds_are_inclusive`) | R5 |
 | Sold-animal profitability | `SoldAnimalProfitabilityReportingTest` (equal-share pool incl. expenses, date-range scope, reversed sale/consumption/expense, zero population), `SoldAnimalProfitabilityViewTest` (render, default all-time, range scope, invalid range fallback, person 403, hub link, auth) | R13 |
 | Basic numbers | `BasicNumbersReportingTest` (accrual gross/increase/decrease/net + cash companions incl. reversal netting, range-vs-balance dates, obligation components reconciling to model totals, inventory/purchases by nature, expenses by category, breakdown subtotals, consumption line separate from expenses incl. range/reversal scope), `BasicNumbersViewTest` (render + guidance incl. not-profit/consumption/as‑of labels, `?as_of=` balance drill-down links, consumption stock-history link, preset operation-filter link applied by the list view, payment-page date range, person 403, hub link, auth), `EntityPayablesViewTests`/`EntityReceivablesViewTests` (`?as_of=` snapshot incl. reversed-after-as‑of), `EntityTransactionsViewTests` (balance card as of `end`), stock-detail tests (`?as_of=` read-only snapshot, invalid/future fallback) | R14 |
+| Six-report clarity audit (presentation) | `IncomeStatementViewTest::test_human_labels_and_drill_downs_apply_type_and_range` (human labels, mapped operation-type + range links, realized/accrual labelling), `test_print_header_keeps_title_outside_no_print`, `CurrentResultViewTest::test_range_shows_stock_bounds_with_as_of_links` (+ `CurrentResultReportingTest::test_inventory_bound_dates_are_reported`), `BalanceSheetViewTest::test_past_end_drill_downs_carry_as_of_date` (+ `test_balance_sheet_reports_its_as_of_date`), `CashFlowViewTest::test_beginning_and_ending_links_respect_range`, `EquityStatementViewTest::test_project_equity_explains_other_changes_and_links` / `test_person_equity_explains_other_changes_without_balance_sheet`, `SoldAnimalProfitabilityViewTest::test_cards_link_to_consumption_and_expenses_in_range` | R5, R5b, R6, R7, R8, R13 |

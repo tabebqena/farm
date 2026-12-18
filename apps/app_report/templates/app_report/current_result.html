@@ -26,9 +26,25 @@
         </div>
         <div class="report-row">
           <div class="report-label">
-            <a href="{% url 'stock_detail' entity.pk %}">
-              {% trans 'Change in stock value (animals still on hand)' %}
+            {% if current.inventory_start_date %}
+              <a href="{% url 'stock_detail' entity.pk %}?as_of={{ current.inventory_start_date|date:"Y-m-d" }}">{% trans 'Stock value at the start of the range' %}</a>
+            {% else %}
+              {% trans 'Stock value at the start of the range' %}
+            {% endif %}
+          </div>
+          <div class="report-value money">{{ current.inventory_start|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">
+            <a href="{% url 'stock_detail' entity.pk %}?as_of={{ current.inventory_end_date|date:"Y-m-d" }}">
+              {% trans 'Stock value at the end of the range' %}
             </a>
+          </div>
+          <div class="report-value money">{{ current.inventory_end|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">
+              {% trans 'Change in stock value (animals still on hand)' %}
           </div>
           <div class="report-value money">
             {% if current.inventory_change >= 0 %}
@@ -68,7 +84,17 @@
           </div>
         </div>
         <div class="report-row">
-          <div class="report-label">{% trans 'Stock value today' %}</div>
+          <div class="report-label">
+            {% if lifetime.opening_date %}
+              <a href="{% url 'stock_detail' entity.pk %}?as_of={{ lifetime.opening_date|date:"Y-m-d" }}">{% trans 'Stock value at project start' %}</a>
+            {% else %}
+              {% trans 'Stock value at project start' %}
+            {% endif %}
+          </div>
+          <div class="report-value money">{{ lifetime.inventory_start|money }}</div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Stock value today' %} ({{ today|date:"Y-m-d" }})</div>
           <div class="report-value money">{{ lifetime.inventory_end|money }}</div>
         </div>
         <div class="report-row report-grand-total">
@@ -88,6 +114,7 @@
 
   <p class="small text-muted mt-3 mb-0">
     {% trans 'Stock is valued at purchase cost plus any capital revaluations. Record a Capital Gain / Loss to mark animals to market. Invoiced items that have not yet been received or dispatched can temporarily skew the stock change; the stock page flags them as pending.' %}
+    {% trans 'The since-project-start result below always runs to today, regardless of the range selected above.' %}
   </p>
 </div>
 {% endblock %}

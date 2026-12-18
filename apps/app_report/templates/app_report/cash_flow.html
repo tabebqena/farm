@@ -10,21 +10,21 @@
     <div class="card-body">
       <div class="report-list">
         <div class="report-row">
-          <div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}">{% trans 'Beginning cash' %}</a></div>
+          <div class="report-label"><a href="{{ beginning_url }}">{% trans 'Beginning cash' %}</a></div>
           <div class="report-value money">{{ statement.opening|money }}</div>
         </div>
 
-        <div class="report-row report-section"><div class="report-label">{% trans 'Operating activities' %}</div></div>
+        <div class="report-row report-section"><div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Operating activities' %}</a></div></div>
         <div class="report-row"><div class="report-label report-sub">{% trans 'Cash in' %}</div><div class="report-value money text-success">{{ statement.operating.in|money }}</div></div>
         <div class="report-row"><div class="report-label report-sub">{% trans 'Cash out' %}</div><div class="report-value money text-danger">{{ statement.operating.out|money }}</div></div>
         <div class="report-row report-total"><div class="report-label report-sub">{% trans 'Net operating cash flow' %}</div><div class="report-value money">{{ statement.operating.net|money }}</div></div>
 
-        <div class="report-row report-section"><div class="report-label">{% trans 'Financing activities' %}</div></div>
+        <div class="report-row report-section"><div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Financing activities' %}</a></div></div>
         <div class="report-row"><div class="report-label report-sub">{% trans 'Cash in' %}</div><div class="report-value money text-success">{{ statement.financing.in|money }}</div></div>
         <div class="report-row"><div class="report-label report-sub">{% trans 'Cash out' %}</div><div class="report-value money text-danger">{{ statement.financing.out|money }}</div></div>
         <div class="report-row report-total"><div class="report-label report-sub">{% trans 'Net financing cash flow' %}</div><div class="report-value money">{{ statement.financing.net|money }}</div></div>
 
-        <div class="report-row report-section"><div class="report-label">{% trans 'Investing activities' %}</div></div>
+        <div class="report-row report-section"><div class="report-label"><a href="{% url 'entity_payment_transactions_list' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">{% trans 'Investing activities' %}</a></div></div>
         <div class="report-row"><div class="report-label report-sub">{% trans 'Cash in' %}</div><div class="report-value money text-success">{{ statement.investing.in|money }}</div></div>
         <div class="report-row"><div class="report-label report-sub">{% trans 'Cash out' %}</div><div class="report-value money text-danger">{{ statement.investing.out|money }}</div></div>
         <div class="report-row report-total"><div class="report-label report-sub">{% trans 'Net investing cash flow' %}</div><div class="report-value money">{{ statement.investing.net|money }}</div></div>
@@ -40,11 +40,14 @@
           </div>
         </div>
         <div class="report-row report-grand-total">
-          <div class="report-label">{% trans 'Ending cash' %}</div>
+          <div class="report-label"><a href="{{ ending_url }}">{% trans 'Ending cash' %}</a></div>
           <div class="report-value money">{{ statement.closing|money }}</div>
         </div>
       </div>
     </div>
   </div>
+  <p class="small text-muted mt-3 mb-0">
+    {% trans 'Cash basis: only payment transactions are counted here; unpaid sales, purchases and expenses are excluded — see the Income Statement (accrual) for those. Investing activities have no recorded transaction types yet, so that section is currently $0.' %}
+  </p>
 </div>
 {% endblock %}

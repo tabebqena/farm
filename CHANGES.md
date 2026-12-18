@@ -15,6 +15,44 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-18 — Six-report clarity audit fixes: labels, as-of drill-downs, print (2.11.0)
+
+### Changed
+- **Shared print header**: the report-header identification block (title,
+  entity, period/as-of, books-lock date) now prints with every statement;
+  only the controls stay `no-print` (previously printed pages were
+  unidentified).
+- **Income Statement**: human-readable transaction-type labels (was raw
+  `sale_issuance` keys); each line links to the operations list filtered by
+  the mapped operation types (`_TX_OPERATION_MAP`) and the same range;
+  total relabelled "Net Profit / (Loss) (realized, accrual)" with a
+  printed footnote (accrual basis; unsold-stock purchases inside costs).
+- **Current Profit & Loss**: opening/closing stock values are now shown
+  (builder already computed them) with `?as_of=` snapshot links; lifetime
+  card shows opening stock at the entry floor and states it always runs
+  to today.
+- **Balance Sheet**: states its concrete as-of date and that the start
+  date does not affect it (`balance_sheet` now returns `as_of`); all four
+  drill-downs carry the as-of date (`?as_of=` / payment `?end=`); printed
+  valuation footnote (cost + revaluations; loans/advances included).
+- **Cash Flow**: beginning-cash link passes `?end=<start−1>` and ending
+  cash `?end=<end>`; activity headings link with the range; printed
+  cash-basis footnote including the currently-$0 Investing section.
+- **Equity**: "Other changes" relabelled "(balancing difference)" with
+  printed per-type explanations (project: net financing cash is not
+  share capital, retained is realized-only, balancing difference is
+  mainly inventory change; person: only injections/funding/withdrawals/
+  refunds are shown as such); retained/contributed rows link out and
+  closing links to the Balance Sheet (projects only).
+- **Sold-Animal Profitability**: rate relabelled "per animal present in
+  scope"; purchase cost noted as excluding capital revaluations;
+  consumption/expenses cards link to Stock History / operations in scope.
+- Arabic catalog completed for the new strings (`i18n_audit --strict`
+  green); spec `docs/features/financial_reports.md` §3.3–§3.8/§7/§9
+  updated; covered by new cases in the six view/reporting test classes.
+
+---
+
 ## 2026-12-17 — Basic Numbers clarity: consumption line + as-of drill-downs (2.10.0)
 
 ### Added
