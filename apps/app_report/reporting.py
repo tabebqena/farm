@@ -165,19 +165,21 @@ def _signed_by_type(entity, direction, types, tx_valid):
     """Reversal-aware per-type signed sums where *entity* is source/target.
 
     Originals are counted on the requested side only. A reversal row cancels
-    its original and swaps source/target, so it is matched on **either** side
-    of the entity and subtracted (mirrors ``Entity._fund_transaction_sum``).
+    its original and swaps source/target, so it is matched on the **opposite**
+    side of the entity and subtracted — cancelling in the same bucket its
+    original landed in, without double-counting dual-role types across the
+    income/cost buckets (mirrors ``Entity._fund_transaction_sum``).
     """
     from django.db.models import Q
 
     original = Q(reversal_of__isnull=True)
     if direction == "target":
         original &= Q(target=entity)
+        reversal_side = Q(source=entity)
     else:
         original &= Q(source=entity)
-    reversal = Q(reversal_of__isnull=False) & (
-        Q(source=entity) | Q(target=entity)
-    )
+        reversal_side = Q(target=entity)
+    reversal = Q(reversal_of__isnull=False) & reversal_side
     qs = Transaction.objects.filter(type__in=types, **tx_valid).filter(
         original | reversal
     )
@@ -215,28 +217,42 @@ def _income_statement_compute(entity, start=None, end=None):
     """Line-item breakdown of ``Entity.profit_loss`` for ``[start, end]`` (R5)."""
     fund = entity
     tx_valid = _range_filter(start, end)
-    income_map = _signed_by_type(
-        fund, "target", _INCOME_TYPES + _INCOME_DECREASE_TYPES, tx_valid
+    # Decrease adjustments are recorded against the operation direction
+    # (see Entity._profit_loss_compute), so each decrease bucket is summed
+    # on the opposite side from its increase bucket; the side disambiguates
+    # the dual-role SALE/PURCHASE_ADJUSTMENT_DECREASE types by fund role.
+    income_map = _signed_by_type(fund, "target", _INCOME_TYPES, tx_valid)
+    income_decrease_map = _signed_by_type(
+        fund, "source", _INCOME_DECREASE_TYPES, tx_valid
     )
-    costs_map = _signed_by_type(
-        fund, "source", _COST_TYPES + _COST_DECREASE_TYPES, tx_valid
+    costs_map = _signed_by_type(fund, "source", _COST_TYPES, tx_valid)
+    costs_decrease_map = _signed_by_type(
+        fund, "target", _COST_DECREASE_TYPES, tx_valid
     )
 
     income = {t: income_map[t] for t in _INCOME_TYPES if income_map.get(t)}
     income_decrease = {
-        t: income_map[t] for t in _INCOME_DECREASE_TYPES if income_map.get(t)
+        t: income_decrease_map[t]
+        for t in _INCOME_DECREASE_TYPES
+        if income_decrease_map.get(t)
     }
     costs = {t: costs_map[t] for t in _COST_TYPES if costs_map.get(t)}
     costs_decrease = {
-        t: costs_map[t] for t in _COST_DECREASE_TYPES if costs_map.get(t)
+        t: costs_decrease_map[t]
+        for t in _COST_DECREASE_TYPES
+        if costs_decrease_map.get(t)
     }
 
     income_total = sum(
         income_map.get(t, Decimal("0.00")) for t in _INCOME_TYPES
-    ) - sum(income_map.get(t, Decimal("0.00")) for t in _INCOME_DECREASE_TYPES)
+    ) - sum(
+        income_decrease_map.get(t, Decimal("0.00")) for t in _INCOME_DECREASE_TYPES
+    )
     costs_total = sum(
         costs_map.get(t, Decimal("0.00")) for t in _COST_TYPES
-    ) - sum(costs_map.get(t, Decimal("0.00")) for t in _COST_DECREASE_TYPES)
+    ) - sum(
+        costs_decrease_map.get(t, Decimal("0.00")) for t in _COST_DECREASE_TYPES
+    )
 
     return {
         "income": income,
@@ -420,18 +436,32 @@ def _consumption_total(entity, start=None, end=None):
 
 
 def _expense_total(entity, start=None, end=None):
-    """Reversal-aware expense cost booked against *entity* in ``[start, end]``."""
+    """Reversal-aware expense cost booked against *entity* in ``[start, end]``.
+
+    The decrease bucket is summed on the target side: expense decreases are
+    recorded reversed (source=world, target=project), like every reduction
+    adjustment (see ``Entity._profit_loss_compute``).
+    """
     tx_valid = _range_filter(start, end)
-    types = [
-        TransactionType.EXPENSE_ISSUANCE,
-        TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
-        TransactionType.EXPENSE_ADJUSTMENT_DECREASE,
-    ]
-    amounts = _signed_by_type(entity, "source", types, tx_valid)
+    amounts = _signed_by_type(
+        entity,
+        "source",
+        [
+            TransactionType.EXPENSE_ISSUANCE,
+            TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
+        ],
+        tx_valid,
+    )
+    decreases = _signed_by_type(
+        entity,
+        "target",
+        [TransactionType.EXPENSE_ADJUSTMENT_DECREASE],
+        tx_valid,
+    )
     return (
         amounts.get(TransactionType.EXPENSE_ISSUANCE, Decimal("0.00"))
         + amounts.get(TransactionType.EXPENSE_ADJUSTMENT_INCREASE, Decimal("0.00"))
-        - amounts.get(TransactionType.EXPENSE_ADJUSTMENT_DECREASE, Decimal("0.00"))
+        - decreases.get(TransactionType.EXPENSE_ADJUSTMENT_DECREASE, Decimal("0.00"))
     )
 
 

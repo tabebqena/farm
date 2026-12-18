@@ -232,7 +232,9 @@ class CachedAggregateTests(TestCase):
 
     def test_income_statement_second_call_hits_cache(self):
         self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
-        with self.assertNumQueries(2):
+        # Four bucket aggregates (income / income-decrease / costs /
+        # costs-decrease are summed on separate sides).
+        with self.assertNumQueries(4):
             first = reporting.income_statement(self.project)
         with self.assertNumQueries(0):
             second = reporting.income_statement(self.project)

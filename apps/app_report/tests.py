@@ -86,6 +86,54 @@ class IncomeStatementReportingTest(ReportBaseTestCase):
         )
         stmt = reporting.income_statement(self.project)
         self.assertEqual(stmt["net"], self.project.profit_loss())
+        # ...and the reversal truly cancels the sale (SALE_ISSUANCE is a
+        # dual-role type: income as seller, cost as client — matching the
+        # reversal on either side would negate it in both buckets).
+        self.assertEqual(stmt["net"], Decimal("0.00"))
+
+    def test_decreases_recorded_against_operation_direction(self):
+        """Decrease adjustments flow reversed (target pays source), as the
+        system records them: sale returns project->client, purchase
+        discounts vendor->project, expense rebates world->project."""
+        # Sales: gross 100 + increase 10 - decrease 5 = 105 income.
+        self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
+        self._tx(self.client_entity, self.project, TransactionType.SALE_ADJUSTMENT_INCREASE, "10.00")
+        self._tx(self.project, self.client_entity, TransactionType.SALE_ADJUSTMENT_DECREASE, "5.00")
+        # Purchases: gross 60 + increase 6 - decrease 4 = 62 cost.
+        self._tx(self.project, self.vendor, TransactionType.PURCHASE_ISSUANCE, "60.00")
+        self._tx(self.project, self.vendor, TransactionType.PURCHASE_ADJUSTMENT_INCREASE, "6.00")
+        self._tx(self.vendor, self.project, TransactionType.PURCHASE_ADJUSTMENT_DECREASE, "4.00")
+        # Expenses: gross 20 + increase 2 - decrease 3 = 19 cost.
+        self._tx(self.project, self.world, TransactionType.EXPENSE_ISSUANCE, "20.00")
+        self._tx(self.project, self.world, TransactionType.EXPENSE_ADJUSTMENT_INCREASE, "2.00")
+        self._tx(self.world, self.project, TransactionType.EXPENSE_ADJUSTMENT_DECREASE, "3.00")
+
+        stmt = reporting.income_statement(self.project)
+        self.assertEqual(stmt["income_total"], Decimal("105.00"))
+        self.assertEqual(stmt["income_decrease"][TransactionType.SALE_ADJUSTMENT_DECREASE], Decimal("5.00"))
+        self.assertEqual(stmt["costs_total"], Decimal("81.00"))
+        self.assertEqual(stmt["costs_decrease"][TransactionType.PURCHASE_ADJUSTMENT_DECREASE], Decimal("4.00"))
+        self.assertEqual(stmt["costs_decrease"][TransactionType.EXPENSE_ADJUSTMENT_DECREASE], Decimal("3.00"))
+        self.assertEqual(stmt["net"], Decimal("24.00"))
+        # The model property agrees with the (now correct) economics.
+        self.assertEqual(stmt["net"], self.project.profit_loss())
+
+    def test_reversed_decrease_cancels_in_its_bucket(self):
+        self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
+        decrease = self._tx(
+            self.project, self.client_entity,
+            TransactionType.SALE_ADJUSTMENT_DECREASE, "30.00",
+        )
+        # Reversal rows swap source/target (mirror-image counter-entry).
+        self._tx(
+            self.client_entity, self.project,
+            TransactionType.SALE_ADJUSTMENT_DECREASE, "30.00",
+            reversal_of=decrease,
+        )
+        stmt = reporting.income_statement(self.project)
+        self.assertEqual(stmt["income_total"], Decimal("100.00"))
+        self.assertEqual(stmt["net"], Decimal("100.00"))
+        self.assertEqual(stmt["net"], self.project.profit_loss())
 
 
     def test_date_range_bounds_are_inclusive(self):
@@ -800,9 +848,10 @@ class SoldAnimalProfitabilityReportingTest(SoldAnimalFixtureMixin, ReportBaseTes
 
     def test_reversed_expense_is_excluded(self):
         original = self._expense()
+        # Real reversal rows swap source/target (mirror-image counter-entry).
         Transaction.objects.create(
-            source=self.project,
-            target=self.world,
+            source=self.world,
+            target=self.project,
             type=TransactionType.EXPENSE_ISSUANCE,
             amount=Decimal("200.00"),
             officer=self.officer,
@@ -814,6 +863,25 @@ class SoldAnimalProfitabilityReportingTest(SoldAnimalFixtureMixin, ReportBaseTes
         stmt = reporting.sold_animal_profitability(self.project)
 
         self.assertEqual(stmt["expenses"], Decimal("0.00"))
+
+    def test_expense_decrease_reduces_pool(self):
+        """Expense decreases are recorded reversed (world -> project) and
+        must reduce the pool, not be missed by a source-side sum."""
+        self._expense()
+        Transaction.objects.create(
+            source=self.world,
+            target=self.project,
+            type=TransactionType.EXPENSE_ADJUSTMENT_DECREASE,
+            amount=Decimal("50.00"),
+            officer=self.officer,
+            description="report test expense rebate",
+            date=timezone.now(),
+            document=self.project,
+        )
+        stmt = reporting.sold_animal_profitability(self.project)
+
+        self.assertEqual(stmt["expenses"], Decimal("150.00"))
+        self.assertEqual(stmt["pool"], Decimal("550.00"))
 
     def test_stock_transfer_receiver_counts_as_population(self):
         from apps.app_operation.models.proxies import StockTransferOperation

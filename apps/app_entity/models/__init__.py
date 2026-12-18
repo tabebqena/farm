@@ -94,17 +94,18 @@ def _fund_transaction_sum(fund, *, direction, types, tx_valid):
     reversals land in the correct period with the correct sign.
 
     A reversal counter-transaction swaps source and target, so it is matched
-    on **either** side of the fund and subtracted; matching it on the original
-    direction alone would leave the original's amount uncancelled.
+    on the **opposite** side of the fund from the original (and subtracted).
+    Matching on either side would double-count dual-role types (e.g.
+    ``SALE_ISSUANCE`` sits in both the income and cost buckets): the reversal
+    must cancel in the same bucket its original landed in.
     """
     from django.db.models import Case, F, Q, Sum, When
 
     from apps.app_transaction.models import Transaction
 
     original = Q(reversal_of__isnull=True, **{direction: fund})
-    reversal = Q(reversal_of__isnull=False) & (
-        Q(source=fund) | Q(target=fund)
-    )
+    opposite = "source" if direction == "target" else "target"
+    reversal = Q(reversal_of__isnull=False, **{opposite: fund})
     return (
         Transaction.objects.filter(type__in=types, **tx_valid)
         .filter(original | reversal)
@@ -786,9 +787,16 @@ class Entity(ImmutableMixin, BaseModel):
             types=income_types,
             tx_valid=tx_valid,
         )
+        # Decrease adjustments are recorded against the operation direction
+        # (the counterparty pays the fund side that originally received —
+        # e.g. a sale return is source=fund, target=client), so each
+        # decrease bucket is summed on the *opposite* side from its
+        # increase bucket. The side also disambiguates the dual-role types
+        # (SALE/PURCHASE_ADJUSTMENT_DECREASE): source-side rows belong to
+        # the seller/vendor fund, target-side rows to the buyer/client fund.
         income -= _fund_transaction_sum(
             fund,
-            direction="target",
+            direction="source",
             types=income_decrease_types,
             tx_valid=tx_valid,
         )
@@ -801,7 +809,7 @@ class Entity(ImmutableMixin, BaseModel):
         )
         costs -= _fund_transaction_sum(
             fund,
-            direction="source",
+            direction="target",
             types=cost_decrease_types,
             tx_valid=tx_valid,
         )

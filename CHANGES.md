@@ -15,6 +15,37 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-18 — Calculation audit fix: P&L adjustment decreases & reversal matching (2.11.1)
+
+### Fixed
+- **Adjustment decreases in profit/loss** (`Entity.profit_loss` in
+  `apps/app_entity/models/__init__.py` and `income_statement` in
+  `apps/app_report/reporting.py`): decrease adjustments are recorded
+  against the operation direction (sale return: project → client;
+  purchase discount: vendor → project; expense rebate: world → project),
+  but P&L summed them on the increase side — sale/purchase decreases hit
+  the wrong bucket (inverting their effect on net profit) and expense
+  decreases were missed entirely. Decrease buckets are now summed on the
+  opposite side, matching Basic Numbers and payables/receivables, which
+  were already correct. Affects Income Statement, Current Profit & Loss,
+  lifetime result, and Equity retained earnings. Figures change only
+  where decrease adjustments exist in the data.
+- **Reversal matching for dual-role types** (`_fund_transaction_sum`,
+  `_signed_by_type`): reversal rows were matched on *either* side and
+  negated in both the income and cost buckets, so reversing a sale (or
+  purchase / adjustment) did not cancel it in P&L. Reversals are now
+  matched on the opposite side from their original, cancelling in the
+  same bucket.
+- **Sold-Animal expense pool** (`_expense_total`): expense decreases are
+  now summed on the target side (their recorded direction), so rebates
+  reduce the pool instead of being missed.
+- Covered by new tests seeding decreases with their real recorded
+  directions (`IncomeStatementReportingTest`,
+  `SoldAnimalProfitabilityReportingTest`); spec §3.3/§3.8/§6/§9 corrected
+  (the §3.3 formula previously encoded the same-side sum).
+
+---
+
 ## 2026-12-18 — Six-report clarity audit fixes: labels, as-of drill-downs, print (2.11.0)
 
 ### Changed
