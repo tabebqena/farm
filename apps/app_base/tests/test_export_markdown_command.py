@@ -5,6 +5,7 @@ document with a section per app/model, resolve foreign keys, hide credentials,
 and honour the audit/soft-delete/limit switches.
 """
 
+import sys
 import tempfile
 from io import StringIO
 from pathlib import Path
@@ -156,9 +157,18 @@ class ExportMarkdownCommandTest(TestCase):
 
     # -- output destinations --------------------------------------------- #
     def test_stdout_writes_the_document_to_stdout(self):
+        # Exercises the CLI form (``manage.py export_markdown --stdout``)
+        # via a patched sys.stdout. Regression: the flag's dest used to be
+        # the default ``stdout``, colliding with BaseCommand's reserved
+        # stealth option — on the CLI path execute() wrapped the bool
+        # ``True`` and ``self.stdout.write`` died with AttributeError.
+        # (``call_command(..., stdout=buffer)`` cannot be used here: with a
+        # ``--stdout`` option string present, call_command maps the
+        # ``stdout`` kwarg onto the flag's dest instead of the stream.)
         buffer = StringIO()
 
-        call_command("export_markdown", "--stdout", stdout=buffer)
+        with mock.patch.object(sys, "stdout", buffer):
+            call_command("export_markdown", "--stdout")
 
         self.assertIn("# Farm Financial Database", buffer.getvalue())
 

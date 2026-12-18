@@ -306,6 +306,7 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--stdout",
+            dest="to_stdout",
             action="store_true",
             help="Write the document to stdout instead of a file.",
         )
@@ -351,7 +352,12 @@ class Command(BaseCommand):
 
         document = self.build_document()
 
-        if options["stdout"]:
+        # ``dest="to_stdout"`` matters: a ``--stdout`` flag with the default
+        # dest would collide with BaseCommand's reserved ``stdout`` stealth
+        # option, turning ``self.stdout`` into a bool on the CLI path
+        # (``manage.py export_markdown --stdout`` crashed; ``call_command``
+        # with an explicit ``stdout=`` masked it).
+        if options.get("to_stdout"):
             self.stdout.write(document, ending="")
             return
 

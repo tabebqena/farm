@@ -15,6 +15,44 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-18 — Automatic nightly NotebookLM sync (2.12.0)
+
+### Added
+- **Nightly NotebookLM upload** (`scripts/notebooklm_sync.py` +
+  `scripts/notebooklm_sync.sh` wrapper, guide `docs/guides/NOTEBOOKLM_SYNC.md`):
+  a host-side cron job (after `backup.sh`) that exports the database with
+  `export_markdown`, uploads it as a dated source to a Gemini Notebook
+  notebook through the official Gemini Notebook API (multipart
+  `UploadSource`, stdlib-only), and polls until the source is `ACTIVE`.
+  Change detection reuses `manage.py fingerprint` — unchanged business
+  data uploads nothing (the `.md` file itself never hashes equal because
+  its header embeds a `Generated:` timestamp) — with a 7-day forced
+  re-upload and `--force`/`--dry-run`/`--list-sources` modes. Auth
+  preflights before exporting; a pending-upload marker reconciles
+  interrupted runs by display name instead of blindly re-uploading; state
+  is written atomically only after `ACTIVE`. Reuses the farm-backup
+  project's published (unverified) OAuth consent app with a separate
+  desktop client + token file on the host (`scripts/notebooklm_auth.py`
+  mints it via the loopback/PKCE flow); no new Python dependencies.
+- **Manual-delete limitation, by design for now:** the official API
+  (Public Preview) has no source-delete endpoint yet, so each successful
+  run logs an `ACTION REQUIRED` line naming the previous auto-export
+  source to delete in the NotebookLM UI and warns while stale
+  auto-export sources accumulate. `delete_source()` in
+  `scripts/notebooklm_sync.py` is the single wiring point when Google
+  ships deletion.
+- Covered by `apps/app_base/tests/test_notebooklm_sync.py` (33 tests:
+  token refresh incl. the `invalid_grant`/publishing trap, multipart
+  upload, pagination, 401 retry, skip/upload/FAILED/timeout state
+  machine, pending adoption, stale-source warnings, auth helper).
+- **Fixed** (found by the sync's `--local` smoke run): `manage.py
+  export_markdown --stdout` crashed on the CLI path because the flag's
+  default dest collided with `BaseCommand`'s reserved `stdout` stealth
+  option (`self.stdout` became a bool); renamed the dest to `to_stdout`
+  with a regression test exercising the flag without a `stdout=` kwarg.
+
+---
+
 ## 2026-12-18 — Calculation audit fix: P&L adjustment decreases & reversal matching (2.11.1)
 
 ### Fixed
