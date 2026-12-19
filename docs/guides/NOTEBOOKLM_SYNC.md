@@ -68,51 +68,46 @@ In that same project:
    the API resource name is `notebooks/<uuid>`. Keep the notebook **private** —
    do not share it; it contains the full books for that entity.
 
-### 2. Mint the OAuth token (host sync credential)
+### 2. Mint the OAuth credentials and put them in `.env`
 
 `scripts/notebooklm_auth.py` runs the OAuth loopback flow (PKCE, stdlib-only)
-and writes the token file:
+and writes the token JSON:
 
 ```bash
 # On the machine whose browser approves the consent (usually your laptop):
 ./scripts/notebooklm_auth.py --client-secret ~/Downloads/client_secret.json
-
-# Copy the token to the Docker host:
-scp ~/.config/farm/notebooklm-token.json <host>:~/.config/farm/
-ssh <host> 'chmod 600 ~/.config/farm/notebooklm-token.json'
 ```
 
-The token file (`{client_id, client_secret, refresh_token, project_id}`, mode
-600) stays on the host outside the repo and the image. It is used by the host
-cron script.
-
-### 3. Web-upload credentials for the entity detail button
-
-The Django container (`web`) needs the same OAuth client credentials to upload
-from the button. Add them to the host's `.env` (read by `docker compose` and
-Django — see `.env.example`):
+Copy the values from the resulting JSON (`~/.config/farm/notebooklm-token.json`)
+into the host's checkout `.env` (read by `docker compose`, Django and the host
+sync script — see `.env.example`):
 
 ```dotenv
 FARM_NOTEBOOKLM_CLIENT_ID=...
 FARM_NOTEBOOKLM_CLIENT_SECRET=...
 FARM_NOTEBOOKLM_REFRESH_TOKEN=...
-# Optional GCP quota project id (the token file's project_id).
+# Optional GCP quota project id (the token JSON's project_id).
 FARM_NOTEBOOKLM_PROJECT_ID=...
 ```
 
-Copy the three values from `~/.config/farm/notebooklm-token.json`. Restart the
-stack (`docker compose up -d`) after editing `.env`. If these are empty,
-clicking the button still shows a clear "NotebookLM uploads are not configured
-on this server" error; nothing is uploaded.
+Both paths use these same four environment keys:
+- the Django `web` container receives them through `docker-compose.yml`;
+- the host cron script `scripts/notebooklm_sync.py` loads them from
+  `<app-dir>/.env` automatically (real process env vars override the file).
 
-### 4. Set the entity's notebook UID
+There is no separate token-file path config. After editing `.env`, restart the
+stack (`docker compose up -d`) for the web button. If the three required keys
+are empty, clicking the button shows a clear "NotebookLM uploads are not
+configured on this server" error; nothing is uploaded.
+
+### 3. Set the entity's notebook UID
 
 Edit the entity (project or person — any entity type) in the UI, paste the
 notebook UID into **NotebookLM notebook UID** (a bare id, `notebooks/<id>`, or
 the notebook URL all normalize to the bare id), and save. The entity detail
 page then shows **Upload to NotebookLM** for staff accounts.
 
-### 5. Cron for periodic sync (one line per entity)
+### 4. Cron for periodic sync (one line per entity)
 
 On the host, as the deploy user:
 
@@ -126,7 +121,9 @@ MAILTO=you@example.com
 `ENTITY_ID` is **required** for the sync script; it reads the target
 `notebook_uid` from that entity's row (there is no notebook environment
 variable). Add one cron line per entity you want synced. If a row's
-`notebook_uid` is later changed, the next run targets the new notebook.
+`notebook_uid` is later changed, the next run targets the new notebook. The
+script loads the OAuth keys from the checkout `.env` automatically, so the
+crontab does not need client id/secret/token variables.
 
 `FARM_NOTEBOOKLM_HEALTHCHECK_URL` (optional) makes the sync ping
 healthchecks.io on success and `/fail` on failure. A separate cron line (rather
@@ -194,8 +191,8 @@ the `Farm database — auto-export` display-name prefix only.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Button click: `NotebookLM uploads are not configured on this server` | Web `.env` credentials missing | Copy the three values from `~/.config/farm/notebooklm-token.json` into `.env`, recreate the `web` service |
-| `invalid_grant` | Consent app left in *Testing* (7-day token expiry), grant revoked, or password change | Publish the app (Audience → Publish app), re-mint with `scripts/notebooklm_auth.py`, update both host token and web `.env` values |
+| Button click: `NotebookLM uploads are not configured on this server` | `.env` credentials missing | Add `FARM_NOTEBOOKLM_CLIENT_ID`, `_CLIENT_SECRET`, `_REFRESH_TOKEN` to the checkout `.env`, recreate the `web` service |
+| `invalid_grant` | Consent app left in *Testing* (7-day token expiry), grant revoked, or password change | Publish the app (Audience → Publish app), re-mint with `scripts/notebooklm_auth.py`, update the three `FARM_NOTEBOOKLM_*` values in `.env` |
 | `403 WORKSPACE_ACCOUNT_NOT_SUPPORTED` | Authorized with a Workspace account | Re-run with the personal Google Account |
 | `404 ... Account not found for user` | Account never opened notebook.google.com | Sign in once in the browser |
 | `ENTITY_ID is required` | Missing env in crontab | Add `ENTITY_ID=<id>` to the cron line (one line per entity) |
@@ -212,9 +209,10 @@ the `Farm database — auto-export` display-name prefix only.
   leaves out audit rows and password hashes, but contains the entity's names,
   balances, notes and contacts. Treat each notebook as private: no sharing,
   2FA on the Google account.
-- The refresh token grants only the `auth/notebook` scope. It lives on the host
-  (`~/.config/farm/notebooklm-token.json`, mode 600) and in the host `.env` for
-  the web container; it never enters the repo or image.
+- The refresh token grants only the `auth/notebook` scope. It lives in the
+  host's checkout `.env` (mode 600; never committed—`.env` is git-ignored) and
+  is injected into the `web` container by `docker-compose.yml`; it never enters
+  the repo/image or logs.
 - The web button is staff-only (`can_write`); read-only accounts get 403 on the
   POST and never see the button.
 

@@ -14,8 +14,9 @@ UI" instruction and warns while stale auto-export sources accumulate.
 real ``DELETE`` call in when Google ships it.
 
 Runs on the Docker host (like the rclone upload in ``backup.sh``), never in
-the app container: the OAuth refresh token lives on the host at
-``~/.config/farm/notebooklm-token.json`` (mode 600, outside the repo).
+the app container. OAuth credentials come from the same ``FARM_NOTEBOOKLM_*``
+environment keys the Django upload view uses: values from the checkout
+``.env`` (loaded automatically; real env vars win) or the process environment.
 Standard library only — the HTTP/OAuth client is shared with the Django view
 from ``apps/app_base/notebooklm_client.py``.
 
@@ -36,10 +37,10 @@ Usage (normally from cron via ``scripts/notebooklm_sync.sh``)::
 Environment:
     ENTITY_ID                     required farm Entity id to export (also
                                   accepted as ``--entity-id``)
-    FARM_NOTEBOOKLM_TOKEN_FILE    OAuth token JSON (default
-                                  ``~/.config/farm/notebooklm-token.json``)
-    FARM_NOTEBOOKLM_PROJECT_ID    GCP quota project id (default: token file's
-                                  ``project_id``)
+    FARM_NOTEBOOKLM_CLIENT_ID     OAuth desktop client id (required)
+    FARM_NOTEBOOKLM_CLIENT_SECRET OAuth desktop client secret (required)
+    FARM_NOTEBOOKLM_REFRESH_TOKEN OAuth refresh token (required)
+    FARM_NOTEBOOKLM_PROJECT_ID    optional GCP quota project id
     FARM_NOTEBOOKLM_DIR           state/log directory (default
                                   ``~/.farm-notebooklm``)
     FARM_NOTEBOOKLM_STATE_FILE    state JSON override (default
@@ -99,8 +100,9 @@ from apps.app_base.notebooklm_client import (  # noqa: E402
     UrllibTransport,
     build_multipart_body,
     canonical_export_sha256,
-    load_token_file,
+    load_env_file,
     notebook_resource,
+    token_data_from_env,
     validate_export,
 )
 
@@ -517,7 +519,8 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
     except ApiError as exc:
         raise AuthError(
             f"preflight against {config.notebook} failed: {exc} "
-            "(check the token file, that the account has signed in to "
+            "(check FARM_NOTEBOOKLM_CLIENT_ID / _CLIENT_SECRET / "
+            "_REFRESH_TOKEN in .env, that the account has signed in to "
             "notebook.google.com once, and that the Google account is a "
             "personal account — Workspace accounts are rejected in preview)"
         ) from exc
@@ -722,13 +725,6 @@ def _default_state_file(entity_id: int) -> Path:
     return directory / f"state-{entity_id}.json"
 
 
-def _default_token_file() -> Path:
-    override = os.environ.get("FARM_NOTEBOOKLM_TOKEN_FILE")
-    if override:
-        return Path(override)
-    return Path.home() / ".config" / "farm" / "notebooklm-token.json"
-
-
 def _parse_entity_id(raw) -> int:
     if raw is None or str(raw).strip() == "":
         raise ConfigError(
@@ -745,7 +741,16 @@ def _parse_entity_id(raw) -> int:
     return entity_id
 
 
-def build_config(args: argparse.Namespace) -> tuple[SyncConfig, Path, list[str]]:
+def build_config(args: argparse.Namespace) -> tuple[SyncConfig, list[str]]:
+    app_dir = Path(
+        args.app_dir
+        or os.environ.get("FARM_APP_DIR")
+        or Path(__file__).resolve().parent.parent
+    )
+    # Host cron does not inherit the shell env; load the same checkout .env
+    # the Django web container/docker compose uses. Real env vars still win.
+    load_env_file(app_dir / ".env")
+
     entity_id = _parse_entity_id(
         args.entity_id
         if args.entity_id is not None
@@ -768,11 +773,6 @@ def build_config(args: argparse.Namespace) -> tuple[SyncConfig, Path, list[str]]
         except ValueError as exc:
             raise ConfigError(f"{name} must be an integer, got {raw!r}") from exc
 
-    app_dir = Path(
-        args.app_dir
-        or os.environ.get("FARM_APP_DIR")
-        or Path(__file__).resolve().parent.parent
-    )
     config = SyncConfig(
         entity_id=entity_id,
         state_file=(
@@ -798,8 +798,7 @@ def build_config(args: argparse.Namespace) -> tuple[SyncConfig, Path, list[str]]
         force=args.force,
         dry_run=args.dry_run,
     )
-    token_file = Path(args.token_file) if args.token_file else _default_token_file()
-    return config, token_file, compose_cmd
+    return config, compose_cmd
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -818,9 +817,8 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="farm Entity id (or env ENTITY_ID); its notebook_uid is used",
     )
-    parser.add_argument("--token-file", type=Path, help="OAuth token JSON path")
     parser.add_argument("--state-file", type=Path, help="state JSON path")
-    parser.add_argument("--project-id", help="GCP quota project id (overrides token file)")
+    parser.add_argument("--project-id", help="GCP quota project id (overrides env)")
     parser.add_argument("--app-dir", help="compose project / checkout directory")
     parser.add_argument("--local", action="store_true",
                         help="run manage.py with this interpreter instead of docker compose")
@@ -837,7 +835,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        config, token_file, compose_cmd = build_config(args)
+        config, compose_cmd = build_config(args)
         use_local = args.local or os.environ.get("FARM_NOTEBOOKLM_LOCAL") == "1"
         runner = (
             LocalRunner(config.app_dir)
@@ -856,10 +854,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         config.notebook = notebook_resource(uid)
 
-        token_data = load_token_file(token_file)
-        project_id = args.project_id or os.environ.get(
-            "FARM_NOTEBOOKLM_PROJECT_ID"
-        ) or token_data.get("project_id")
+        token_data = token_data_from_env()
+        project_id = args.project_id or token_data.get("project_id")
         transport = UrllibTransport()
         client = NotebookLMClient(
             TokenManager(token_data, transport), transport,

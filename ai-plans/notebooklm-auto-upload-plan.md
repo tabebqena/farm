@@ -93,3 +93,6 @@ Implemented:
   precheck. Wrapper/guide updated.
 - Tests: `test_export_scope.py`, `test_notebook_upload.py`, updated host sync
   tests, Arabic translations; `VERSION` 2.14.0.
+- Follow-up 2.14.1: removed `FARM_NOTEBOOKLM_TOKEN_FILE` / `--token-file`;
+  both host script and web view read the same `FARM_NOTEBOOKLM_*` env keys,
+  with the host script auto-loading `<app-dir>/.env` via `load_env_file`.

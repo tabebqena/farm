@@ -130,47 +130,35 @@ class UrllibTransport:
 # --------------------------------------------------------------------------- #
 # OAuth token handling
 # --------------------------------------------------------------------------- #
-def normalize_token_data(data: dict, *, source: str = "token") -> dict:
-    """Normalize a token object to the four keys the client needs.
+def load_env_file(path, env=None) -> int:
+    """Load simple ``KEY=VALUE`` entries from a ``.env`` file.
 
-    Accepts the canonical file written by ``scripts/notebooklm_auth.py`` or a
-    raw Google ``client_secret.json`` (credentials nested under ``installed`` or
-    ``web``) plus a ``refresh_token``.
+    Existing environment variables always win (a real env var overrides the
+    file). Returns the number of keys loaded. Missing/unreadable files are a
+    no-op so a checkout without ``.env`` still uses process env.
     """
-    if not isinstance(data, dict):
-        raise ConfigError(f"{source} must contain a JSON object")
-    nested = data.get("installed") or data.get("web") or {}
-    normalized = {
-        "client_id": data.get("client_id") or nested.get("client_id"),
-        "client_secret": data.get("client_secret") or nested.get("client_secret"),
-        "refresh_token": data.get("refresh_token"),
-        "project_id": data.get("project_id") or nested.get("project_id"),
-    }
-    missing = [
-        key
-        for key in ("client_id", "client_secret", "refresh_token")
-        if not normalized[key]
-    ]
-    if missing:
-        raise ConfigError(
-            f"{source} is missing: {', '.join(missing)} "
-            "(see docs/guides/NOTEBOOKLM_SYNC.md)"
-        )
-    return normalized
-
-
-def load_token_file(path: Path) -> dict:
-    """Load and normalize the host token file."""
+    env = os.environ if env is None else env
+    path = Path(path)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise ConfigError(
-            f"token file not found: {path} (mint one with "
-            "scripts/notebooklm_auth.py; see docs/guides/NOTEBOOKLM_SYNC.md)"
-        ) from exc
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ConfigError(f"cannot read token file {path}: {exc}") from exc
-    return normalize_token_data(data, source=f"token file {path}")
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    loaded = 0
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key and key not in env:
+            env[key] = value
+            loaded += 1
+    return loaded
 
 
 def token_data_from_env(env=None) -> dict:

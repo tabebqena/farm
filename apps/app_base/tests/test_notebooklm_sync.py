@@ -105,22 +105,40 @@ class TokenManagerTests(SimpleTestCase):
         self.assertIn("invalid_grant", str(caught.exception))
         self.assertIn("publish the app", str(caught.exception).lower())
 
-    def test_load_token_file_accepts_nested_client_secret(self):
+    def test_load_env_file_reads_dotenv_without_overriding_env(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "token.json"
-            path.write_text(json.dumps({
-                "installed": {"client_id": "cid", "client_secret": "cs"},
-                "refresh_token": "rt",
-                "project_id": "farm-proj",
-            }), encoding="utf-8")
-            loaded = sync.load_token_file(path)
-        self.assertEqual(loaded["client_id"], "cid")
-        self.assertEqual(loaded["project_id"], "farm-proj")
+            path = Path(tmp) / ".env"
+            path.write_text(
+                "# comment\n"
+                "FARM_NOTEBOOKLM_CLIENT_ID=cid-from-file\n"
+                "export FARM_NOTEBOOKLM_CLIENT_SECRET='secret-from-file'\n"
+                "FARM_NOTEBOOKLM_REFRESH_TOKEN=\"rt\"\n"
+                "FARM_NOTEBOOKLM_PROJECT_ID=farm-proj\n",
+                encoding="utf-8",
+            )
+            env = {"FARM_NOTEBOOKLM_CLIENT_ID": "cid-from-env"}
+            loaded = sync.load_env_file(path, env)
+        self.assertEqual(loaded, 3)
+        self.assertEqual(env["FARM_NOTEBOOKLM_CLIENT_ID"], "cid-from-env")
+        self.assertEqual(env["FARM_NOTEBOOKLM_CLIENT_SECRET"], "secret-from-file")
+        self.assertEqual(env["FARM_NOTEBOOKLM_REFRESH_TOKEN"], "rt")
+        self.assertEqual(env["FARM_NOTEBOOKLM_PROJECT_ID"], "farm-proj")
 
-    def test_load_token_file_missing_file_is_config_error(self):
+    def test_load_env_file_missing_is_noop(self):
+        self.assertEqual(sync.load_env_file(Path("/nonexistent/.env"), {}), 0)
+
+    def test_token_data_from_env_requires_three_keys(self):
         with self.assertRaises(sync.ConfigError) as caught:
-            sync.load_token_file(Path("/nonexistent/token.json"))
+            sync.token_data_from_env({})
         self.assertEqual(caught.exception.exit_code, 2)
+        data = sync.token_data_from_env({
+            "FARM_NOTEBOOKLM_CLIENT_ID": "cid",
+            "FARM_NOTEBOOKLM_CLIENT_SECRET": "cs",
+            "FARM_NOTEBOOKLM_REFRESH_TOKEN": "rt",
+            "FARM_NOTEBOOKLM_PROJECT_ID": "farm-proj",
+        })
+        self.assertEqual(data["client_id"], "cid")
+        self.assertEqual(data["project_id"], "farm-proj")
 
 
 class NotebookLMClientTests(SimpleTestCase):
@@ -544,15 +562,19 @@ class PollSourceTests(SimpleTestCase):
 
 class MainConfigTests(SimpleTestCase):
     def test_missing_entity_id_is_exit_2(self):
-        with mock.patch.dict(os.environ):
+        with (
+            mock.patch.object(sync, "load_env_file"),
+            mock.patch.dict(os.environ),
+        ):
             os.environ.pop("ENTITY_ID", None)
             self.assertEqual(sync.main([]), 2)
 
     def test_invalid_entity_id_is_exit_2(self):
-        with self.assertRaises(SystemExit) as caught:
-            sync.main(["--entity-id", "abc"])
-        self.assertEqual(caught.exception.code, 2)
-        self.assertEqual(sync.main(["--entity-id", "0"]), 2)
+        with mock.patch.object(sync, "load_env_file"):
+            with self.assertRaises(SystemExit) as caught:
+                sync.main(["--entity-id", "abc"])
+            self.assertEqual(caught.exception.code, 2)
+            self.assertEqual(sync.main(["--entity-id", "0"]), 2)
 
     def test_parse_target_json(self):
         self.assertEqual(
@@ -564,8 +586,6 @@ class MainConfigTests(SimpleTestCase):
 
     def test_main_resolves_notebook_uid_from_the_entity_row(self):
         with tempfile.TemporaryDirectory() as tmp:
-            token_file = Path(tmp) / "token.json"
-            token_file.write_text("{}", encoding="utf-8")
             runner = mock.Mock()
             runner.entity_target.return_value = {
                 "entity_id": 7,
@@ -575,23 +595,24 @@ class MainConfigTests(SimpleTestCase):
             }
             client_cls = mock.Mock()
             with (
+                mock.patch.object(sync, "load_env_file") as load_env,
                 mock.patch.object(sync, "LocalRunner", return_value=runner),
                 mock.patch.object(
                     sync,
-                    "load_token_file",
+                    "token_data_from_env",
                     return_value={
                         "client_id": "cid",
                         "client_secret": "cs",
                         "refresh_token": "rt",
+                        "project_id": "gcp-proj",
                     },
-                ),
+                ) as token_from_env,
                 mock.patch.object(sync, "NotebookLMClient", client_cls),
                 mock.patch.object(sync, "run_sync", return_value=0) as run_sync,
             ):
                 rc = sync.main([
                     "--local",
                     "--entity-id", "7",
-                    "--token-file", str(token_file),
                     "--state-file", str(Path(tmp) / "state-7.json"),
                     "--dry-run",
                 ])
@@ -602,6 +623,8 @@ class MainConfigTests(SimpleTestCase):
         self.assertEqual(config.notebook, "notebooks/nb-77")
         self.assertEqual(config.entity_name, "Notebook Project")
         runner.entity_target.assert_called_once_with(7)
+        token_from_env.assert_called_once()
+        load_env.assert_called_once()
         client_cls.assert_called_once()
 
     def test_main_errors_when_entity_has_no_notebook_uid(self):
@@ -613,7 +636,10 @@ class MainConfigTests(SimpleTestCase):
                 "entity_type": "person",
                 "notebook_uid": "",
             }
-            with mock.patch.object(sync, "LocalRunner", return_value=runner):
+            with (
+                mock.patch.object(sync, "load_env_file"),
+                mock.patch.object(sync, "LocalRunner", return_value=runner),
+            ):
                 rc = sync.main([
                     "--local",
                     "--entity-id", "7",

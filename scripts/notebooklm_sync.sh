@@ -38,8 +38,10 @@
 #                              $HOME/.farm-notebooklm)
 #   FARM_NOTEBOOKLM_STATE_FILE state JSON override (default per-entity
 #                              $FARM_NOTEBOOKLM_DIR/state-<ENTITY_ID>.json)
-#   FARM_NOTEBOOKLM_TOKEN_FILE OAuth token JSON (default
-#                              $HOME/.config/farm/notebooklm-token.json)
+#   FARM_NOTEBOOKLM_CLIENT_ID / _CLIENT_SECRET / _REFRESH_TOKEN
+#                              OAuth credentials; read from the checkout .env
+#                              automatically (same keys as the web container)
+#   FARM_NOTEBOOKLM_PROJECT_ID optional GCP quota project id
 #   FARM_NOTEBOOKLM_HEALTHCHECK_URL  optional healthchecks.io ping URL
 #   FARM_COMPOSE_CMD           compose command (docker compose)
 #   FARM_NOTEBOOKLM_PYTHON     python interpreter for notebooklm_sync.py

@@ -15,6 +15,23 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-19 — Unify NotebookLM credentials on env/.env (2.14.1)
+
+### Changed
+- **Single credential config for web and host sync:** removed
+  `FARM_NOTEBOOKLM_TOKEN_FILE` and the `--token-file` option from
+  `scripts/notebooklm_sync.py`; removed `load_token_file` from
+  `apps/app_base/notebooklm_client.py`. Both the Django entity upload button
+  and the host sync script now read the same `FARM_NOTEBOOKLM_CLIENT_ID`,
+  `FARM_NOTEBOOKLM_CLIENT_SECRET`, `FARM_NOTEBOOKLM_REFRESH_TOKEN` and
+  optional `FARM_NOTEBOOKLM_PROJECT_ID` keys through `token_data_from_env()`.
+  The host script auto-loads `<app-dir>/.env` (real env vars win), so a
+  crontab line only needs `ENTITY_ID`; updated `.env.example`, the auth helper
+  message and `docs/guides/NOTEBOOKLM_SYNC.md`. Tests updated for the `.env`
+  loader and env-based token data.
+
+---
+
 ## 2026-12-19 — Per-entity NotebookLM notebook UID, scoped export & upload button (2.14.0)
 
 ### Added

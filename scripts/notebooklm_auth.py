@@ -16,10 +16,12 @@ standard library:
 
 Run it on the machine whose browser you will approve the consent with —
 for the production host that is usually your laptop; copy the resulting
-token file to the host afterwards::
+token's fields into the host checkout's ``.env`` afterwards (both the web
+container and the host cron script read ``FARM_NOTEBOOKLM_*`` from there)::
 
     ./scripts/notebooklm_auth.py --client-secret ~/Downloads/client_secret.json
-    scp ~/.config/farm/notebooklm-token.json farm-host:~/.config/farm/
+    # then fill FARM_NOTEBOOKLM_CLIENT_ID / _CLIENT_SECRET / _REFRESH_TOKEN
+    # (and _PROJECT_ID) in ~/farm-hisab/.env from the printed file
 
 The client must belong to a GCP project whose OAuth consent screen is
 **Published (In production)** — with a consent screen still in "Testing",
@@ -292,10 +294,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"notebooklm-auth: {exc}", file=sys.stderr)
         return exc.exit_code
     print(
-        f"Wrote {args.token_file} (mode 600). Copy it to the host's "
-        "~/.config/farm/notebooklm-token.json if you ran this elsewhere; "
-        "for the entity detail button, copy the client id/secret/refresh "
-        "token into the host's .env (see docs/guides/NOTEBOOKLM_SYNC.md)."
+        f"Wrote {args.token_file} (mode 600). Put its client_id, "
+        "client_secret, refresh_token and project_id into the host "
+        "checkout's .env as FARM_NOTEBOOKLM_CLIENT_ID, "
+        "FARM_NOTEBOOKLM_CLIENT_SECRET, FARM_NOTEBOOKLM_REFRESH_TOKEN and "
+        "FARM_NOTEBOOKLM_PROJECT_ID — both the web button and the cron "
+        "script read those keys (see docs/guides/NOTEBOOKLM_SYNC.md)."
     )
     return 0
 
