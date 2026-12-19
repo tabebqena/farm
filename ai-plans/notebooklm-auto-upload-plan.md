@@ -96,3 +96,7 @@ Implemented:
 - Follow-up 2.14.1: removed `FARM_NOTEBOOKLM_TOKEN_FILE` / `--token-file`;
   both host script and web view read the same `FARM_NOTEBOOKLM_*` env keys,
   with the host script auto-loading `<app-dir>/.env` via `load_env_file`.
+- Follow-up 2.16.0: export text corrected/expanded (entity types vs roles,
+  System/World details, concrete issuance vs payment examples, transaction
+  types usage, removed `## Financial snapshot`; added calculation formulas
+  and reversal rules under `### How to calculate the key figures`).

@@ -15,6 +15,31 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-19 — Export instructions for NotebookLM: roles, System/World, transaction types, computed figures (2.16.0)
+
+### Changed
+- **`export_markdown` header/data model corrected and expanded**:
+  - Entity types are `project`, `person`, `system`, `world`; vendor/client/
+    worker/shareholder are roles (flags + `Stakeholder` rows), not types.
+  - Added detailed **System** and **World** sections (virtual singletons,
+    no real balance/periods/books lock, exact operation counter-parties and
+    directions).
+  - Expanded **issuance vs payment** explanation with concrete examples
+    (purchase/sale/expense/worker advance/loan) and cash vs obligation effects.
+  - Added **Transaction types and their usage** catalogue covering every
+    transaction group, including adjustments, bad-debt write-offs, stock
+    transfer, internal transfer, corrections and stock-event notes.
+  - **Removed the precomputed Financial snapshot section** (and TOC entry);
+    replaced it with **How to calculate the key figures**, with explicit
+    formulas and reversal-aware rules for fund balance, payables, receivables,
+    project profit/loss, stock on hand/status and books lock. NotebookLM is
+    instructed to compute figures from the included rows rather than expect a
+    stored summary.
+- `validate_export()` sentinel updated to the new data-model/calculation
+  sections; tests and `docs/guides/NOTEBOOKLM_SYNC.md` updated.
+
+---
+
 ## 2026-12-19 — Shared active-records predicate + two reversal-semantics fixes (2.15.0)
 
 ### Added

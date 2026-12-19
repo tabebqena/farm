@@ -54,16 +54,22 @@ class ExportMarkdownCommandTest(TestCase):
 
         self.assertIn("# Farm Financial Database — Complete Data Export", document)
         self.assertIn("## Data at a glance", document)
-        self.assertIn("## Financial snapshot", document)
+        self.assertNotIn("## Financial snapshot", document)
         self.assertIn("## app_entity — App_Entity", document)
         self.assertIn("### app_entity.Entity — entities", document)
         self.assertIn("## Appendix: choice codes and labels", document)
 
-    def test_financial_snapshot_quotes_derived_balances(self):
+    def test_no_precomputed_snapshot_and_calculation_instructions_present(self):
         document = self.export()
 
-        self.assertIn("| fund balance (E£) |", document)
-        self.assertIn(f"| {self.worker.pk} | Test Worker | person |", document)
+        self.assertNotIn("## Financial snapshot", document)
+        self.assertNotIn("| fund balance (E£) |", document)
+        self.assertIn("### How to calculate the key figures", document)
+        self.assertIn("There is no precomputed balance", document)
+        self.assertIn("Fund balance of entity E", document)
+        self.assertIn("Payables of entity E", document)
+        self.assertIn("Receivables of entity E", document)
+        self.assertIn("Project profit / loss", document)
 
     def test_data_model_section_explains_relationships_and_creation(self):
         """The doc must state the schema instead of leaving it to inference."""
@@ -73,12 +79,24 @@ class ExportMarkdownCommandTest(TestCase):
         self.assertIn(
             "[How the data fits together](#how-the-data-fits-together)", document
         )
+        self.assertIn("### Entity types, roles, System and World", document)
         self.assertIn("### Issuance vs payment transactions", document)
+        self.assertIn("### Transaction types and their usage", document)
         self.assertIn("### How a row is created", document)
         self.assertIn("### Relationship map", document)
         self.assertIn("### What each operation type writes", document)
-        self.assertIn("### Derived values (computed, not stored)", document)
+        self.assertIn("### How to calculate the key figures", document)
         self.assertIn("### Rules for interpreting this data", document)
+        # Entity types vs roles, virtual entities, issuance/payment, examples.
+        self.assertIn("Entity types are `project`, `person`, `system` and `world`", document)
+        self.assertIn("**System entity (`entity_type = system`)**", document)
+        self.assertIn("**World entity (`entity_type = world`)**", document)
+        self.assertIn("Issuance / adjustment (non-cash)", document)
+        self.assertIn("Payment / settlement (cash)", document)
+        self.assertIn("PURCHASE_ISSUANCE", document)
+        self.assertIn("SALE_COLLECTION", document)
+        self.assertIn("SALE_BAD_DEBT_WRITE_OFF", document)
+        self.assertIn("STOCK_TRANSFER_ISSUANCE", document)
         # The stock-event exception is the highest-risk hallucination.
         self.assertIn("| `CONSUMPTION` | project → System | none |", document)
         self.assertIn("intentionally write **no ledger", document)
@@ -88,7 +106,7 @@ class ExportMarkdownCommandTest(TestCase):
 
         # FK references render as "Test Worker (#id)".
         self.assertIn(f"Test Worker (#{self.worker.pk})", document)
-        self.assertIn("0.00", document)
+        self.assertIn("E£", document)
 
     def test_credentials_are_never_exported(self):
         document = self.export()

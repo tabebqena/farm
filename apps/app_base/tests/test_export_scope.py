@@ -200,15 +200,18 @@ class ExportEntityScopeTests(TestCase):
         self.assertNotIn("OTHER_PRODUCT_MARKER", document)
         self.assertNotIn("Other Funder", document)
 
-    def test_scoped_snapshot_shows_only_the_anchor_entity(self):
+    def test_scoped_export_has_no_snapshot_and_has_calculation_rules(self):
         document = build_markdown_document(entity_id=self.project.pk)
-        snapshot = document.split("## Financial snapshot")[1].split("## app_")[0]
 
-        self.assertIn(f"| {self.project.pk} | مشروع النور | project |", snapshot)
-        self.assertNotIn("مشروع صابر منتهي 2026", snapshot)
-        # Counterparty entities are context rows in the Entity table, not
-        # financial-snapshot rows.
-        self.assertNotIn("Scope Funder", snapshot)
+        self.assertNotIn("## Financial snapshot", document)
+        self.assertNotIn("| fund balance (E£) |", document)
+        self.assertIn("### How to calculate the key figures", document)
+        self.assertIn("There is no precomputed balance", document)
+        self.assertIn(
+            f"This export is scoped to {self.project.name} (#{self.project.pk})",
+            document,
+        )
+        self.assertNotIn("مشروع صابر منتهي 2026", document)
 
     def test_scoped_export_works_for_a_person_entity(self):
         document = build_markdown_document(entity_id=self.person.pk)

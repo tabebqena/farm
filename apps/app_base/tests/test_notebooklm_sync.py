@@ -43,7 +43,8 @@ PREFIX = sync.DEFAULT_DISPLAY_PREFIX
 VALID_EXPORT = (
     "# Farm Financial Database — Complete Data Export\n\n"
     "- **Generated:** 2026-12-18 02:45 (UTC)\n\n"
-    "## Financial snapshot\n\n"
+    "## How the data fits together\n\n"
+    "### How to calculate the key figures\n\n"
     "| id | name |\n| --- | --- |\n| 1 | Musa |\n"
 ).encode("utf-8")
 
@@ -224,8 +225,10 @@ class ExportValidationTests(SimpleTestCase):
             sync.validate_export(b"# Something else\n")
 
     def test_rejects_over_word_limit(self):
-        text = "# Farm Financial Database\n## Financial snapshot\n" + " ".join(
-            ["word"] * 20
+        text = (
+            "# Farm Financial Database\n## How the data fits together\n"
+            "### How to calculate the key figures\n"
+            + " ".join(["word"] * 20)
         )
         with mock.patch.dict(sync.validate_export.__globals__, {"MAX_WORDS": 5}):
             with self.assertRaises(sync.SyncError):

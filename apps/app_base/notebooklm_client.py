@@ -422,7 +422,11 @@ def validate_export(data: bytes) -> dict:
             f"export has {words:,} words, over the {MAX_WORDS:,} "
             "NotebookLM per-source limit"
         )
-    for sentinel in ("# Farm Financial Database", "## Financial snapshot"):
+    for sentinel in (
+        "# Farm Financial Database",
+        "## How the data fits together",
+        "### How to calculate the key figures",
+    ):
         if sentinel not in text:
             raise SyncError(f"export is missing its {sentinel!r} section")
     return {

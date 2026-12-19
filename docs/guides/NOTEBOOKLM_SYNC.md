@@ -13,15 +13,19 @@ send only its own data to that notebook, two ways:
 
 The scoped export is built by `manage.py export_markdown --entity-id <id>` (any
 `Entity` type works, not only projects). It contains the anchor entity, every
-Operation where it is the
-source or destination, and the related transactions, adjustments, settlements,
-invoice items, inventory movements/valuations/products/medical records,
-stakeholders, contacts, files, categories, notes and referenced users. Other
-entities appear only as referenced counterparties/stakeholders; their own
-operations, transactions, products, notes and unrelated data are excluded so
-the notebook cannot mix in another project's records (for example a finished
-project). Relation cells never show out-of-scope names, and the financial
-snapshot shows only the anchor entity.
+Operation where it is the source or destination, and the related transactions,
+adjustments, settlements, invoice items, inventory movements/valuations/products/
+medical records, stakeholders, contacts, files, categories, notes and referenced
+users. Other entities appear only as referenced counterparties/stakeholders;
+their own operations, transactions, products, notes and unrelated data are
+excluded so the notebook cannot mix in another project's records (for example a
+finished project). Relation cells never show out-of-scope names.
+
+The export deliberately contains **no precomputed financial snapshot**: instead
+its data-model section explains entity types vs roles, the virtual System/World
+entities, issuance vs payment transactions, every transaction type's usage, and
+exact formulas instructing NotebookLM to calculate fund balances, payables,
+receivables and project P&L from the included rows.
 
 > **The one limitation:** the official Gemini Notebook API is in Public
 > Preview and has **no source-delete endpoint yet** — Google lists "Supporting

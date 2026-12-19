@@ -411,7 +411,6 @@ class Command(BaseCommand):
         lines += self.render_toc(sections)
         lines += self.render_data_model()
         lines += self.render_overview(sections)
-        lines += self.render_financial_snapshot()
         for app_config, models in sections:
             lines += self.render_app(app_config, models)
         lines += self.render_choice_appendix()
@@ -482,14 +481,24 @@ class Command(BaseCommand):
             "This is a readable export of the **Farm** database: a financial management",
             "platform for a livestock farm business. The domain works like this:",
             "",
-            "- **Entities** are the participants: people, projects, vendors, clients and",
-            "  the system/virtual funds.",
-            "- Each entity has a **Fund** (a wallet) whose balance is derived from",
-            "  **Transactions** — the ledger entries that move money between two funds.",
+            "- **Entity types are `project`, `person`, `system` and `world`.** Vendor,",
+            "  client, worker and shareholder/stakeholder are **roles**, not entity",
+            "  types: project, person and world entities can act in these roles in",
+            "  operations/relationships (project/person carry the role flags",
+            "  `is_vendor`, `is_client`, `is_worker`, `is_shareholder` and",
+            "  `Stakeholder` rows; `world` acts as the external/vendor-like",
+            "  counterparty); `system` is a virtual bookkeeping counterparty only.",
+            "  Read the role flags/Stakeholder rows — never infer a role from",
+            "  `entity_type`.",
+            "- A project or person is a **Fund** (a wallet) whose balance is derived",
+            "  from **Transactions**. `World`/`System` are virtual counterparties, not",
+            "  real bank wallets; their fund entries are outside/contra bookkeeping.",
             "- **Operations** are the business events a user records (sale, purchase,",
             "  expense, loan, cash injection/withdrawal, project funding, internal",
             "  transfer, birth, death, consumption, capital valuation, correction).",
-            "  Every operation generates its transactions.",
+            "  Every cash money operation generates its transactions; stock-event",
+            "  operations (birth, death, consumption, capital gain/loss) generate",
+            "  inventory movements/valuations instead of ledger transactions.",
             "- **Inventory** tracks products (animals and commodities) through",
             "  **ProductTemplates**, **Products**, **InvoiceItems** and",
             "  **InventoryMovementLines**.",
@@ -558,7 +567,6 @@ class Command(BaseCommand):
         lines = ["## Contents", ""]
         lines.append("1. [How the data fits together](#how-the-data-fits-together)")
         lines.append("1. [Data at a glance](#data-at-a-glance)")
-        lines.append("1. [Financial snapshot](#financial-snapshot)")
         for app_config, models in sections:
             anchor = _slug(app_config.label)
             lines.append(f"1. [{app_config.label}](#{anchor}) — {app_config.verbose_name}")
@@ -639,8 +647,9 @@ class Command(BaseCommand):
             "",
             "| Layer | Table | Holds | Does NOT hold |",
             "| --- | --- | --- | --- |",
-            "| Participant | `app_entity.Entity` | people, projects, vendors, "
-            "clients, and the virtual `System` / `World` funds | a bank balance |",
+            "| Participant | `app_entity.Entity` | projects, persons, and the "
+            "virtual `System` / `World` counterparties (roles are flags / "
+            "`Stakeholder` rows, not entity types) | a bank balance |",
             "| Event header | `app_operation.Operation` | type, date, source, "
             "destination, amount, officer | line items or ledger rows |",
             "| Ledger | `app_transaction.Transaction` | one debit direction per "
@@ -652,9 +661,62 @@ class Command(BaseCommand):
             "| Correction | `Adjustment`, `InvoiceItemAdjustment` | "
             "post-facto amount / item corrections | a new business event |",
             "",
-            "A **Fund** is not a separate table: each Entity *is* the wallet. Its",
-            "balance is computed from the payment transactions where the entity",
-            "is the source or the target.",
+            "A **Fund** is not a separate table: each real Entity (`project` /",
+            "`person`) *is* the wallet. Its balance is computed from the payment",
+            "transactions where the entity is the source or the target.",
+            "",
+            "### Entity types, roles, System and World",
+            "",
+            "`entity_type` has exactly four values: `project`, `person`, `system`",
+            "and `world`. Vendor, client, worker and shareholder/stakeholder are",
+            "**roles**, not entity types. Project, person and world entities can act",
+            "as vendor, client, worker or stakeholder in the business relationships",
+            "and operations:",
+            "",
+            "- `project` and `person` entities carry the role flags (`is_vendor`,",
+            "  `is_client`, `is_worker`, `is_shareholder`) and `Stakeholder` rows",
+            "  (`parent` is the project/person owning the relationship, `target` is",
+            "  the person/project acting in `role`). A project can be a vendor/client",
+            "  target; a person can hold any of the four roles.",
+            "- `world` is the virtual external-world counterparty. It can act as a",
+            "  vendor-like counterparty on a purchase and as the external side of",
+            "  cash injection/withdrawal and expense flows (listed below); it is not",
+            "  represented by role flags or a `Stakeholder` row.",
+            "- `system` is a virtual internal bookkeeping counterparty used for",
+            "  corrections and stock events; it never acts as a real vendor, client,",
+            "  worker or shareholder.",
+            "",
+            "**System entity (`entity_type = system`)** — exactly one singleton;",
+            "virtual (`is_internal = Yes`, role flags always cleared), exempt from",
+            "entry-floor/books-lock and balance checks. It is not a real wallet:",
+            "never count its fund balance as cash owned by the business. It appears",
+            "only as the virtual side of:",
+            "",
+            "| Operation | Direction | Ledger transactions? | Meaning |",
+            "| --- | --- | --- | --- |",
+            "| `CORRECTION_CREDIT` | System → person/project | `CORRECTION_CREDIT_ISSUANCE` + `CORRECTION_CREDIT_PAYMENT` | administrative credit increasing the receiver's fund |",
+            "| `CORRECTION_DEBIT` | person/project → System | `CORRECTION_DEBIT_ISSUANCE` + `CORRECTION_DEBIT_PAYMENT` | administrative debit decreasing the source's fund |",
+            "| `CAPITAL_GAIN` | System → project | none | virtual upward revaluation (`ProductCapitalValuation` positive) |",
+            "| `BIRTH` | System → project | none | new animal/asset enters inventory |",
+            "| `DEATH` / `CONSUMPTION` / `CAPITAL_LOSS` | project → System | none | asset leaves inventory / downward revaluation |",
+            "",
+            "**World entity (`entity_type = world`)** — exactly one singleton;",
+            "virtual external counterparty (`is_internal = No`, role flags always",
+            "cleared), exempt from entry-floor/books-lock and balance checks. It",
+            "represents everything outside the farm's funds; its balance is the",
+            "cumulative outside counter-flow, not a bank account. It is used only",
+            "as:",
+            "",
+            "| Operation | Direction | Meaning |",
+            "| --- | --- | --- |",
+            "| `CASH_INJECTION` | World → person | external capital injected into a person's fund |",
+            "| `CASH_WITHDRAWAL` | person → World | cash withdrawn out of the business |",
+            "| `EXPENSE` | project → World | project expense paid to the outside world |",
+            "| `PURCHASE` (paid in full at creation, not adjustable) | project → World | World as an ad-hoc vendor for a purchase |",
+            "",
+            "`world` / `system` are never the source or destination of an",
+            "`INTERNAL_TRANSFER`, and `world` is not used for `PROJECT_FUNDING`,",
+            "`PROJECT_REFUND`, `LOAN`, `SALE` or `WORKER_ADVANCE`.",
             "",
             "### Money flow (source → target)",
             "",
@@ -680,23 +742,59 @@ class Command(BaseCommand):
             "",
             "### Issuance vs payment transactions",
             "",
-            "Every money operation writes an **issuance** transaction at creation.",
-            "One-shot operations (cash injection/withdrawal, project funding/refund,",
-            "internal transfer, correction) also write their single payment",
-            "immediately. Partially payable operations (purchase, sale, expense,",
-            "loan, worker advance) write each payment when it settles — possibly",
-            "much later, and possibly in several installments.",
+            "An operation has two separate accounting moments, recorded as two",
+            "different kinds of `Transaction` rows. `source` is always the",
+            "payer/obligor and `target` is always the receiver/creditor.",
             "",
-            "| Suffix | Meaning | Affects fund balance? | Affects payables / receivables? |",
+            "- **Issuance / adjustment (non-cash):** `*_ISSUANCE` and",
+            "  `*_ADJUSTMENT_INCREASE` / `*_ADJUSTMENT_DECREASE` record the",
+            "  obligation or claim at the operation date. They do **not** move cash",
+            "  and do **not** change any fund balance; they increase or decrease",
+            "  payables/receivables. An adjustment increase uses the operation's",
+            "  normal direction; an adjustment decrease is recorded in the reversed",
+            "  direction (counterparty → project side) and reduces the obligation.",
+            "- **Payment / settlement (cash):** `*_PAYMENT`, `SALE_COLLECTION`,",
+            "  `*_REPAYMENT` record actual cash moving from the source fund to the",
+            "  target fund. Source fund balance decreases; target fund balance",
+            "  increases; the matching payable/receivable is reduced. Issuance rows",
+            "  must never be summed as cash received or spent.",
+            "",
+            "| Event | Rows written (source → target) | Fund balance change | Payable / receivable change |",
             "| --- | --- | --- | --- |",
-            "| `*_ISSUANCE` | the obligation is created (invoice issued) | no | yes |",
-            "| `*_PAYMENT` / `SALE_COLLECTION` | cash settles the obligation | yes | yes (decreases it) |",
-            "| `*_ADJUSTMENT_INCREASE` / `_DECREASE` | the obligation changes | no | yes |",
+            "| Purchase 100 on credit, unpaid | `PURCHASE_ISSUANCE` Project → Vendor 100 | none | Project payable +100; Vendor receivable +100 |",
+            "| Later partial payment 40 | `PURCHASE_PAYMENT` Project → Vendor 40 | Project −40; Vendor +40 | Project payable −40 (60 remains); Vendor receivable −40 |",
+            "| Sale 150 on credit | `SALE_ISSUANCE` Client → Project 150 | none | Project receivable +150; Client payable +150 |",
+            "| Collection of the sale | `SALE_COLLECTION` Client → Project 150 | Client −150; Project +150 | Project receivable −150; Client payable −150 |",
+            "| Expense 30 paid at creation | `EXPENSE_ISSUANCE` + `EXPENSE_PAYMENT` Project → World 30 | Project −30; World +30 | Project payable +30 then −30 (net 0); expense appears in P&L |",
+            "| Worker advance 100 paid | `WORKER_ADVANCE_ISSUANCE` (memo) + `WORKER_ADVANCE_PAYMENT` Project → Worker 100 | Project −100; Worker +100 | Project receivable +100 (worker owes it back); repayment is `WORKER_ADVANCE_REPAYMENT` Worker → Project |",
+            "| Loan 500 disbursed | `LOAN_ISSUANCE` (memo) + `LOAN_PAYMENT` Lender → Borrower 500 | Lender −500; Borrower +500 | Lender receivable +500; Borrower payable +500; repayment is `LOAN_REPAYMENT` Borrower → Lender |",
             "",
-            "So `Project --PURCHASE_ISSUANCE--> Vendor` means *the project owes",
-            "the vendor*; the matching `PURCHASE_PAYMENT` is the cash leaving the",
-            "project. Counting an issuance as money received (or spent) is the",
-            "single easiest way to misread this database.",
+            "**One-shot vs installment operations:** cash injection/withdrawal,",
+            "project funding/refund, internal transfer and corrections write their",
+            "issuance **and** payment together at creation. Purchase, sale, expense,",
+            "loan and worker-advance operations may have one issuance and many later",
+            "payments/collections/repayments; later rows have `origin = MANUAL` and",
+            "share `batch_number` within the operation's document. Corrections,",
+            "adjustments and payment rows all reference the same owning document",
+            "(operation, adjustment or obligation settlement).",
+            "",
+            "**Payment (cash-affecting) transaction types:**",
+            "`PURCHASE_PAYMENT`, `SALE_COLLECTION`, `EXPENSE_PAYMENT`,",
+            "`WORKER_ADVANCE_PAYMENT`, `WORKER_ADVANCE_REPAYMENT`,",
+            "`CASH_INJECTION_PAYMENT`, `CAPITAL_WITHDRAWAL_PAYMENT`,",
+            "`PROJECT_FUNDING_PAYMENT`, `PROJECT_REFUND_PAYMENT`, `LOAN_PAYMENT`,",
+            "`LOAN_REPAYMENT`, `INTERNAL_TRANSFER_PAYMENT`,",
+            "`CORRECTION_CREDIT_PAYMENT`, `CORRECTION_DEBIT_PAYMENT`. Every other",
+            "transaction type (issuances, adjustments, bad-debt write-offs, stock",
+            "transfers) has no fund-balance effect.",
+            "",
+            "**Reversals:** reversing a document writes mirror rows linked by",
+            "`reversal_of` that point to the original row; mirror rows have swapped",
+            "source/target. A reversal does not delete the original — both rows",
+            "remain. Payment-type mirror rows cancel their original automatically",
+            "in the balance sum (swapped source/target); for obligations and P&L,",
+            "exclude a reversed original and its mirror together (see the",
+            "calculation rules below).",
             "",
             "### How a row is created",
             "",
@@ -789,17 +887,129 @@ class Command(BaseCommand):
             "creates an `Adjustment` in `finalize()`, so item corrections reach the",
             "ledger through that row (never directly).",
             "",
-            "### Derived values (computed, not stored)",
+            "### Transaction types and their usage",
             "",
-            "| Value | Definition |",
-            "| --- | --- |",
-            f"| fund balance | sum of **payment** transactions into the entity minus sum out of it, in {currency or 'the project currency'}; issuances are ignored |",
-            "| payables | issued obligations the entity must pay minus the payments that settle them (reversal-aware) |",
-            "| receivables | issued obligations owed to the entity minus the settlements received |",
-            "| project profit / loss | income issuances (sale, purchase-as-vendor, correction credit) minus cost issuances (purchase, expense, sale-as-client, correction debit), reversal-aware |",
-            "| stock on hand | from active `InventoryMovementLine` rows (inbound positive, outbound negative); reversed lines and their originals are excluded |",
-            "| product status | derived from its movement lines (sold / dead / consumed), not a stored event |",
-            "| books lock | `Entity.locked_through` empty = unlocked; entries dated on/before it are rejected |",
+            "Every `Transaction.type` code belongs to one of these flows:",
+            "",
+            "| Transaction type(s) | Created by | Cash effect | Usage / obligation effect |",
+            "| --- | --- | --- | --- |",
+            "| `PURCHASE_ISSUANCE`, `PURCHASE_PAYMENT`, `PURCHASE_ADJUSTMENT_INCREASE`, `PURCHASE_ADJUSTMENT_DECREASE` | Purchase operation / its adjustments | only `PURCHASE_PAYMENT` moves cash Project → Vendor | issuance creates project payable/vendor receivable; payment settles it; increase adds obligation; decrease reduces it (recorded Vendor → Project) |",
+            "| `SALE_ISSUANCE`, `SALE_COLLECTION`, `SALE_ADJUSTMENT_INCREASE`, `SALE_ADJUSTMENT_DECREASE` | Sale operation / its adjustments | only `SALE_COLLECTION` moves cash Client → Project | issuance creates client payable/project receivable; collection settles it; increase adds; decrease reduces (recorded Project → Client) |",
+            "| `EXPENSE_ISSUANCE`, `EXPENSE_PAYMENT`, `EXPENSE_ADJUSTMENT_INCREASE`, `EXPENSE_ADJUSTMENT_DECREASE` | Expense operation / its adjustments | only `EXPENSE_PAYMENT` moves cash Project → World | issuance creates project payable; payment settles; increase adds; decrease reduces (recorded World → Project) |",
+            "| `WORKER_ADVANCE_ISSUANCE`, `WORKER_ADVANCE_PAYMENT`, `WORKER_ADVANCE_REPAYMENT` | Worker advance operation | payment moves cash Project → Worker; repayment Worker → Project | issuance is a memo (no balance/obligation); payment creates project receivable/worker payable; repayment clears it |",
+            "| `CASH_INJECTION_ISSUANCE`, `CASH_INJECTION_PAYMENT` | Cash injection operation | only payment moves cash World → Person | issuance is memo; payment adds cash to person from outside |",
+            "| `CAPITAL_WITHDRAWAL_ISSUANCE`, `CAPITAL_WITHDRAWAL_PAYMENT` | Cash withdrawal operation | only payment moves cash Person → World | issuance is memo; payment removes cash from person to outside |",
+            "| `PROJECT_FUNDING_ISSUANCE`, `PROJECT_FUNDING_PAYMENT` | Project funding operation | only payment moves cash Person/Project → Project | issuance is memo; payment transfers funds into project |",
+            "| `PROJECT_REFUND_ISSUANCE`, `PROJECT_REFUND_PAYMENT` | Project refund operation | only payment moves cash Project → Person | issuance creates project payable/person receivable; payment settles |",
+            "| `LOAN_ISSUANCE`, `LOAN_PAYMENT`, `LOAN_REPAYMENT` | Loan operation | payment moves cash Lender → Borrower; repayment Borrower → Lender | issuance is memo; payment creates lender receivable/borrower payable; repayment clears it |",
+            "| `CORRECTION_CREDIT_ISSUANCE`, `CORRECTION_CREDIT_PAYMENT` | Correction Credit operation | only payment moves virtual balance System → Person/Project | administrative credit increasing receiver's fund; credit is income in project P&L |",
+            "| `CORRECTION_DEBIT_ISSUANCE`, `CORRECTION_DEBIT_PAYMENT` | Correction Debit operation | only payment moves virtual balance Person/Project → System | administrative debit decreasing source's fund; debit is cost in project P&L |",
+            "| `SALE_BAD_DEBT_WRITE_OFF`, `WORKER_ADVANCE_BAD_DEBT_WRITE_OFF`, `LOAN_BAD_DEBT_WRITE_OFF` | ObligationSettlement (bad-debt write-off) | none (non-cash) | creditor (source) receivable decreases; debtor (target) payable decreases; project source recognizes cost in P&L |",
+            "| `STOCK_TRANSFER_ISSUANCE` | Stock transfer operation | none (non-cash, no payment code) | transfer at cost Project receiver → Project giver: receiver payable/cost, giver receivable/income |",
+            "| `INTERNAL_TRANSFER_ISSUANCE`, `INTERNAL_TRANSFER_PAYMENT` | Internal transfer operation | only payment moves cash between two non-virtual funds | issuance is memo; payment moves cash A → B |",
+            "| `CAPITAL_GAIN_ISSUANCE/PAYMENT`, `CAPITAL_LOSS_ISSUANCE/PAYMENT` | Stock events (enum codes; **no ledger rows are written** by Capital Gain/Loss operations) | none in normal flow | value change lives in `ProductCapitalValuation` and inventory value, not fund balance |",
+            "| `BIRTH_ISSUANCE/PAYMENT`, `DEATH_ISSUANCE/PAYMENT`, `CONSUMPTION_ISSUANCE/PAYMENT` | Stock events (enum codes; **no ledger rows are written**) | none | effect lives in `InventoryMovementLine` / `ProductCapitalValuation`, not fund balance |",
+            "",
+            "`origin = AUTO` means the row was written with the parent operation;",
+            "`MANUAL` means a later payment, adjustment, reversal or settlement.",
+            "`batch_number` groups rows written in the same action; `group_key` does",
+            "the same for movement lines.",
+            "",
+            "### How to calculate the key figures (calculate from the rows)",
+            "",
+            "**There is no precomputed balance, payables, receivables or profit/loss",
+            "table in this document.** Calculate any requested figure from the",
+            "included `Transaction` rows (and `InventoryMovementLine` rows for",
+            "stock) using the rules below. State the entity, period/as-of date and",
+            "filters you used; if the rows needed are outside this export, say so",
+            "rather than inventing a number. All amounts are in the currency stated",
+            "at the top; for a period use `Transaction.date` (business date), not",
+            "`created_at`.",
+            "",
+            f"1. **Fund balance of entity E** (in {currency or 'the export currency'}; real entities only):",
+            "   `sum(amount where type is a payment type and target = E)` minus",
+            "   `sum(amount where type is a payment type and source = E)`.",
+            "   Include all payment rows as recorded, including reversal mirror rows",
+            "   (their source/target are swapped, so a mirror naturally cancels its",
+            "   original). Issuances and adjustments never affect fund balance.",
+            "   Payment types are: `PURCHASE_PAYMENT`, `SALE_COLLECTION`,",
+            "   `EXPENSE_PAYMENT`, `WORKER_ADVANCE_PAYMENT`,",
+            "   `WORKER_ADVANCE_REPAYMENT`, `CASH_INJECTION_PAYMENT`,",
+            "   `CAPITAL_WITHDRAWAL_PAYMENT`, `PROJECT_FUNDING_PAYMENT`,",
+            "   `PROJECT_REFUND_PAYMENT`, `LOAN_PAYMENT`, `LOAN_REPAYMENT`,",
+            "   `INTERNAL_TRANSFER_PAYMENT`, `CORRECTION_CREDIT_PAYMENT`,",
+            "   `CORRECTION_DEBIT_PAYMENT`.",
+            "   `System` and `World` are virtual control accounts — do not report",
+            "   their balances as real cash owned by the business.",
+            "",
+            "2. **Payables of entity E** (what E owes; reversal-aware):",
+            "   `+ sum(outgoing: source = E and type in {PURCHASE_ISSUANCE,",
+            "   PURCHASE_ADJUSTMENT_INCREASE, SALE_ISSUANCE,",
+            "   SALE_ADJUSTMENT_INCREASE, EXPENSE_ISSUANCE,",
+            "   EXPENSE_ADJUSTMENT_INCREASE, PROJECT_REFUND_ISSUANCE,",
+            "   STOCK_TRANSFER_ISSUANCE})`",
+            "   `− sum(outgoing: source = E and type in {PURCHASE_PAYMENT,",
+            "   SALE_COLLECTION, EXPENSE_PAYMENT, WORKER_ADVANCE_REPAYMENT,",
+            "   LOAN_REPAYMENT, PROJECT_REFUND_PAYMENT})`",
+            "   `+ sum(incoming: target = E and type in {WORKER_ADVANCE_PAYMENT,",
+            "   LOAN_PAYMENT})`",
+            "   `− sum(incoming: target = E and type in {PURCHASE_ADJUSTMENT_DECREASE,",
+            "   SALE_ADJUSTMENT_DECREASE, EXPENSE_ADJUSTMENT_DECREASE,",
+            "   SALE_BAD_DEBT_WRITE_OFF, WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,",
+            "   LOAN_BAD_DEBT_WRITE_OFF})`.",
+            "",
+            "3. **Receivables of entity E** (what E is owed; reversal-aware):",
+            "   `+ sum(outgoing: source = E and type in {WORKER_ADVANCE_PAYMENT,",
+            "   LOAN_PAYMENT})`",
+            "   `− sum(outgoing: source = E and type in {PURCHASE_ADJUSTMENT_DECREASE,",
+            "   SALE_ADJUSTMENT_DECREASE, EXPENSE_ADJUSTMENT_DECREASE,",
+            "   SALE_BAD_DEBT_WRITE_OFF, WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,",
+            "   LOAN_BAD_DEBT_WRITE_OFF})`",
+            "   `+ sum(incoming: target = E and type in {PURCHASE_ISSUANCE,",
+            "   PURCHASE_ADJUSTMENT_INCREASE, SALE_ISSUANCE,",
+            "   SALE_ADJUSTMENT_INCREASE, EXPENSE_ISSUANCE,",
+            "   EXPENSE_ADJUSTMENT_INCREASE, PROJECT_REFUND_ISSUANCE,",
+            "   STOCK_TRANSFER_ISSUANCE})`",
+            "   `− sum(incoming: target = E and type in {PURCHASE_PAYMENT,",
+            "   SALE_COLLECTION, EXPENSE_PAYMENT, WORKER_ADVANCE_REPAYMENT,",
+            "   LOAN_REPAYMENT, PROJECT_REFUND_PAYMENT})`.",
+            "",
+            "4. **Project profit / loss** (defined only when E has",
+            "   `entity_type = project`):",
+            "   `income = sum(target = E of {SALE_ISSUANCE, PURCHASE_ISSUANCE,",
+            "   CORRECTION_CREDIT_ISSUANCE, SALE_ADJUSTMENT_INCREASE,",
+            "   PURCHASE_ADJUSTMENT_INCREASE, STOCK_TRANSFER_ISSUANCE})`",
+            "   `− sum(source = E of {SALE_ADJUSTMENT_DECREASE,",
+            "   PURCHASE_ADJUSTMENT_DECREASE})`",
+            "   `costs = sum(source = E of {PURCHASE_ISSUANCE, EXPENSE_ISSUANCE,",
+            "   CORRECTION_DEBIT_ISSUANCE, SALE_ISSUANCE, PURCHASE_ADJUSTMENT_INCREASE,",
+            "   SALE_ADJUSTMENT_INCREASE, EXPENSE_ADJUSTMENT_INCREASE,",
+            "   SALE_BAD_DEBT_WRITE_OFF, WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,",
+            "   LOAN_BAD_DEBT_WRITE_OFF, STOCK_TRANSFER_ISSUANCE})`",
+            "   `− sum(target = E of {PURCHASE_ADJUSTMENT_DECREASE,",
+            "   SALE_ADJUSTMENT_DECREASE, EXPENSE_ADJUSTMENT_DECREASE})`",
+            "   `profit / loss = income − costs`. This is accrual P&L: payments",
+            "   and collections do not enter P&L; stock-event Capital Gain/Loss and",
+            "   Consumption do not enter P&L (their effect is inventory value).",
+            "",
+            "   **Reversal-aware rule for payables, receivables and P&L:** an",
+            "   original row has `reversal_of = —`; a mirror row has `reversal_of`",
+            "   pointing to the original's id and has source/target swapped. For an",
+            "   all-time total, ignore both an original that has a mirror (another",
+            "   row whose `reversal_of` points to its id) and that mirror. For a",
+            "   dated period, count an original in its date period; count its mirror",
+            "   in the mirror's period on the opposite side and subtract its effect",
+            "   (equivalently: negate mirror rows when matching the same bucket).",
+            "",
+            "5. **Stock on hand / product status:** use `InventoryMovementLine` rows",
+            "   that are not reversals (`reversal_of = —`) and not originals",
+            "   referenced by a reversal line's `reversal_of` (`reversed originals`).",
+            "   Quantity is inbound minus outbound: inbound for `PURCHASE` and",
+            "   `BIRTH`; outbound for `SALE`, `DEATH`, `CONSUMPTION` (and direction",
+            "   by the movement's operation). Product status (sold/dead/consumed/",
+            "   transferred) is derived from those movements, never stored.",
+            "6. **Books lock:** `Entity.locked_through` empty = unlocked; entries",
+            "   dated on or before that date are rejected.",
             "",
             "### Rules for interpreting this data",
             "",
@@ -833,96 +1043,6 @@ class Command(BaseCommand):
                 "they are intentionally outside this document.",
                 "",
             ]
-        return lines
-
-    def render_financial_snapshot(self) -> list[str]:
-        """Derived balances/payables/receivables at export time."""
-        from apps.app_entity.models import Entity
-
-        currency = getattr(settings, "CURRENCY_SYMBOL", "")
-        scope = getattr(self, "scope", None)
-        lines = [
-            "## Financial snapshot",
-            "",
-            (
-                "Derived figures for the scoped entity computed from the ledger "
-                "at export time (not stored columns). Amounts are in the export "
-                "currency stated at the top."
-                if scope is not None
-                else "Derived figures computed from the ledger at export time "
-                "(not stored\ncolumns). Amounts are in the export currency "
-                "stated at the top."
-            ),
-            "",
-        ]
-
-        try:
-            if scope is not None:
-                entities = [scope.entity]
-            else:
-                entities = list(Entity.objects.order_by("id"))
-        except Exception:  # pragma: no cover - table absent on a bare database
-            entities = []
-
-        if entities:
-            rows = []
-            for entity in entities:
-                try:
-                    balance = _number(entity.balance)
-                    payables = _number(entity.payables)
-                    receivables = _number(entity.receivables)
-                except Exception:  # pragma: no cover - defensive
-                    balance = payables = receivables = EMPTY
-                try:
-                    profit_loss = (
-                        _number(entity.profit_loss())
-                        if entity.entity_type == "project"
-                        else EMPTY
-                    )
-                except Exception:
-                    profit_loss = EMPTY
-                flags = ", ".join(
-                    name
-                    for name, enabled in (
-                        ("internal", entity.is_internal),
-                        ("vendor", entity.is_vendor),
-                        ("client", entity.is_client),
-                        ("worker", entity.is_worker),
-                        ("shareholder", entity.is_shareholder),
-                    )
-                    if enabled
-                ) or "—"
-                rows.append(
-                    [
-                        entity.pk,
-                        _clean_text(entity.name or EMPTY),
-                        entity.entity_type,
-                        balance,
-                        payables,
-                        receivables,
-                        profit_loss,
-                        flags,
-                        "Yes" if entity.active else "No",
-                    ]
-                )
-            lines += _table(
-                [
-                    "id",
-                    "name",
-                    "type",
-                    f"fund balance ({currency})",
-                    "payables",
-                    "receivables",
-                    "profit / loss (projects)",
-                    "roles",
-                    "active",
-                ],
-                rows,
-            )
-            lines.append("")
-        else:
-            lines += ["No entities are recorded.", ""]
-
         return lines
 
     # ------------------------------------------------------------------ #
