@@ -40,10 +40,14 @@ def valuation_unit_cost(product) -> Decimal:
 def _active_lines_filter():
     """``Q`` matching movement lines that still count physically: not a
     reversal line itself, and not the original of a reversal line
-    (``reversal_of`` is a ``OneToOneField``, so one original ↔ one reversal)."""
-    from django.db.models import Q
+    (``reversal_of`` is a ``OneToOneField``, so one original ↔ one reversal).
 
-    return Q(reversal_of__isnull=True, reversed_by__isnull=True)
+    Thin wrapper over :func:`apps.app_base.reversal.active_records_q` — the
+    shared reversal-exclusion predicate for every reversable record.
+    """
+    from apps.app_base.reversal import active_records_q
+
+    return active_records_q()
 
 
 def active_lines_queryset(product=None, invoice_item=None, as_of=None):

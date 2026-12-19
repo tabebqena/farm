@@ -22,6 +22,7 @@ from django.utils.translation import gettext_lazy as _
 
 from .batch import Origin
 from .money import quantize_money
+from .reversal import active_records_q
 
 if typing.TYPE_CHECKING:
     from apps.app_transaction.transaction_type import TransactionType
@@ -139,10 +140,7 @@ class AdjustableMixin(BaseModelMixin):
 
         reduction_types = [t for t in AdjustmentType if AdjustmentType.is_reduction(t)]
 
-        active_qs = adjustments_mgr.filter(
-            reversed_by__isnull=True,
-            reversal_of__isnull=True,
-        )
+        active_qs = adjustments_mgr.filter(active_records_q())
         stats = active_qs.aggregate(
             inc=Sum("amount", filter=~Q(type__in=reduction_types)),
             dec=Sum("amount", filter=Q(type__in=reduction_types)),

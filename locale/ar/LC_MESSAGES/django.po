@@ -3997,6 +3997,10 @@ msgstr "مُنقل فعليًا"
 msgid "Obligated Only"
 msgstr "ملتزم به فقط"
 
+#: apps/app_inventory/models.py:943
+msgid "No Active Stock"
+msgstr "لا يوجد مخزون نشط"
+
 #: apps/app_inventory/models.py:1076
 #, python-format
 msgid ""

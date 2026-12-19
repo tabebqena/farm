@@ -22,6 +22,7 @@ from django.utils.translation import get_language, gettext_lazy as _
 
 from apps.app_base.cache import get_or_set
 from apps.app_base.money import quantize_money
+from apps.app_base.reversal import active_records_q
 from apps.app_inventory.stock import (
     active_lines_queryset,
     inventory_value,
@@ -807,9 +808,8 @@ def _purchases_by_nature(entity, start, end):
         InvoiceItem.objects.filter(
             operation__operation_type=OperationType.PURCHASE,
             operation__source=entity,
-            operation__reversed_by__isnull=True,
-            operation__reversal_of__isnull=True,
         )
+        .filter(active_records_q(prefix="operation__"))
         .select_related("product_template")
         .order_by("pk")
     )
@@ -842,9 +842,8 @@ def _expenses_by_category(entity, start, end):
         ExpenseLine.objects.filter(
             operation__operation_type=OperationType.EXPENSE,
             operation__source=entity,
-            operation__reversed_by__isnull=True,
-            operation__reversal_of__isnull=True,
         )
+        .filter(active_records_q(prefix="operation__"))
         .select_related("category")
         .order_by("pk")
     )

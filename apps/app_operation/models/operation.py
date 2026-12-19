@@ -28,6 +28,7 @@ from apps.app_base.mixins import (
 )
 from apps.app_base.models import BaseModel, ReversableModel
 from apps.app_base.money import MONEY_PLACES, invoice_tolerance, quantize_quantity
+from apps.app_base.reversal import active_records_q
 from apps.app_operation.amounts import line_total
 from apps.app_transaction.transaction_type import TransactionType
 
@@ -553,6 +554,12 @@ class InventoryOperationMixin:
         Death cannot reach this branch via normal flows (no partial death — a
         fully written-off product is terminal), so the DEATH case is defensive
         (see docs/specs/operations/op_18_death.md §5.2.1 VR4).
+
+        Only *active* later lines block: a downstream movement that has itself
+        been reversed (its mirror exists) no longer blocks, matching the spec's
+        "later non-reversed outbound op" wording
+        (``test_reversal_allowed_when_downstream_movement_was_reversed`` in the
+        sale / consumption / birth reversal suites).
         """
         if type(self).has_invoice and self.operation_type in (
             OperationType.BIRTH,
@@ -572,8 +579,8 @@ class InventoryOperationMixin:
                 downstream = (
                     InventoryMovementLine.objects.filter(
                         product_id__in=product_ids,
-                        reversal_of__isnull=True,
                     )
+                    .filter(active_records_q())
                     .exclude(operation=self)
                     .filter(
                         operation__operation_type__in=[
@@ -605,10 +612,7 @@ class InventoryOperationMixin:
           automatically.
         """
         if self.operation_type in (OperationType.PURCHASE, OperationType.SALE):
-            moved = self.movement_lines.filter(
-                reversal_of__isnull=True,
-                reversed_by__isnull=True,
-            ).exists()
+            moved = self.movement_lines.filter(active_records_q()).exists()
             if moved:
                 raise ValidationError(
                     _(

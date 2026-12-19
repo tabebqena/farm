@@ -33,6 +33,35 @@ _IS_REVERSAL = {
 }
 
 
+def active_records_q(prefix=""):
+    """``Q`` matching records that still count: neither reversed nor a reversal.
+
+    A record "counts" when it is not the original of a reversal
+    (``reversed_by IS NULL``) and is not itself a reversal counter-document
+    (``reversal_of IS NULL``). ``prefix`` applies both lookups to a related
+    model's fields (e.g. ``"adjustments__"`` for an aggregate over a
+    reverse relation).
+
+    This is only the **active** semantics. Two other reversal semantics exist
+    and must NOT use this helper:
+
+      * originals (``reversal_of__isnull=True`` only) — includes reversed
+        originals; used by display lists and signed sums where a reversal row
+        is negated rather than excluded.
+      * as-of non-reversed (``reversed_by IS NULL`` OR
+        ``reversed_by.date > as_of``) — used by payables/receivables, where an
+        original reversed *after* the as-of date still counts.
+    """
+    from django.db.models import Q
+
+    return Q(
+        **{
+            f"{prefix}reversal_of__isnull": True,
+            f"{prefix}reversed_by__isnull": True,
+        }
+    )
+
+
 def reversal_guard_error(obj, record_type):
     """
     Return the translated message blocking *obj* from being reversed, or None.

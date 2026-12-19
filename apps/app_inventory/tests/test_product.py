@@ -261,6 +261,59 @@ class ProductTest(TestCase):
 
         self.assertEqual(product.status, Product.Status.SOLD)
 
+    # --- movement predicates (has_movement_lines / is_physically_moved) ---
+
+    def test_never_moved_product_is_obligated_only(self):
+        """A product without any movement line: not physically moved, no
+        movement lines, and the nominal quantity/value fallbacks apply."""
+        product = make_product(self.template)
+        self.assertFalse(product.has_movement_lines)
+        self.assertFalse(product.is_physically_moved)
+        self.assertTrue(product.is_obligated_only)
+        self.assertEqual(str(product.movement_state_label), "Obligated Only")
+        self.assertEqual(product.physical_quantity, product.quantity)
+        self.assertEqual(product.current_value, product.unit_price * product.quantity)
+
+    def test_fully_reversed_product_predicates(self):
+        """A product whose only movement was reversed: not physically moved,
+        but it *has* movement lines, so quantity/value stay movement-based
+        (zero) instead of falling back to the nominal registered figures."""
+        purchase = make_operation(
+            self.project,
+            self.vendor,
+            self.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=Decimal("100.00"),
+        )
+        item = make_invoice_item(
+            purchase, self.template, Decimal("1"), Decimal("100.00")
+        )
+        product = make_product(self.template, Decimal("100.00"), 1, self.project)
+        product.invoice_items.add(item)
+        line = InventoryMovementLine.objects.create(
+            operation=purchase,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("1.00"),
+            date=date.today(),
+            officer=self.officer,
+        )
+        self.assertTrue(product.has_movement_lines)
+        self.assertTrue(product.is_physically_moved)
+        self.assertFalse(product.is_obligated_only)
+        self.assertEqual(str(product.movement_state_label), "Physically Moved")
+
+        line.reverse(officer=self.officer)
+
+        product.refresh_from_db()
+        self.assertTrue(product.has_movement_lines)
+        self.assertFalse(product.is_physically_moved)
+        self.assertFalse(product.is_obligated_only)
+        self.assertEqual(str(product.movement_state_label), "No Active Stock")
+        self.assertEqual(product.physical_quantity, Decimal("0.00"))
+        self.assertEqual(product.current_value, Decimal("0.00"))
+
     # --- validation ---
 
     def test_clean_negative_unit_price_raises(self):

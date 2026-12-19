@@ -354,3 +354,44 @@ class SaleCreateFromSessionStockTest(TestCase):
 
         with self.assertRaises(ValidationError):
             first_sale.reverse(officer=self.officer)
+
+    def test_reversal_allowed_when_downstream_movement_was_reversed(self):
+        """VR4 — a downstream outbound movement that has itself been reversed
+        no longer blocks reversing the first (partial) sale.
+
+        Scenario: 10 on-hand → sell 4 (ACTIVE) → sell the remaining 6 (SOLD)
+        → undo the second sale's dispatch line. Reversing the first sale is
+        then allowed once its own user-driven movements are reversed too.
+        """
+        product = self._receive_product(qty=Decimal("10.00"))
+        first_sale = SaleOperation.create_from_session(
+            project=self.project,
+            session_data=self._session_data(product, quantity="4.00"),
+            officer=self.officer,
+        )
+        product.refresh_from_db()
+        self.assertEqual(product.status, Product.Status.ACTIVE)
+
+        second_sale = SaleOperation.create_from_session(
+            project=self.project,
+            session_data=self._session_data(product, quantity="6.00"),
+            officer=self.officer,
+        )
+        product.refresh_from_db()
+        self.assertEqual(product.status, Product.Status.SOLD)
+
+        # Undo the second sale's dispatch line (restores the stock it moved).
+        second_line = InventoryMovementLine.objects.get(
+            operation=second_sale, product=product, reversal_of__isnull=True
+        )
+        second_line.reverse(officer=self.officer)
+
+        # SALE movements are user-driven: the first sale's own dispatch line
+        # must be reversed before the operation itself can be.
+        first_line = InventoryMovementLine.objects.get(
+            operation=first_sale, product=product, reversal_of__isnull=True
+        )
+        first_line.reverse(officer=self.officer)
+
+        reversal = first_sale.reverse(officer=self.officer)
+        self.assertIsNotNone(reversal.pk)

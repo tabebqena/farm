@@ -9,6 +9,7 @@ from typing import List
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_base.reversal import active_records_q
 from apps.app_entity.models import EntityType
 from apps.app_operation.models.operation import Operation, RepayableTransactionMixin
 from apps.app_settlement.mixins import RepayableWrittenOffMixin
@@ -128,7 +129,5 @@ class LoanOperation(RepayableWrittenOffMixin, RepayableTransactionMixin, Operati
             return True
         repayments = all_txs.filter(
             type=TransactionType.LOAN_REPAYMENT,
-            reversal_of__isnull=True,
-            reversed_by__isnull=True,
-        )
+        ).filter(active_records_q())
         return repayments.exists()

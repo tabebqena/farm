@@ -37,6 +37,7 @@ from django.db.models.functions import Coalesce, Round
 from django.utils.dateparse import parse_date
 
 from apps.app_base.money import MONEY_PLACES, quantize_money
+from apps.app_base.reversal import active_records_q
 from apps.app_operation.models.operation_type import OperationType
 
 # Operation types hidden from the list while no type is explicitly selected in
@@ -186,10 +187,7 @@ def _effective_amount_annotation():
     reduction_types = [
         value for value in AdjustmentType if AdjustmentType.is_reduction(value)
     ]
-    active_adjustments = Q(
-        adjustments__reversed_by__isnull=True,
-        adjustments__reversal_of__isnull=True,
-    )
+    active_adjustments = active_records_q(prefix="adjustments__")
     increases = Coalesce(
         Sum(
             "adjustments__amount",

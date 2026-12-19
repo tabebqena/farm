@@ -30,6 +30,7 @@ from .cache import LEDGER_MODEL_LABELS, bump_ledger_generation
 from .logging_utils import audit_logger, logger
 from .managers import DefaultManager, SafeQuerySet
 from .mixins import HasRelatedTransactions
+from .reversal import active_records_q
 
 # TODO use database level constrains for dataintegrity.
 # TODO add finiancial period closing
@@ -828,7 +829,7 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
         explicit_reversing_transactions = (
             all_txs.filter(type__in=self._reversable_transaction_types)
             .exclude(type__in=self._implicit_reversable_transaction_types)
-            .filter(reversal_of__isnull=True, reversed_by__isnull=True)
+            .filter(active_records_q())
         )
 
         if explicit_reversing_transactions.count() > 0:

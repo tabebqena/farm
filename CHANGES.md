@@ -15,6 +15,52 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-19 — Shared active-records predicate + two reversal-semantics fixes (2.15.0)
+
+### Added
+- **`active_records_q(prefix="")`** (`apps/app_base/reversal.py`): the single
+  source of truth for the *active* reversal predicate
+  (`reversal_of IS NULL AND reversed_by IS NULL`), with an optional relation
+  prefix for aggregate/reverse-relation filters. Documented alongside the two
+  other reversal semantics that must not use it (originals-only display/signed
+  sums; as-of `reversed_by.date > as_of` payables/receivables logic).
+
+### Changed
+- **Reversal filters unified:** the 14 sites that express the active semantics
+  now call the shared helper instead of spelling the two conditions (operation
+  proxies `op_loan`/`op_worker_advance`/`op_project_refund`,
+  `AdjustableMixin.effective_amount`, `_requires_transaction_reversal`,
+  `WrittenOffMixin._active_settlements`, operation filtering, stock
+  `_active_lines_filter`, `Product.status`, `get_items_data.already_moved`,
+  `Product.last_item` and the two report queries in `app_report.reporting`).
+  `already_moved` drops its extra reversed-originals subquery (one prefixed
+  active filter is behavior-equivalent) and `Product.status` reuses
+  `active_lines_queryset`.
+
+### Fixed
+- **Reversed downstream movements no longer block reversal**
+  (`_validate_reversal_inventory_guards`): a later SALE/DEATH/CONSUMPTION/
+  STOCK_TRANSFER movement that has itself been reversed is no longer treated
+  as "moved again later", matching the specs' "later **non-reversed** outbound
+  op" wording (op_10 sale VR4b, op_12 birth VR4, op_13 death VR4,
+  op_14 consumption VR4). New `test_reversal_allowed_when_downstream_movement_
+  was_reversed` in the sale / consumption / birth reversal suites.
+- **`Product.is_physically_moved` no longer counts reversed originals**
+  (`apps/app_inventory/models.py`): it now means *active* movement lines only,
+  so a product whose movements were all reversed reports not-physically-moved
+  instead of "Physically Moved" alongside a `REMOVED` status. The "has any
+  lines" notion it previously doubled as is now a separate
+  `has_movement_lines`, which `physical_quantity` / `current_value` branch on
+  (a fully-reversed product keeps the movement-based zero instead of the
+  nominal registered fallback). `is_obligated_only` follows
+  `has_movement_lines` ("registered but never moved"); `movement_state_label`
+  gains a third state "No Active Stock" for moved-but-fully-reversed products
+  (new Arabic entry in `locale/ar/LC_MESSAGES/django.po`; regenerate the `.mo`
+  with `compilemessages` on a machine with gettext). Pinned by new tests in
+  `apps/app_inventory/tests/test_product.py`.
+
+---
+
 ## 2026-12-19 — Unify NotebookLM credentials on env/.env (2.14.1)
 
 ### Changed

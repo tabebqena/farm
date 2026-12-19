@@ -17,6 +17,7 @@ from django.db.models import Sum
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.money import quantize_money
+from apps.app_base.reversal import active_records_q
 
 
 class WrittenOffMixin:
@@ -32,10 +33,7 @@ class WrittenOffMixin:
 
     def _active_settlements(self):
         """Active write-offs of this operation (originals not yet reversed)."""
-        return self.settlements.filter(
-            reversal_of__isnull=True,
-            reversed_by__isnull=True,
-        )
+        return self.settlements.filter(active_records_q())
 
     def _validate_no_active_settlements(self):
         """Block reversing the parent operation while a write-off is active."""

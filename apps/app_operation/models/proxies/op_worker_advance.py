@@ -7,6 +7,7 @@ the outstanding balance through repayments against the worker's wages.
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_base.reversal import active_records_q
 from apps.app_operation.models.operation import (
     LinkedRePaymentTransactionMixin,
     OneShotTransactionMixin,
@@ -124,7 +125,5 @@ class WorkerAdvanceOperation(
             return True
         repayments = all_txs.filter(
             type=TransactionType.WORKER_ADVANCE_REPAYMENT,
-            reversal_of__isnull=True,
-            reversed_by__isnull=True,
-        )
+        ).filter(active_records_q())
         return repayments.exists()

@@ -229,6 +229,33 @@ class ConsumptionReversalTest(TestCase):
         with self.assertRaises(ValidationError):
             first.reverse(officer=self.officer_user)
 
+    def test_reversal_allowed_when_downstream_movement_was_reversed(self):
+        """VR4 — a downstream consumption that has itself been reversed no
+        longer blocks reversing the first (partial) consumption.
+
+        Scenario: 5 kg on-hand → consume 2 (ACTIVE) → consume the remaining 3
+        (CONSUMED) → undo the second consumption by reversing its movement
+        line. Reversing the first consumption is then allowed.
+        """
+        product = self._purchase_product(qty=Decimal("5.00"))
+        first = self._consume(product, qty=Decimal("2.00"))
+        product.refresh_from_db()
+        self.assertEqual(product.status, Product.Status.ACTIVE)
+
+        second = self._consume(product, qty=Decimal("3.00"))
+        product.refresh_from_db()
+        self.assertEqual(product.status, Product.Status.CONSUMED)
+
+        # Undo the second consumption: its movement line is reversed.
+        line = InventoryMovementLine.objects.get(
+            operation=second, reversal_of__isnull=True
+        )
+        line.reverse(officer=self.officer_user)
+
+        # The downstream movement is undone, so the first reversal proceeds.
+        reversal = first.reverse(officer=self.officer_user)
+        self.assertIsNotNone(reversal.pk)
+
     # ------------------------------------------------------------------
     # VR1 / VR2 — already-reversed and is-a-reversal guards
     # ------------------------------------------------------------------

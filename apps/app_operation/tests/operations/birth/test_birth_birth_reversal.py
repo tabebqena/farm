@@ -246,6 +246,55 @@ class BirthReversalTest(TestCase):
         with self.assertRaises(ValidationError):
             op.reverse(officer=self.officer_user, reason="test reversal")
 
+    def test_reversal_allowed_when_downstream_movement_was_reversed(self):
+        """VR4 — a downstream outbound movement that has itself been reversed
+        no longer blocks reversing the birth (spec: "later non-reversed
+        outbound op").
+
+        Scenario: calf born (ACTIVE) → the same calf dies (DEATH) → the death
+        movement is reversed (the calf is restored). Reversing the birth is
+        then allowed: the newborn is back to the state the birth left it in.
+        """
+        from apps.app_inventory.tests.general import (
+            make_invoice_item,
+            make_operation,
+        )
+        from apps.app_operation.models.proxies import DeathOperation
+
+        op, product = self._make_born(qty=Decimal("1.00"), price=Decimal("100.00"))
+        product.refresh_from_db()
+        self.assertEqual(product.status, Product.Status.ACTIVE)
+
+        # A later DEATH writes the same animal off stock (outbound movement).
+        death = make_operation(
+            self.project_entity,
+            self.system_entity,
+            self.officer_user,
+            DeathOperation,
+            OperationType.DEATH,
+            amount=Decimal("100.00"),
+        )
+        item = make_invoice_item(
+            death, self.template, Decimal("1"), Decimal("100.00")
+        )
+        death_line = InventoryMovementLine.objects.create(
+            operation=death,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("1.00"),
+            date=date.today(),
+            officer=self.officer_user,
+        )
+        product.refresh_from_db()
+        self.assertEqual(product.status, Product.Status.DEAD)
+
+        # Undo the death: its movement line is reversed (mirror restores stock).
+        death_line.reverse(officer=self.officer_user)
+
+        # The downstream movement is undone, so the birth reversal proceeds.
+        reversal = op.reverse(officer=self.officer_user, reason="test reversal")
+        self.assertIsNotNone(reversal.pk)
+
     # ------------------------------------------------------------------
     # Constraints
     # ------------------------------------------------------------------

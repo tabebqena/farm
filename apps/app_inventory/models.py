@@ -22,6 +22,7 @@ from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
 from apps.app_base.models import BaseModel
 from apps.app_base.money import MONEY_PLACES, QUANTITY_PLACES, quantize_quantity
+from apps.app_base.reversal import active_records_q
 from apps.app_operation.models.operation_type import OperationType
 
 
@@ -702,15 +703,12 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         # Direction-aware: for an outbound op (SALE) only the movements of the
         # dispatching entity count as "already moved" — an internal-client
         # sale also carries the buyer's receipt on the same invoice item.
+        # Active movement lines only: originals that have since been reversed
+        # no longer count as moved (nor do the reversal lines themselves).
         owner = operation.inventory_owner_entity
-        already_filter = Q(movement_lines__reversal_of__isnull=True)
+        already_filter = active_records_q(prefix="movement_lines__")
         if owner is not None:
             already_filter &= Q(movement_lines__product__entity=owner)
-        # Originals that have since been reversed no longer count as moved.
-        reversed_originals = InventoryMovementLine.objects.filter(
-            invoice_item__operation=operation, reversal_of__isnull=False
-        ).values_list("reversal_of_id", flat=True)
-        already_filter &= ~Q(movement_lines__id__in=list(reversed_originals))
 
         items = cls.objects.filter(operation=operation).annotate(
             already_moved=Sum(
@@ -905,13 +903,25 @@ class Product(AmountCleanMixin, BaseModel):
     )
 
     @property
+    def has_movement_lines(self) -> bool:
+        """True when any movement line exists for this product (active or not).
+
+        Distinguishes "never moved" (obligated only) from "moved and later
+        fully reversed": both have no *active* movement lines, but only the
+        former has no movement lines at all. ``physical_quantity`` /
+        ``current_value`` branch on this so a fully-reversed product keeps
+        the movement-based (zero) math instead of the nominal fallback.
+        """
+        return self.movement_lines.exists()
+
+    @property
     def is_physically_moved(self) -> bool:
         """
-        True if this product has been physically moved into or out of stock
-        (i.e. has at least one non-reversal InventoryMovementLine).
+        True if this product still has at least one active (non-reversed,
+        non-reversal) InventoryMovementLine — i.e. its movements have not
+        been fully undone.
         """
-        # Should we also check that the movement line's invoice item is not reversed? That would make sense, as a reversed invoice item would imply that the movement is no longer valid. The current implementation only checks for non-reversal movement lines, which may not account for the case where the associated invoice item has been reversed.   
-        return self.movement_lines.filter(reversal_of__isnull=True).exists()
+        return self.movement_lines.filter(active_records_q()).exists()
 
     @property
     def is_obligated_only(self) -> bool:
@@ -920,13 +930,17 @@ class Product(AmountCleanMixin, BaseModel):
         NOT yet been physically moved (no InventoryMovementLine records).
         Such products are "obligated" — committed on paper but not yet present.
         """
-        return not self.is_physically_moved
+        return not self.has_movement_lines
 
     @property
     def movement_state_label(self) -> str:
         """Human-readable label for the movement state."""
         if self.is_physically_moved:
             return _("Physically Moved")
+        if self.has_movement_lines:
+            # Moved at some point, but every line is reversed — nothing is
+            # physically present, yet the product is not merely "obligated".
+            return _("No Active Stock")
         return _("Obligated Only")
 
     @property
@@ -946,16 +960,11 @@ class Product(AmountCleanMixin, BaseModel):
         from apps.app_operation.models.operation_type import OperationType
 
         # Movements still active: not a reversal line, and not the original of a
-        # reversal line (i.e. not reversed).
-        reversed_originals = InventoryMovementLine.objects.filter(
-            product=self, reversal_of__isnull=False
-        ).values_list("reversal_of_id", flat=True)
-        active = list(
-            self.movement_lines.filter(reversal_of__isnull=True)
-            .exclude(id__in=list(reversed_originals))
-            .select_related("operation")
-            .order_by("date", "created_at")
-        )
+        # reversal line (i.e. not reversed) — the same predicate as
+        # ``is_physically_moved``, resolved through the shared stock helper.
+        from apps.app_inventory.stock import active_lines_queryset
+
+        active = list(active_lines_queryset(product=self).order_by("date", "created_at"))
 
         if active:
             net = Decimal("0.00")
@@ -1028,9 +1037,8 @@ class Product(AmountCleanMixin, BaseModel):
         last_item = (
             self.invoice_items.filter(
                 operation__operation_type__in=STATUS_CHANGING_TYPES,
-                operation__reversed_by__isnull=True,
-                operation__reversal_of__isnull=True,
             )
+            .filter(active_records_q(prefix="operation__"))
             .select_related("operation", "operation__source", "operation__destination")
             .order_by("-operation__date", "-operation__created_at")
             .first()
@@ -1081,7 +1089,7 @@ class Product(AmountCleanMixin, BaseModel):
         """
         from apps.app_inventory.stock import movement_quantity
 
-        if self.is_physically_moved:
+        if self.has_movement_lines:
             return movement_quantity(self)
         return Decimal(self.quantity)
 
@@ -1094,7 +1102,7 @@ class Product(AmountCleanMixin, BaseModel):
         """
         from apps.app_inventory.stock import movement_state
 
-        if self.is_physically_moved:
+        if self.has_movement_lines:
             return movement_state(self, as_of=today_date.today())["value"]
         return self.unit_price * self.quantity
 
