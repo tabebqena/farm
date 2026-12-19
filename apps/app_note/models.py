@@ -20,7 +20,7 @@ from django.forms import ValidationError
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.logging_utils import audit_logger
-from apps.app_base.managers import ActiveManager, DefaultManager, SafeQuerySet
+from apps.app_base.managers import SafeQuerySet
 from apps.app_base.models import BaseModel
 from apps.app_entity.models import EntityType
 
@@ -61,13 +61,11 @@ class NoteQuerySet(SafeQuerySet):
         return self.filter(Q(visibility=NoteVisibility.VISIBLE) | Q(author=user))
 
 
-class NoteManager(ActiveManager):
-    """Live notes only, with the visibility helper."""
+class NoteManager(models.Manager):
+    """Note manager with the visibility helper and SafeQuerySet guards."""
 
     def get_queryset(self):
-        return NoteQuerySet(self.model, using=self._db).filter(
-            deleted_at__isnull=True
-        )
+        return NoteQuerySet(self.model, using=self._db)
 
     def visible_to(self, user):
         return self.get_queryset().visible_to(user)
@@ -75,6 +73,8 @@ class NoteManager(ActiveManager):
 
 class Note(BaseModel):
     """A project-scoped or app-wide note with private/visible visibility."""
+
+    _hard_delete_allowed = True
 
     title = models.CharField(_("title"), max_length=200)
     body = models.TextField(_("body"))
@@ -103,7 +103,6 @@ class Note(BaseModel):
     )
 
     objects = NoteManager()
-    all_objects = DefaultManager
 
     def clean(self) -> None:
         """Keep ``scope`` and ``project`` consistent."""

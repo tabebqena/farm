@@ -200,7 +200,7 @@ by the `Farm database — auto-export` display-name prefix only.
 ## Security notes
 
 - The export excludes password hashes, sessions, audit rows, and
-  soft-deleted rows by default (the `export_markdown` defaults), but it
+  deleted rows by definition (hard delete; the `export_markdown` defaults), but it
   does contain entity names, balances/payables, and free-text notes —
   treat the notebook like the Drive backup folder: private notebook,
   2FA on the Google account, no sharing links.

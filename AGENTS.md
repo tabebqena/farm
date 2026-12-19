@@ -32,49 +32,65 @@
 - Do NOT use `on_delete=models.CASCADE`, `SET_NULL`, or `SET_DEFAULT` in new
   code. `null=True` stays allowed for optional relationships: optionality is
   expressed by nullability, never by `SET_NULL`.
-- Why: the project deletes exclusively via soft delete —
-  [`BaseModel.delete()`](apps/app_base/models.py) stamps `deleted_at` and
-  re-saves, so DB-level `CASCADE`/`SET_NULL` never fire. `PROTECT` keeps every
-  dependent row visible as a protected object: a parent cannot be deleted while
-  dependents exist, and dependents must be deleted (or reversed) first, which
-  preserves the audit trail.
+- Why: `PROTECT` keeps every dependent row visible as a protected object: a
+  parent cannot be deleted while dependents exist, and dependents must be
+  deleted (or reversed) first, which preserves the audit trail. Hard deletes
+  run through Django's deletion `Collector`, which fires for M2M through-rows;
+  no `CASCADE`/`SET_NULL` FKs exist in runtime models (verified), so nothing
+  cascades silently.
 - Any deviation requires discussion and an explicit justification before it is
   merged (legacy/unchanged schema fields are fine as-is; this rule governs new
   code).
 - Details and rationale: [`docs/guides/MODEL_CONVENTIONS.md`](docs/guides/MODEL_CONVENTIONS.md).
 
 ## Deletion policy (mandatory)
-- [`delete()`](apps/app_base/models.py) (soft delete via `deleted_at`) is an
-  **admin-only** action. Only Django admin (a staff superuser) may invoke it.
-- The project UI must NOT display a view, form, or button that actually calls
-  `.delete()` / soft-deletes a record. User-facing flows use domain actions
-  instead: deactivation (`active` / `is_active`), status transitions, or
-  reversal — never `delete()`.
-- New views/forms/templates must not add a delete endpoint or "delete" control
-  that maps to `Model.delete()`. If a row genuinely must be removed, it is done
-  through the Django admin so the soft-delete guard (PROTECT semantics) and the
-  audit log apply.
+- **Admin delete is banned for ALL models** (`has_delete_permission=False`
+  via `NoDeleteModelAdminMixin`, enforced by a system check over every
+  registered admin and inline). There is no admin delete page, no
+  `delete_selected`, and no management command for deletion.
+- [`BaseModel.delete()`](apps/app_base/models.py) is a **guarded hard delete**
+  available only through code paths (shell/ops) and only on master-data
+  models that opt in with `_hard_delete_allowed` (`Entity`, `EntityFile`,
+  `ContactInfo`, `Stakeholder`, `FinancialCategory` + relations,
+  `ProductTemplate`, `Note`, `MedicalRecord`). It plans blockers and owned
+  rows first (`deletion_preview()`), writes one `SaveLog` row per deleted
+  business row (`kind=hard_delete`, pre-delete JSON shape) inside the same
+  transaction, and deletes through a single `Collector`. Master-data
+  irreversibility is accepted — preview first, shell only.
+- Everything financial is **reversal-only**: `Operation` (and proxies),
+  `Adjustment`, `InvoiceItemAdjustment`, `ObligationSettlement`,
+  `Transaction`, `InvoiceItem`, `InventoryMovementLine`, `ExpenseLine`,
+  `InvoiceItemAdjustmentLine`, `ProductCapitalValuation`, `Product`, and
+  `OperationAttachment` raise from `delete()` naming the correct path.
+  `User` is never deleted — deactivate with `is_active=False`.
+- The project UI must NOT display a view, form, or button that calls
+  `.delete()`. User-facing flows use domain actions instead: deactivation,
+  status transitions, or reversal.
 - **One exception — grace-window hard delete**: `Operation.hard_delete()`
-  (and its `operation_hard_delete_view` "Undo" button) physically removes a
-  fresh operation together with its creation-batch dependents (ledger
-  transactions, invoice items, movement lines). It is restricted to the
-  creating staff officer, within `OPERATION_DELETE_GRACE_HOURS` of creation,
-  and it is rejected as soon as any later activity exists (adjustments,
-  item adjustments, capital valuations, payments beyond the creation batch,
-  repayments, reversal links). It deletes leaf-up through Django's deletion
-  `Collector` inside one atomic block, with the DB-level `PROTECT`
-  constraints as the final backstop. Do not extend this pattern to other
-  models without discussion.
+  (and its `operation_hard_delete_view` "Undo" confirm page) physically
+  removes a fresh operation together with its creation-batch dependents
+  (ledger transactions, invoice items, movement lines, origin products,
+  expense lines, attachments). It is restricted to the creating staff
+  officer, within `OPERATION_DELETE_GRACE_HOURS` of creation, and it is
+  rejected as soon as any later activity exists (adjustments, item
+  adjustments, capital valuations, payments beyond the creation batch,
+  repayments, reversal links, later activity on origin products). It deletes
+  leaf-up through Django's deletion `Collector` inside one atomic block,
+  with the DB-level `PROTECT` constraints as the final backstop. Do not
+  extend this pattern to other models without discussion.
 
 ## Persistence quirks (will bite you)
 - Every model inherits `BaseModel`, whose `save()` runs `full_clean()` on
-  **every** save (including soft delete). Persist with individual `.save()`;
-  construct objects with valid data.
+  **every** save. Persist with individual `.save()`; construct objects with
+  valid data.
 - `SafeQuerySet` ([`apps/app_base/managers.py`](apps/app_base/managers.py))
   blocks queryset `.update()`, `.bulk_create()`, and (outside `DEBUG`)
-  `.bulk_update()`; queryset `.delete()` soft-deletes rows one at a time. Do not
-  write bulk operations that bypass validation.
-- `objects` hides soft-deleted rows; `all_objects` sees everything.
+  `.bulk_update()`; queryset `.delete()` plans the whole set through the
+  guarded hard-delete path in one atomic block. Do not write bulk operations
+  that bypass validation.
+- `objects` is the only project manager (no `all_objects`); every row is
+  live. Batch numbers and product tags come from persistent `NumberCounter`
+  scopes — never reused after hard delete.
 
 ## Testing and verification
 - Tests run through Django's runner, **not pytest** (`pytest.ini` exists but is

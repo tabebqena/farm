@@ -84,7 +84,7 @@ class SeedFingerprintTests(TestCase):
         row = export.build_seed()["rows"][0]
         self.assertEqual(row["created_at"], category.created_at.isoformat())
         self.assertEqual(row["updated_at"], category.updated_at.isoformat())
-        self.assertIsNone(row["deleted_at"])
+        self.assertNotIn("deleted_at", row)
 
 
 class UserExportTests(TestCase):
@@ -111,12 +111,13 @@ class UserExportTests(TestCase):
     def test_unknown_users_are_skipped(self):
         self.assertEqual(export.build_users({"ghost"}, include_password_hashes=False), [])
 
-    def test_soft_deleted_users_are_excluded(self):
+    def test_deactivated_users_are_exported_with_their_flag(self):
         ghost = get_user_model().objects.create_user(username="ghost", password="x")
-        ghost.delete()
-        self.assertEqual(
-            export.build_users({"ghost"}, include_password_hashes=False), []
-        )
+        ghost.is_active = False
+        ghost.save()
+        rows = export.build_users({"ghost"}, include_password_hashes=False)
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0]["is_active"])
 
     def test_rows_carry_the_audit_timestamps(self):
         rows = export.build_users({"officer"}, include_password_hashes=False)
@@ -156,7 +157,7 @@ class TraceEntryTests(TestCase):
         save = entry["saves"][0]
         self.assertEqual(save["created_at"], "2020-01-01T00:00:00+00:00")
         self.assertEqual(save["updated_at"], "2020-01-02T00:00:00+00:00")
-        self.assertIsNone(save["deleted_at"])
+        self.assertNotIn("deleted_at", save)
 
     def test_save_entries_without_timestamp_shape_omit_them(self):
         trace = make_trace("person_create")
@@ -165,7 +166,7 @@ class TraceEntryTests(TestCase):
         save = entry["saves"][0]
         self.assertIsNone(save["created_at"])
         self.assertIsNone(save["updated_at"])
-        self.assertIsNone(save["deleted_at"])
+        self.assertNotIn("deleted_at", save)
 
     def test_unsupported_view_is_flagged(self):
         trace = make_trace("no_such_view")

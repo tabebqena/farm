@@ -12,7 +12,7 @@
 ## 1. Model
 
 `Note` extends `BaseModel`, so it inherits the project's timestamps and
-soft-delete machinery (`deleted_at`, `objects` hides tombstones).
+guarded hard-delete machinery (`_hard_delete_allowed`, `objects` sees every row).
 
 | Field | Type | Rules |
 |---|---|---|
@@ -25,7 +25,7 @@ soft-delete machinery (`deleted_at`, `objects` hides tombstones).
 
 `Note.clean()` enforces the scope/project consistency. All relationships use
 `on_delete=PROTECT`, and `Entity._delete_auto_relations` includes `notes`, so
-deleting a project soft-deletes its notes instead of blocking the deletion
+deleting a project hard-deletes its notes instead of blocking the deletion
 guard.
 
 ## 2. Visibility
@@ -49,8 +49,8 @@ non-staff edit attempt returns `404`, so the note's existence is not leaked.
 | `POST /notes/project/<pk>/add/` | `project_note_create` | compact form from the project detail page; forces `scope=project`; `404` for non-project entities |
 | `GET/POST /notes/<pk>/edit/` | `note_edit` | author or staff only; otherwise `404` |
 
-There is **no delete route**. Removal is a soft delete performed through the
-Django admin, guarded by `SoftDeleteAdminGuardMixin`, in line with the project
+There is **no delete route** and admin delete is banned. Removal is the
+guarded code-path `Note.delete()` (shell only), in line with the project
 deletion policy.
 
 ## 4. Display contract

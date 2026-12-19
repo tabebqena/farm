@@ -26,8 +26,11 @@ class FinancialCategory(BaseModel):
 
     Categories are linked to entities through
     :class:`FinancialCategoriesEntitiesRelations`, which can cap the category
-    per entity via ``max_limit``.
+    per entity via ``max_limit``. Relations and expense lines block deletion
+    (they are never auto-collected with the category).
     """
+
+    _hard_delete_allowed = True
 
     name = models.CharField(max_length=100)
     description = models.TextField(blank=True, null=True)
@@ -40,13 +43,9 @@ class FinancialCategory(BaseModel):
 
     class Meta:
         verbose_name_plural = _("financial categories")
-        # Uniqueness is scoped to live rows only, so a soft-deleted category no
-        # longer keeps its name "taken" forever (the old ``unique=True`` applied
-        # to every row, tombstones included).
         constraints = [
             models.UniqueConstraint(
                 fields=["name"],
-                condition=models.Q(deleted_at__isnull=True),
                 name="unique_financial_category_name_live",
             )
         ]
@@ -59,12 +58,15 @@ class FinancialCategoriesEntitiesRelations(BaseModel):
     """Through model linking a :class:`FinancialCategory` to an :class:`Entity`.
 
     Carries an optional ``max_limit`` on the category for that entity and an
-    ``is_active`` flag; relations are deactivated rather than hard-deleted.
+    ``is_active`` flag; relations may be deactivated, and the relation row
+    itself may be hard-deleted through the code path.
     """
 
-    # PROTECT, not CASCADE: delete() only soft-deletes, so a relation row is a
-    # protected dependent of both its entity and its category — remove the
-    # relation first (or deactivate it) before deleting either side.
+    _hard_delete_allowed = True
+
+    # PROTECT, not CASCADE: a relation row is a protected dependent of both
+    # its entity and its category — remove the relation first (or deactivate
+    # it) before deleting the category; with an entity it is auto-collected.
     entity = models.ForeignKey(
         "Entity",
         on_delete=models.PROTECT,
@@ -85,13 +87,9 @@ class FinancialCategoriesEntitiesRelations(BaseModel):
 
     class Meta:
         verbose_name_plural = _("financial categories entities relations")
-        # Scoped to live rows: soft-deleting a relation frees the (entity,
-        # category) pair so it can be re-linked later. The old
-        # ``unique_together`` applied to tombstones as well.
         constraints = [
             models.UniqueConstraint(
                 fields=["entity", "category"],
-                condition=models.Q(deleted_at__isnull=True),
                 name="unique_entity_category_relation_live",
             )
         ]

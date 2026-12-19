@@ -23,7 +23,7 @@ added after the data was written can reject historical rows. Excluding
 permissions or the migration state.
 
 A file snapshot restores everything at once — users, permissions, migrations,
-soft-deleted rows, audit trail — in minutes and with no ordering rules. At the
+audit trail (incl. hard-delete rows) — in minutes and with no ordering rules. At the
 current size (~2 MB) a full copy is also cheaper than selecting tables.
 
 Use `dumpdata` only when you deliberately want a portable/staged export (for
@@ -78,17 +78,26 @@ pings the healthcheck and exits 0.
 `manage.py fingerprint` produces two SHA-256 values:
 
 - **database** — every row of every business table (all installed apps except
-  `app_audit`, `admin` and `sessions`, including auth users/groups and M2M
-  through tables), plus the applied migrations and the table/column layout.
-  Soft-deleted rows are included.
+  `admin` and `sessions`, including auth users/groups, M2M through tables, the
+  `app_audit_*` trail and the persistent counters), plus the applied migrations
+  and the table/column layout. Fingerprint algo is **2**.
 - **media** — every file under `MEDIA_ROOT` as `(path, size, mtime_ns)`.
 
-Deliberately ignored, because they change on an ordinary login day:
-`app_audit_*` (`SaveLog`/`ActionTrace`), `django_session`, the admin log, and
-`app_base_user.last_login` / `updated_at` — Django's `update_last_login` saves
-`last_login` and `BaseModel.save()` re-stamps `updated_at` on the same write.
-Everything else on the user row (password, `is_active`, names, groups) still
-counts.
+Ignored: `django_session`, the admin log, and the `app_base_user.last_login` /
+`updated_at` columns. The audit trail is hashed deliberately: `hard_delete`
+SaveLog rows and persistent counters are the only surviving state of a
+create→delete interval, so excluding them would let a backup be skipped over a
+deletion. The accepted cost is that a login-only day (login journals a
+trace/save) produces a backup.
+
+> **Pre-removal backups (cutoff):** backups taken before the soft-delete
+> removal still have `deleted_at` columns. `restore.sh --check` and a full
+> restore both warn with per-table tombstone counts; purge tombstones with the
+> old code before restoring such a backup under current code, or they will
+> resurrect on migrate. Pre-removal backups age out of retention within weeks.
+> Replay note: counters are rebuilt from live rows on replay, so after a
+> hard-deleted product the replay's tag counter can legitimately be lower than
+> the source's (business tables are compared, counters are not).
 
 Safety rules:
 

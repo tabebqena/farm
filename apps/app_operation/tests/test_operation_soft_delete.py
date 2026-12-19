@@ -1,18 +1,20 @@
-"""Soft-delete behaviour for :class:`Operation`.
+"""Restricted-delete behaviour for :class:`Operation`.
 
-Deleting an operation soft-deletes its ledger transactions with it. They attach
-through a ``GenericForeignKey`` (content_type / object_id), so they are not a
-``PROTECT`` reverse relation the delete guard can discover — without this hook
-they would survive as live orphans still referencing the operation's entities.
+``Operation.delete()`` always raises (operations are reversal-only, plus the
+grace-window ``hard_delete`` exception): it must never silently hard-delete
+itself or orphan its GenericForeignKey ledger transactions. The grace path
+removes the operation together with its transactions in one atomic batch.
 """
 
 from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from apps.app_entity.models import Entity, EntityType
+from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import CorrectionOperation
 from apps.app_transaction.models import Transaction
@@ -20,7 +22,7 @@ from apps.app_transaction.models import Transaction
 User = get_user_model()
 
 
-class OperationSoftDeleteTests(TestCase):
+class OperationRestrictedDeleteTests(TestCase):
     def setUp(self):
         self.officer = User.objects.create_user(
             username="officer", password="x", is_staff=True
@@ -41,44 +43,54 @@ class OperationSoftDeleteTests(TestCase):
         op.save()
         return op
 
-    def test_delete_soft_deletes_linked_transactions(self):
+    def test_delete_raises_and_transactions_stay_intact(self):
         op = self._correction()
         self.assertEqual(op.get_all_transactions().count(), 2)
 
-        op.delete()
+        with self.assertRaises(ValidationError) as ctx:
+            op.delete()
+        self.assertIn("hard_delete", str(ctx.exception))
 
-        op.refresh_from_db()
-        self.assertIsNotNone(op.deleted_at)
-        # No live transactions remain; the tombstones stay for the audit trail.
-        self.assertEqual(Transaction.objects.count(), 0)
-        self.assertEqual(Transaction.all_objects.count(), 2)
-        self.assertFalse(
-            Transaction.all_objects.filter(deleted_at__isnull=True).exists()
-        )
+        self.assertEqual(op.get_all_transactions().count(), 2)
+        self.assertEqual(Transaction.objects.count(), 2)
 
-    def test_deleting_operation_unblocks_its_entity(self):
+    def test_queryset_delete_raises_and_nothing_deleted(self):
+        from apps.app_operation.models.operation import Operation
+
         op = self._correction()
-        self.assertIn("transactions", " ".join(self.project.get_delete_blockers()))
+        with self.assertRaises(ValidationError):
+            Operation.objects.filter(pk=op.pk).delete()
+        self.assertTrue(Operation.objects.filter(pk=op.pk).exists())
+        self.assertEqual(Transaction.objects.count(), 2)
 
-        op.delete()
+    def test_grace_hard_delete_removes_linked_transactions_and_unblocks_entity(self):
+        op = self._correction()
+        op_pk, project_pk = op.pk, self.project.pk
+        self.assertTrue(self.project.get_delete_blockers())
 
+        self.assertTrue(op.hard_delete(officer=self.officer))
+
+        self.assertFalse(Operation.objects.filter(pk=op_pk).exists())
+        self.assertEqual(Transaction.objects.count(), 0)
+        self.assertEqual(Entity.objects.filter(pk=project_pk).count(), 1)
         self.assertEqual(self.project.get_delete_blockers(), [])
         self.project.delete()
-        self.project.refresh_from_db()
-        self.assertIsNotNone(self.project.deleted_at)
+        self.assertFalse(Entity.objects.filter(pk=project_pk).exists())
 
-    def test_reversal_transactions_are_deleted_before_their_originals(self):
+    def test_reversal_mirror_transactions_do_not_block_grace_delete(self):
+        from apps.app_operation.models.operation import Operation
+
         op = self._correction()
         issuance = op.get_all_transactions().get(
             type=op._issuance_transaction_type
         )
         issuance.reverse(officer=self.officer)
-        # The operation itself is not reversed (only its transaction is), so the
-        # guard does not block; the reversal mirror must not block the original
-        # while the operation's transactions are swept.
+        # The operation itself is not reversed (only its transaction is), so
+        # the grace path may still run; mirror + original go together.
         self.assertEqual(op.get_all_transactions().count(), 3)
+        op_pk = op.pk
 
-        op.delete()
+        self.assertTrue(op.hard_delete(officer=self.officer))
 
+        self.assertFalse(Operation.objects.filter(pk=op_pk).exists())
         self.assertEqual(Transaction.objects.count(), 0)
-        self.assertEqual(Transaction.all_objects.count(), 3)

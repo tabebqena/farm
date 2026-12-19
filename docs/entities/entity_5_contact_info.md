@@ -25,7 +25,7 @@
 | Add view | `AddContactInfoView` (`<entity_id>/contact/add/` → `add_contact_info`) | |
 | Edit view | `EditContactInfoView` (`contact/<int:pk>/edit/` → `edit_contact_info`) | |
 | Template | `app_entity/contact_form.html` (shared add/edit) | |
-| Soft-delete | auto soft-deleted with the owning entity (`Entity._delete_auto_relations` → `contacts`) | |
+| Hard delete | auto hard-deleted (collected) with the owning entity (`Entity._delete_auto_relations` → `contacts`) | |
 
 ---
 
@@ -37,7 +37,7 @@
 |---------|-------------------|
 | `ContactInfo` model + `TYPES` / `LabelTypes` choice sets | |
 | Live audit on save | `ContactInfo.save()` |
-| Owner deletability (auto soft-delete) | `Entity._delete_auto_relations` (`contacts`) |
+| Owner deletability (auto hard delete) | `Entity._delete_auto_relations` (`contacts`) |
 
 ### 2.2 View / UI layer
 
@@ -52,7 +52,7 @@
 
 | Concern | Test file |
 |---------|-----------|
-| Auto soft-delete with owning entity | `app_entity.tests.test_soft_delete_guard` (`EntityAutoDeleteTests`) |
+| Auto hard delete with owning entity | `app_entity.tests.test_soft_delete_guard` (`EntityAutoDeleteTests`) |
 | Contact surface on entity detail | (template/regression — no dedicated `app_entity` view test today; gap) |
 
 ---
@@ -62,7 +62,7 @@
 - A `ContactInfo` belongs to exactly one `Entity` (`entity` FK, PROTECT). `contact_type` is one of phone/email/address/website; `label` is work/personal/home; `value` is the free-text detail; `is_primary` flags the preferred record.
 - **Ownership immutability is UI-level, not model-level.** `entity` and `contact_type` are fixed at creation and the edit view never exposes them — but `ContactInfo` declares no `_immutable_fields`, so the model itself does not enforce immutability (the class docstring's "values are immutable once saved" overstates the code; `value`/`is_primary`/`label` are explicitly editable).
 - **Single-primary invariant.** The intended behavior is *at most one primary contact per entity*. The **edit** flow enforces it by demoting every other primary of the entity when the edited record is flagged primary. The **add** flow does **not** demote, so adding a second primary while one already exists is currently possible — registered as a gap (§8).
-- Contact rows are owned light rows: they are auto soft-deleted when their entity is deleted, so they never block the entity's delete guard.
+- Contact rows are owned light rows: they are auto hard deleted when their entity is deleted, so they never block the entity's delete guard.
 
 ---
 
@@ -112,14 +112,14 @@ Contacts render on the shared `EntityDetailView` through the `contacts` reverse 
 
 ### 5.4 Deletion policy
 
-No contact delete UI exists; a contact is removed by deactivating nothing (no `active` flag) — it is either left in place or removed through the admin/auto-delete path. Deleting the owning entity auto soft-deletes its contacts.
+No contact delete UI exists; a contact is removed by deactivating nothing (no `active` flag) — it is either left in place or removed through the admin/auto-delete path. Deleting the owning entity auto hard deletes its contacts.
 
 ---
 
 ## 6. Consumers contract (cross-app)
 
 - `Entity.contacts` is read by the entity detail template to render the contact list.
-- No operation or transaction reads `ContactInfo`; it is pure address-book metadata. The only hard coupling is the auto soft-delete on the owner (`Entity._delete_auto_relations` → `contacts`).
+- No operation or transaction reads `ContactInfo`; it is pure address-book metadata. The only hard coupling is the auto hard delete on the owner (`Entity._delete_auto_relations` → `contacts`).
 
 ---
 
@@ -148,6 +148,6 @@ No contact delete UI exists; a contact is removed by deactivating nothing (no `a
 
 | Area | Test class / method | Branch(es) |
 |------|---------------------|------------|
-| Auto soft-delete | `EntityAutoDeleteTests.test_owned_contact_soft_deleted_with_entity` | §3 / §5.4 |
+| Auto hard delete | `EntityAutoDeleteTests.test_owned_contact_soft_deleted_with_entity` | §3 / §5.4 |
 
 **Known coverage gaps:** there is **no dedicated `app_entity` test** for the contact add/edit views or the model — CI1–CI4 and CE1–CE4 are all unpinned, and the single-primary invariant is untested. The add-flow non-demotion (possible second primary) is a behavior gap to close (either demote on add or add a partial unique constraint).

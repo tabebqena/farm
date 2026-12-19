@@ -24,6 +24,8 @@ class MedicalRecord(BaseModel):
     ``health_status`` field on Product).
     """
 
+    _hard_delete_allowed = True
+
     class RecordType(models.TextChoices):
         """Kind of health/veterinary record."""
 

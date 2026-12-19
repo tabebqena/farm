@@ -1,10 +1,11 @@
 """Custom model managers and querysets used by the farm models.
 
 :class:`SafeQuerySet` blocks bulk ``update`` / ``bulk_create`` /
-``bulk_update`` and soft-deletes rows individually (no bulk hard delete) so
-rows only change through validated, individual ``save()`` calls.
-:class:`ActiveManager` exposes only non-soft-deleted rows (``deleted_at`` null)
-and :data:`DefaultManager` is the default manager factory for models.
+``bulk_update`` so rows only change through validated, individual ``save()``
+calls. Its ``delete()`` plans the whole selected set through the guarded
+hard-delete path in :mod:`apps.app_base.models` (blockers -> auto-collected
+owned rows -> one Collector inside one atomic block); there is no bare bulk
+hard delete.
 """
 
 from django import conf
@@ -19,11 +20,14 @@ from django.utils.translation import gettext_lazy as _
 # Custom Managers
 # -----------------------------
 class SafeQuerySet(models.QuerySet):
-    """QuerySet that blocks bulk writes and only soft-deletes.
+    """QuerySet that blocks bulk writes and guards deletes.
 
     ``update()`` / ``bulk_create()`` / ``bulk_update()`` raise so rows only
-    change through validated, individual ``save()`` calls. ``delete()``
-    soft-deletes every row one at a time — there is no bulk hard delete.
+    change through validated individual saves. ``delete()`` delegates to the
+    whole-set guarded hard-delete planner (see
+    :func:`apps.app_base.models.execute_guarded_hard_delete`), honouring this
+    queryset's database alias. Returns the Django-style
+    ``(count, {model_label: count})`` tuple.
     """
 
     def update(self, **kwargs):
@@ -47,28 +51,14 @@ class SafeQuerySet(models.QuerySet):
         )
 
     def delete(self):
-        """Soft-delete every row in the queryset, one validated save at a time.
+        """Guarded hard delete of every row in the queryset, as one set.
 
-        No bulk hard delete: each row is individually soft-deleted so the
-        model's ``delete()`` hooks, validation and post-save tasks run. Returns
-        the Django-style ``(count, {model_label: count})`` tuple.
+        Lazily imports the planner: ``apps.app_base.models`` imports this
+        module, so the import must wait until a delete actually runs.
         """
-        count = 0
-        for obj in self:
-            obj.delete()
-            count += 1
-        return count, {self.model._meta.label: count}
+        from apps.app_base.models import execute_guarded_hard_delete
 
-
-class ActiveManager(models.Manager):
-    """
-    A model manager that return active models only (models that has no delete_at field)
-    """
-
-    def get_queryset(self):
-        """Return non-soft-deleted rows only."""
-        # This overrides the "base" query for everything
-        return SafeQuerySet(self.model, using=self._db).filter(deleted_at__isnull=True)
+        return execute_guarded_hard_delete(list(self), using=self.db)
 
 
 DefaultManager = SafeQuerySet.as_manager()

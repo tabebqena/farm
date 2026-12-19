@@ -15,8 +15,9 @@
 # copying the file, which can capture a torn database while gunicorn writes.
 #
 # A run with no business change since the newest verified backup is skipped:
-# `manage.py fingerprint` hashes the business tables (ignoring audit/session/
-# login churn) and the media metadata, and the result is compared with
+# `manage.py fingerprint` (algo 2) hashes the business tables plus the audit
+# trail and persistent counters (ignoring only sessions/admin), and the media
+# metadata, and the result is compared with
 # $FARM_BACKUP_DIR/.fingerprint. No snapshot, no upload -- just a log line and
 # a `skip` status in last-run.txt. A full backup is still forced every
 # FARM_BACKUP_FORCE_AFTER_DAYS days, and any fingerprint problem falls back to

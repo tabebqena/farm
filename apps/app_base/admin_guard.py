@@ -1,57 +1,55 @@
-"""Admin mixin that makes the soft-delete guard authoritative for deletes.
+"""Admin delete ban: no model may be deleted from Django admin.
 
-Django admin decides whether a delete is allowed from
-:meth:`ModelAdmin.get_deleted_objects`, which runs Django's database deletion
-collector. That collector sees **every** row — soft-deleted tombstones included
-— and every ``on_delete=PROTECT`` relation, so it refuses deletes our
-:meth:`~apps.app_base.models.BaseModel.delete` guard would allow (and that the
-guard would auto soft-delete). It also lists tombstones and owned
-``_delete_auto_relations`` rows as blocking "protected" objects.
-
-:class:`SoftDeleteAdminGuardMixin` re-points the admin decision at the same
-live-only, auto-relation-aware guard the model uses
-(``get_delete_blockers()``): tombstones and owned rows stop blocking, live
-financial dependents are still refused, and the guard's own message is shown.
-A ``ValidationError`` raised on the confirming request is surfaced as an admin
-error message instead of a 500.
+Deletion happens only through code paths — the guarded ``BaseModel.delete()``
+in a shell session (master data) and the grace-window
+``Operation.hard_delete`` Undo UI. :class:`NoDeleteModelAdminMixin` is applied
+to every ``ModelAdmin`` and every inline admin, and the dashboard system check
+:func:`check_admin_delete_ban` (registered in ``AppBaseConfig.ready``) fails if
+any registered admin or inline still allows deletion, so a future admin class
+cannot silently reopen the admin delete surface.
 """
 
-from django.contrib import messages
-from django.core.exceptions import ValidationError
-from django.http import HttpResponseRedirect
+from django.contrib import admin
+from django.core.checks import Error
 
 
-class SoftDeleteAdminGuardMixin:
-    """Make Django-admin deletes honour ``BaseModel``'s soft-delete guard.
+class NoDeleteModelAdminMixin:
+    """Ban delete permission on a ModelAdmin or an InlineModelAdmin."""
 
-    Mix in before :class:`django.contrib.admin.ModelAdmin` on any admin class
-    whose model uses the project's soft delete / ``PROTECT`` conventions.
-    """
+    def has_delete_permission(self, request, obj=None):
+        return False
 
-    def get_deleted_objects(self, objs, request):
-        """Replace the collector's ``protected`` list with the model guard's.
 
-        The collector's "what else would be deleted" list is kept, but its
-        ``protected`` set is discarded: under soft delete it wrongly counts
-        tombstones and owned auto-relation rows. The guard's
-        ``get_delete_blockers()`` is live-only and excludes
-        ``_delete_auto_relations``, so it names exactly what must be removed
-        first.
-        """
-        deleted_objects, model_count, perms_needed, _ = super().get_deleted_objects(
-            objs, request
-        )
-        protected = []
-        for obj in objs:
-            get_blockers = getattr(obj, "get_delete_blockers", None)
-            if callable(get_blockers):
-                protected.extend(get_blockers())
-        return deleted_objects, model_count, perms_needed, protected
-
-    def delete_view(self, request, object_id, extra_context=None):
-        """Surface a guard refusal as an admin message instead of a 500."""
+def check_admin_delete_ban(app_configs, **kwargs):
+    """System check: every registered admin/inline must deny delete permission."""
+    errors = []
+    for model, model_admin in admin.site._registry.items():
+        # has_delete_permission needs a request for custom overrides that
+        # inspect it; a permissive override that only looks at the request
+        # type is still caught because our banned admins ignore the request.
         try:
-            return super().delete_view(request, object_id, extra_context)
-        except ValidationError as exc:
-            self.message_user(request, " ".join(exc.messages), level=messages.ERROR)
-            return HttpResponseRedirect(request.get_full_path())
+            allowed = model_admin.has_delete_permission(None, None)
+        except Exception:
+            allowed = True
+        if allowed:
+            errors.append(
+                Error(
+                    f"Admin for {model._meta.label} allows deletion; "
+                    "apply NoDeleteModelAdminMixin (hard delete is code-path only).",
+                    id="app_base.admin_delete_allowed",
+                )
+            )
+        for inline in getattr(model_admin, "inlines", []) or []:
+            try:
+                inline_allowed = inline.has_delete_permission(None, None)
+            except Exception:
+                inline_allowed = True
+            if inline_allowed:
+                errors.append(
+                    Error(
+                        f"Inline {inline.__name__} on {model._meta.label} allows "
+                        "deletion; apply NoDeleteModelAdminMixin.",
+                        id="app_base.admin_inline_delete_allowed",
+                    )
+                )
+    return errors

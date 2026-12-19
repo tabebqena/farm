@@ -1,7 +1,10 @@
 """Shared base model classes used across every app.
 
 :class:`BaseModel` provides the common ``id`` plus ``created_at`` / ``updated_at``
-audit fields and soft-delete support via ``deleted_at``. :class:`ReversableModel`
+audit fields and full validation on every save. Physical deletion is a guarded
+hard delete (see :meth:`BaseModel.delete`): only master-data models opt in via
+``_hard_delete_allowed``; financial records are reversed instead, and the single
+exception is the grace-window ``Operation.hard_delete``. :class:`ReversableModel`
 extends it for records that an officer can reverse, guarding the original record
 against mutation and coordinating the reversal of its related transactions.
 """
@@ -12,6 +15,7 @@ from typing import Collection, List
 
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.core.exceptions import ValidationError
+from django.db import DEFAULT_DB_ALIAS
 from django.db import models
 from django.db import transaction as db_transaction
 from django.db.models.expressions import DatabaseDefault
@@ -24,7 +28,7 @@ if typing.TYPE_CHECKING:
 
 from .cache import LEDGER_MODEL_LABELS, bump_ledger_generation
 from .logging_utils import audit_logger, logger
-from .managers import ActiveManager, DefaultManager, SafeQuerySet
+from .managers import DefaultManager, SafeQuerySet
 from .mixins import HasRelatedTransactions
 
 # TODO use database level constrains for dataintegrity.
@@ -60,9 +64,25 @@ _DELETE_LOG_CONTEXT_FIELDS = (
     "active",
 )
 
-# Keys ``(model label, pk)`` currently being soft-deleted, so a re-entrant
-# delete triggered through the ``_delete_auto_relations`` cascade cannot loop.
-_DELETE_IN_PROGRESS: typing.Set[typing.Tuple[str, int]] = set()
+class _HardDeletePlan:
+    """Side-effect-free result of planning a guarded hard delete.
+
+    ``deletion_set`` holds the business rows (roots plus BFS-collected owned
+    rows); ``counter_rows`` holds internal ``NumberCounter`` cleanup rows that
+    are deleted in the same atomic block but are not business rows (no SaveLog);
+    ``m2m_links`` lists ``(through-model label, count)`` for every auto-created
+    M2M link the Collector will remove, so previews can list every deletable
+    row; ``file_deletions`` lists storage paths removed on commit.
+    """
+
+    __slots__ = ("blockers", "deletion_set", "counter_rows", "m2m_links", "file_deletions")
+
+    def __init__(self, blockers, deletion_set, counter_rows, m2m_links, file_deletions):
+        self.blockers = blockers
+        self.deletion_set = deletion_set
+        self.counter_rows = counter_rows
+        self.m2m_links = m2m_links
+        self.file_deletions = file_deletions
 
 
 def _camel_to_snake(name: str) -> str:
@@ -80,9 +100,11 @@ class BaseModel(models.Model):
     """Abstract base model shared by every record in the project.
 
     Provides the common ``id`` plus the ``created_at`` / ``updated_at`` audit
-    timestamps, soft-delete support via ``deleted_at``, and full validation on
-    every ``save()``. ``delete()`` always soft-deletes: it stamps ``deleted_at``
-    and re-saves, so rows are never physically removed.
+    timestamps and full validation on every ``save()``. ``delete()`` is a
+    guarded hard delete available only to models that opt in with
+    ``_hard_delete_allowed = True`` (master data); every other model raises a
+    ``ValidationError`` naming the correct path (reversal, grace Undo, parent
+    collection, or deactivation).
 
     The timestamps are plain columns with ``default=timezone.now`` (the former
     ``auto_now_add`` / ``auto_now``): ``created_at`` is filled only at
@@ -101,19 +123,18 @@ class BaseModel(models.Model):
     updated_at = models.DateTimeField(
         _("updated at"), default=timezone.now, editable=False
     )
-    deleted_at = models.DateTimeField(
-        _("deleted at"), null=True, blank=True, default=None
-    )
 
-    all_objects = DefaultManager  # Default manager
-    objects = ActiveManager()  # Custom manager for non-deleted items
+    objects = DefaultManager  # every row; guards live in delete(), not managers
 
-    # --- Soft-delete guard configuration (override per concrete model) ---- #
-    # Reverse relation accessor names whose live dependents are AUTO
-    # soft-deleted when this record is deleted, and which are therefore
-    # excluded from the deletion guard. Used to break circular dependencies
+    # --- Hard-delete guard configuration (override per concrete model) ----- #
+    # Default-deny: only master-data models opt in. Everything else raises
+    # from delete() (reversal / grace Undo / parent-collection only).
+    _hard_delete_allowed: bool = False
+    # Reverse relation accessor names whose dependents are AUTO-collected
+    # (hard-deleted) with this record, and which are therefore excluded from
+    # the deletion guard. Used to break circular dependencies
     # (A references B and B references A): declare the side that may cascade.
-    _delete_auto_relations: typing.Tuple[str, ...] = ()
+    _hard_delete_auto_relations: typing.Tuple[str, ...] = ()
     # Reverse relation accessor names to ignore entirely in the guard (neither
     # block nor auto-delete). Reserved for references the caller intentionally
     # leaves behind.
@@ -166,9 +187,7 @@ class BaseModel(models.Model):
         installs the source's save entries with
         :func:`apps.app_base.timestamps.push_save_timestamps`; each
         ``save()`` consumes the next matching entry so the replayed row
-        keeps the source's ``created_at`` / ``updated_at`` / ``deleted_at``.
-        Entries never carry a ``deleted_at`` except for soft deletes, so
-        applying whichever values are present is always safe.
+        keeps the source's ``created_at`` / ``updated_at``.
         """
         from .timestamps import parse_iso, pop_save_timestamps
 
@@ -179,12 +198,22 @@ class BaseModel(models.Model):
         if entry is None:
             return []
         applied = []
-        for name in ("created_at", "updated_at", "deleted_at"):
+        for name in ("created_at", "updated_at"):
             value = parse_iso(entry.get(name))
             if value is not None:
                 setattr(self, name, value)
                 applied.append(name)
         return applied
+
+    def _prepare_batch_number(self) -> None:
+        """Allocate (or sync) this row's persistent batch number before validation.
+
+        Runs inside ``save()``'s atomic block, before ``full_clean()`` — the
+        only place counter writes may happen. Models with a batch number
+        override this to allocate when adding without a number, or sync the
+        scope counter when an explicit/shared number is saved. The default is
+        a no-op. ``full_clean()``, forms and GET paths never write counters.
+        """
 
     def save(self, *args, **kwargs):
         """Validate, save, record provenance and run post-save tasks atomically.
@@ -200,6 +229,7 @@ class BaseModel(models.Model):
         rows carry the source's original timestamps.
         """
         with db_transaction.atomic():
+            self._prepare_batch_number()
             self.full_clean()
             provenance_kind = kwargs.pop("provenance_kind", None)
             kind = provenance_kind or ("create" if self._state.adding else "update")
@@ -244,43 +274,27 @@ class BaseModel(models.Model):
         provenance.record_save(self, kind)
 
     # ------------------------------------------------------------------ #
-    # Soft-delete guard (mirror of DB PROTECT)
+    # Hard-delete guard (mirror of DB PROTECT)
     # ------------------------------------------------------------------ #
 
     def get_delete_blockers(self) -> List[str]:
-        """Human labels of live dependent records that must be removed first.
+        """Human labels of dependent records that must be removed first.
 
         Considers every reverse FK / one-to-one relation whose child FK
         ``on_delete`` is CASCADE/PROTECT (not SET_NULL / SET_DEFAULT) and that
-        is not declared in ``_delete_auto_relations`` or
-        ``_delete_guard_ignore_relations``. Dependents that are already
-        soft-deleted are ignored, so a parent becomes deletable once its live
-        children are removed (leaf-up). Returns ``[]`` when nothing blocks.
+        is not declared in ``_hard_delete_auto_relations`` or
+        ``_delete_guard_ignore_relations``, for this record and every row the
+        hard-delete plan would auto-collect with it. Returns ``[]`` when
+        nothing blocks.
         """
-        live_by_model: typing.Dict[typing.Any, typing.Set[int]] = {}
-        for field in self._dependent_relations():
-            child = field.related_model
-            pks = set(self._live_dependents_qs(field).values_list("pk", flat=True))
-            if pks:
-                live_by_model.setdefault(child, set()).update(pks)
-
-        blockers = []
-        for child in sorted(live_by_model, key=lambda m: m._meta.label_lower):
-            count = len(live_by_model[child])
-            label = (
-                child._meta.verbose_name
-                if count == 1
-                else child._meta.verbose_name_plural
-            )
-            blockers.append(f"{count} {label}")
-        return blockers
+        return _build_hard_delete_plan([self]).blockers
 
     def _dependent_relations(self):
         """Yield the reverse FK / one-to-one relations that represent dependents.
 
-        Skipped: auto-created many-to-many join tables (they cannot be
-        soft-deleted individually) and relations the model opted out of via
-        ``_delete_auto_relations`` / ``_delete_guard_ignore_relations``.
+        Skipped: auto-created many-to-many join tables (removed by the
+        Collector with either side) and relations the model opted out of via
+        ``_hard_delete_auto_relations`` / ``_delete_guard_ignore_relations``.
         """
         for field in self._meta.get_fields():
             if not (field.is_relation and field.auto_created):
@@ -295,7 +309,7 @@ class BaseModel(models.Model):
                 continue
             accessor = field.get_accessor_name()
             if (
-                accessor in self._delete_auto_relations
+                accessor in self._hard_delete_auto_relations
                 or accessor in self._delete_guard_ignore_relations
             ):
                 continue
@@ -309,118 +323,119 @@ class BaseModel(models.Model):
             return None
         return getattr(fwd.remote_field, "on_delete", None)
 
-    def _live_dependents_qs(self, field):
-        """Queryset of this parent's *live* children behind *field*."""
+    def _dependents_qs(self, field, using=None):
+        """Queryset of this parent's children behind *field*."""
         child = field.related_model
         fwd = getattr(field, "field", None)
+        manager = child._default_manager.using(using) if using else child._default_manager
         if fwd is None:
-            return child._default_manager.none()
-        qs = child._default_manager.filter(**{fwd.name: self})
-        if hasattr(child, "deleted_at"):
-            qs = qs.filter(deleted_at__isnull=True)
-        return qs
+            return manager.none()
+        return manager.filter(**{fwd.name: self})
 
-    def _auto_soft_delete_dependents(self) -> None:
-        """Soft-delete dependents declared in ``_delete_auto_relations``."""
-        for accessor in self._delete_auto_relations:
-            try:
-                field = self._meta.get_field(accessor)
-            except Exception:
-                # Unknown / renamed relation: skip it.
-                continue
-            if not (
-                field.is_relation
-                and field.auto_created
-                and (field.one_to_many or field.one_to_one)
-            ):
-                continue
-            for obj in list(self._live_dependents_qs(field)):
-                obj.delete()
+    def _hard_delete_plan(self, using=None):
+        """Side-effect-free deletion plan for this record (see module helper)."""
+        return _build_hard_delete_plan([self], using=using)
 
-    def _before_soft_delete(self) -> None:
-        """Hook for owned dependents the guard/reverse-relation scan cannot see.
+    def deletion_preview(self):
+        """Serialisable preview of :meth:`delete` — identical to execution.
 
-        Runs after the guard has passed and after ``_auto_soft_delete_dependents``,
-        immediately before the soft delete. The default is a no-op; concrete
-        models override it for children linked through a generic relation (e.g.
-        an :class:`~apps.app_operation.models.operation.Operation`'s ledger
-        transactions), which have no reverse FK for the guard to discover.
+        Returns blockers, every business row that would be deleted (label,
+        pk, repr), per-model counts, M2M link rows removed, counter cleanup
+        count and file paths removed on commit. Writes nothing.
         """
+        plan = self._hard_delete_plan()
+        counts: typing.Dict[str, int] = {}
+        rows = []
+        for obj in plan.deletion_set:
+            label = obj._meta.label_lower
+            counts[label] = counts.get(label, 0) + 1
+            try:
+                rep = str(obj)
+            except Exception:
+                rep = ""
+            rows.append({"label": label, "pk": str(obj.pk), "repr": rep[:255]})
+        return {
+            "blockers": list(plan.blockers),
+            "rows": rows,
+            "counts": counts,
+            "m2m_links": [{"label": label, "count": count} for label, count in plan.m2m_links],
+            "counter_rows": len(plan.counter_rows),
+            "files": list(plan.file_deletions),
+        }
+
+    def _hard_delete_restricted_message(self) -> str:
+        """Why this model cannot be deleted directly, and what to do instead."""
+        # Proxies (operation types) report their proxy name; the concrete
+        # model decides (Operation proxies must hit the grace-window branch).
+        model_name = (self._meta.concrete_model or type(self))._meta.model_name
+        if model_name == "user":
+            return _(
+                "Users cannot be deleted; deactivate instead (is_active=False)."
+            )
+        if model_name == "operation":
+            return _(
+                "Operations cannot be deleted directly; reverse it instead, "
+                "or use the grace-window hard_delete() from the creating officer."
+            )
+        if model_name == "transaction":
+            return _(
+                "Transactions cannot be deleted directly; reverse it, or remove "
+                "it via its document's safe path."
+            )
+        if model_name == "product":
+            return _(
+                "Products cannot be deleted directly; they are removed only via "
+                "their origin operation's grace-window hard_delete()."
+            )
+        if model_name == "operationattachment":
+            return _(
+                "Attachments cannot be deleted directly; remove them via their "
+                "operation's grace-window hard_delete()."
+            )
+        if isinstance(self, ReversableModel):
+            return _(
+                "%(model)s cannot be deleted directly; reverse it instead."
+                % {"model": self._meta.verbose_name or type(self).__name__}
+            )
+        return _(
+            "%(model)s cannot be deleted directly; reverse it or remove it via "
+            "its parent's safe path."
+            % {"model": self._meta.verbose_name or type(self).__name__}
+        )
 
     def delete(self, *args, **kwargs):
-        """Soft-delete this record by stamping ``deleted_at`` and re-saving.
+        """Guarded hard delete (master-data models only).
 
-        Every record is soft-deleted — nothing is ever physically removed — so
-        the audit trail stays intact and the row can be restored later by
-        clearing ``deleted_at`` and saving again. Re-saving runs the normal
-        ``full_clean()`` validation and post-save hooks.
-
-        Before deleting, a parent is guarded against still having live
-        dependents (mirroring the DB-level ``PROTECT``): deleting raises a
-        ``ValidationError`` that names what to delete (or reverse) first.
-        Dependents listed in ``_delete_auto_relations`` are soft-deleted
-        automatically instead of blocking, so a model can declare which side of
-        a circular reference may cascade. ``_before_soft_delete()`` then runs as
-        a final hook for owned children linked without a reverse FK (e.g. an
-        operation's generic transactions). Deletion is logged centrally here on
-        both channels: a warning on the project logger and a flat, greppable
-        line on the audit channel.
+        Raises ``ValidationError`` naming the correct path when the model is
+        not ``_hard_delete_allowed``, a ``ValidationError`` naming blockers
+        when dependents outside the deletion set still reference any row in
+        it, and never deletes partially: the plan, the ``hard_delete``
+        SaveLog rows and the single Collector run inside one transaction.
+        Accepts Django's ``using`` / ``keep_parents`` keyword arguments.
+        Returns the Collector's ``(count, {label: count})`` result.
         """
-        if self.pk is None or self.deleted_at:
-            # Not persisted yet, or already soft-deleted: keep the idempotent
-            # path (no guard — nothing new can be orphaned).
-            return self._perform_soft_delete(*args, **kwargs)
-
-        key = (self._meta.label_lower, self.pk)
-        with db_transaction.atomic():
-            if key in _DELETE_IN_PROGRESS:
-                # Re-entrant delete caused by the auto-delete cascade: this
-                # record is already being removed higher up the stack.
-                return None
-            _DELETE_IN_PROGRESS.add(key)
-            try:
-                blockers = self.get_delete_blockers()
-                if blockers:
-                    raise ValidationError(
-                        _(
-                            "%(model)s cannot be deleted because the following "
-                            "records still reference it; delete (or reverse) "
-                            "them first: %(dependents)s."
-                        )
-                        % {
-                            "model": self._meta.verbose_name
-                            or type(self).__name__,
-                            "dependents": ", ".join(blockers),
-                        },
-                        code="delete_blocked",
-                    )
-                self._auto_soft_delete_dependents()
-                self._before_soft_delete()
-                return self._perform_soft_delete(*args, **kwargs)
-            finally:
-                _DELETE_IN_PROGRESS.discard(key)
-
-    def _perform_soft_delete(self, *args, **kwargs):
-        """Stamp ``deleted_at``, log centrally, and re-save (the soft delete)."""
-        if not self.deleted_at:
-            self.deleted_at = timezone.now()
-
-        concrete = self._meta.concrete_model or type(self)
-        concrete_name = concrete.__name__
+        if self.pk is None:
+            raise ValidationError(_("Cannot delete a record that has not been saved."))
+        if not self._hard_delete_allowed:
+            raise ValidationError(self._hard_delete_restricted_message())
+        using = kwargs.get("using") or self._state.db
+        keep_parents = kwargs.get("keep_parents", False)
         context = self._delete_log_context()
-        deleted_at = self.deleted_at.isoformat() if self.deleted_at else ""
+        concrete = self._meta.concrete_model or type(self)
+        result = execute_guarded_hard_delete(
+            [self], using=using, keep_parents=keep_parents
+        )
+        # Success-only central audit line (shell actor = OS user).
+        import getpass
 
         logger.warning(
-            f"Deleting {concrete_name} | pk={self.pk} | "
-            f"deleted_at={deleted_at} | {context}"
+            f"Deleting {concrete.__name__} | pk={self.pk} | {context}"
         )
         audit_logger.info(
-            f"{_camel_to_snake(concrete_name)}_deleted | "
-            f"{concrete_name}:{self.pk} | user=system | "
-            f"deleted_at={deleted_at} | {context}"
+            f"{_camel_to_snake(concrete.__name__)}_deleted | "
+            f"{concrete.__name__}:{self.pk} | user={getpass.getuser()} | {context}"
         )
-
-        return self.save(*args, provenance_kind="soft_delete", **kwargs)
+        return result
 
     def _delete_log_context(self) -> str:
         """Build the flat ``key=value`` context for the central delete log.
@@ -428,7 +443,7 @@ class BaseModel(models.Model):
         Includes only the attributes from ``_DELETE_LOG_CONTEXT_FIELDS`` that
         the concrete model actually exposes and that hold a value; FK targets
         are rendered through ``str()``. Never raises — a logging helper must
-        not prevent the soft-delete itself.
+        not prevent the delete itself.
         """
         parts = []
         for attr in _DELETE_LOG_CONTEXT_FIELDS:
@@ -442,6 +457,256 @@ class BaseModel(models.Model):
                 continue
             parts.append(f"{attr}={value}")
         return " | ".join(parts)
+
+
+def _counter_cleanup_rows(instances, using=None):
+    """Product-tag counter rows owned by any Entity/ProductTemplate in *instances*."""
+    from django.contrib.contenttypes.models import ContentType
+
+    rows = []
+    seen = set()
+    for obj in instances:
+        label = obj._meta.label_lower
+        if label == "app_entity.entity":
+            qs = NumberCounter.objects.using(using).filter(
+                kind=NumberCounter.Kind.PRODUCT_TAG,
+                scope_content_type_id=ContentType.objects.get_for_model(
+                    obj.__class__, for_concrete_model=True
+                ).pk,
+                scope_id=obj.pk,
+            )
+        elif label == "app_inventory.producttemplate":
+            qs = NumberCounter.objects.using(using).filter(
+                kind=NumberCounter.Kind.PRODUCT_TAG,
+                scope_id_2=obj.pk,
+            )
+        else:
+            continue
+        for row in qs:
+            if row.pk not in seen:
+                seen.add(row.pk)
+                rows.append(row)
+    return rows
+
+
+def _file_deletion_paths(instances):
+    """Storage paths of every FileField value held by *instances*."""
+    paths = []
+    for obj in instances:
+        for field in obj._meta.concrete_fields:
+            if field.get_internal_type() != "FileField":
+                continue
+            value = getattr(obj, field.name, None)
+            if value and getattr(value, "name", None):
+                paths.append(value)
+    return paths
+
+
+def _m2m_link_counts(instances, using):
+    """Counts of auto-created M2M through rows the Collector would remove.
+
+    Computed directly off the through tables (``Collector.collect`` needs
+    homogeneous per-model batches and raises on PROTECT dependents).
+    """
+    by_through: typing.Dict[str, set] = {}
+    for obj in instances:
+        concrete = obj._meta.concrete_model
+        for field in obj._meta.get_fields():
+            if not getattr(field, "many_to_many", False):
+                continue
+            remote = getattr(field, "remote_field", None)
+            through = getattr(remote, "through", None) if remote else None
+            if through is None or not through._meta.auto_created:
+                continue
+            fk_name = None
+            for through_field in through._meta.fields:
+                target = through_field.remote_field.model if through_field.is_relation else None
+                if target is not None and target._meta.concrete_model is concrete:
+                    fk_name = through_field.name
+                    break
+            if fk_name is None:
+                continue
+            pks = (
+                through.objects.using(using)
+                .filter(**{fk_name: obj})
+                .values_list("pk", flat=True)
+            )
+            by_through.setdefault(through._meta.label_lower, set()).update(pks)
+    return sorted((label, len(pks)) for label, pks in by_through.items() if pks)
+
+
+def _build_hard_delete_plan(instances, using=None):
+    """Build the whole-set hard-delete plan for *instances* (read-only).
+
+    BFS-collects owned rows over each row's ``_hard_delete_auto_relations``,
+    then reports external dependents of *every* row in the set as blockers
+    (relations to rows inside the set do not block). Also collects product-tag
+    counter cleanup rows, M2M link counts and file paths for preview/on-commit
+    cleanup. Writes nothing.
+    """
+    using = using or DEFAULT_DB_ALIAS
+
+    def _key(obj):
+        return (obj._meta.label_lower, obj.pk)
+
+    deletion_set: list = []
+    seen: set = set()
+    queue = list(instances)
+    while queue:
+        node = queue.pop(0)
+        if node.pk is None or _key(node) in seen:
+            continue
+        seen.add(_key(node))
+        deletion_set.append(node)
+        for accessor in node._hard_delete_auto_relations:
+            try:
+                field = node._meta.get_field(accessor)
+            except Exception:
+                continue
+            if not (
+                field.is_relation
+                and field.auto_created
+                and (field.one_to_many or field.one_to_one)
+            ):
+                continue
+            for child in list(node._dependents_qs(field, using=using)):
+                if _key(child) not in seen:
+                    queue.append(child)
+
+    pks_by_label: typing.Dict[str, set] = {}
+    for obj in deletion_set:
+        pks_by_label.setdefault(obj._meta.label_lower, set()).add(obj.pk)
+
+    live_by_model: typing.Dict[typing.Any, typing.Set[int]] = {}
+    for node in deletion_set:
+        for field in node._dependent_relations():
+            child = field.related_model
+            internal = pks_by_label.get(child._meta.label_lower, set())
+            pks = set(node._dependents_qs(field, using=using).values_list("pk", flat=True))
+            pks.difference_update(internal)
+            if pks:
+                live_by_model.setdefault(child, set()).update(pks)
+
+    blockers = []
+    for child in sorted(live_by_model, key=lambda m: m._meta.label_lower):
+        count = len(live_by_model[child])
+        label = (
+            child._meta.verbose_name if count == 1 else child._meta.verbose_name_plural
+        )
+        blockers.append(f"{count} {label}")
+
+    counter_rows = _counter_cleanup_rows(deletion_set, using=using)
+    return _HardDeletePlan(
+        blockers=blockers,
+        deletion_set=deletion_set,
+        counter_rows=counter_rows,
+        # Collector.collect() raises ProtectedError on blocked sets; link
+        # counts only matter for a delete that will actually run.
+        m2m_links=(
+            [] if blockers else _m2m_link_counts(deletion_set + counter_rows, using)
+        ),
+        file_deletions=_file_deletion_paths(deletion_set),
+    )
+
+
+def record_hard_delete_rows(instances, *, actor=None, using=None):
+    """Write one ``hard_delete`` SaveLog row per business row in *instances*.
+
+    Unconditional (even when tracking is disabled) and fail-loud: callers run
+    this inside the delete transaction after every guard passes, so a failure
+    rolls the whole delete back. Records the pre-delete shape under the
+    concrete model label, reusing the request trace when one exists.
+    """
+    from apps.app_audit import context as provenance
+
+    for instance in instances:
+        provenance.record_hard_delete(instance, actor=actor, using=using)
+
+
+def execute_guarded_hard_delete(instances, using=None, keep_parents=False, *, actor=None):
+    """Execute a whole-set guarded hard delete; returns the Collector result.
+
+    Restricted models raise ``ValidationError`` naming the correct path (the
+    first restricted instance wins, nothing is deleted); blockers anywhere in
+    the set refuse the whole delete. SaveLog write failures and PROTECT
+    backstops surface as ``ValidationError`` after rollback.
+    """
+    from django.db.models.deletion import Collector, ProtectedError
+    from django.db import DEFAULT_DB_ALIAS, IntegrityError
+
+    instances = [obj for obj in instances if obj.pk is not None]
+    if not instances:
+        return (0, {})
+    using = using or instances[0]._state.db or DEFAULT_DB_ALIAS
+    for obj in instances:
+        if not getattr(obj, "_hard_delete_allowed", False):
+            raise ValidationError(obj._hard_delete_restricted_message())
+
+    with db_transaction.atomic(using=using):
+        plan = _build_hard_delete_plan(instances, using=using)
+        if plan.blockers:
+            root = instances[0]
+            raise ValidationError(
+                _(
+                    "%(model)s cannot be deleted because the following records "
+                    "still reference it; delete (or reverse) them first: "
+                    "%(dependents)s."
+                )
+                % {
+                    "model": root._meta.verbose_name or type(root).__name__,
+                    "dependents": ", ".join(plan.blockers),
+                },
+                code="delete_blocked",
+            )
+        try:
+            record_hard_delete_rows(plan.deletion_set, actor=actor, using=using)
+        except Exception as exc:
+            raise ValidationError(
+                _("Audit write failed; nothing was deleted.")
+            ) from exc
+        # Collector.collect() needs homogeneous per-model batches: delete
+        # leaf-up (reverse BFS discovery order), one model group at a time,
+        # inside this same atomic block (all-or-nothing).
+        groups: typing.Dict[str, list] = {}
+        for obj in plan.deletion_set:
+            groups.setdefault(obj._meta.label_lower, []).append(obj)
+        total = 0
+        per_model: typing.Dict[str, int] = {}
+        try:
+            for objs in reversed(list(groups.values())):
+                collector = Collector(using=using)
+                collector.collect(objs, keep_parents=keep_parents)
+                count, label_counts = collector.delete()
+                total += count
+                for label, n in label_counts.items():
+                    per_model[label] = per_model.get(label, 0) + n
+            if plan.counter_rows:
+                collector = Collector(using=using)
+                collector.collect(plan.counter_rows, keep_parents=keep_parents)
+                count, label_counts = collector.delete()
+                total += count
+                for label, n in label_counts.items():
+                    per_model[label] = per_model.get(label, 0) + n
+        except (ProtectedError, IntegrityError) as exc:
+            raise ValidationError(
+                _(
+                    "Cannot delete: protected dependents still reference the "
+                    "record(s) to be deleted."
+                )
+            ) from exc
+        result = (total, per_model)
+        for file_value in plan.file_deletions:
+            def _delete_file(value=file_value):
+                try:
+                    value.storage.delete(value.name)
+                except Exception:
+                    logger.warning(
+                        "Failed to delete file after hard delete | file=%s",
+                        getattr(value, "name", ""),
+                    )
+
+            db_transaction.on_commit(_delete_file, using=using)
+        return result
 
 
 class ReversableModel(HasRelatedTransactions, BaseModel):
@@ -517,11 +782,10 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
             name = field.name
 
             # Timestamps are per-record: a reversal is a new record and must
-            # get its own created_at / updated_at (and never clone a
-            # deleted_at — a live record's is always None, but the skip keeps
-            # the contract explicit). The former auto_now flags used to mask
-            # this clone; the fields are plain now, so the skip is required.
-            if name in {"created_at", "updated_at", "deleted_at"}:
+            # get its own created_at / updated_at. The former auto_now flags
+            # used to mask this clone; the fields are plain now, so the skip
+            # is required.
+            if name in {"created_at", "updated_at"}:
                 continue
 
             if name in overwrite:
@@ -594,7 +858,6 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
 
         if hasattr(self, "adjustments"):
             adjs = self.adjustments.filter(  # type: ignore
-                deleted_at__isnull=True,
                 reversed_by__isnull=True,
             ).all()
             if len(adjs) > 0:
@@ -636,37 +899,36 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
 # -----------------------------
 # User
 # -----------------------------
-class ActiveUserManager(UserManager):
-    """Default user manager: live (non-soft-deleted) users only.
+class SafeUserManager(UserManager):
+    """User manager keeping the project's ``SafeQuerySet`` bulk-write guards.
 
-    Every user-facing lookup goes through ``objects`` — ``authenticate()``,
-    ``login_required``, the admin, ``createsuperuser`` — so a soft-deleted
-    user can no longer authenticate, matching the project's soft-delete
-    policy (deleted records are invisible unless looked up through
-    ``all_objects``). Querysets carry the project's ``SafeQuerySet`` guards.
+    ``UserManager`` methods (``create_user``, ``create_superuser``,
+    ``get_by_natural_key``) are preserved; only the queryset type carries the
+    guards, so user rows cannot be changed through unvalidated bulk writes.
+    Deactivated users (``is_active=False``) cannot authenticate — Django
+    already enforces that; users are never deleted.
     """
 
     def get_queryset(self):
-        return SafeQuerySet(self.model, using=self._db).filter(deleted_at__isnull=True)
+        return SafeQuerySet(self.model, using=self._db)
+
+
+# Historical migrations serialize the user manager by this path; keep the
+# alias so old migration files still load (state rendering only).
+ActiveUserManager = SafeUserManager
 
 
 class User(AbstractUser, BaseModel):
     """Custom user model: ``AbstractUser`` plus the ``BaseModel`` machinery.
 
-    - ``objects`` (the default manager) sees only live users; a soft-deleted
-      user can no longer authenticate.
-    - ``all_objects`` sees every row, soft-deleted included.
+    - ``objects`` is the default manager with the ``SafeQuerySet`` guards.
     - ``save()`` runs ``full_clean()``, stamps ``created_at``/``updated_at``
       and journals the write like every other record.
-
-    ``username`` keeps ``AbstractUser``'s ``unique=True`` (Django's
-    ``auth.E003`` requires the ``USERNAME_FIELD`` to be unique): a
-    soft-deleted username stays reserved — rename a deleted user before
-    reusing its name.
+    - Users are never deleted (``_hard_delete_allowed`` stays ``False``);
+      deactivate with ``is_active=False`` instead.
     """
 
-    objects = ActiveUserManager()
-    all_objects = UserManager()
+    objects = SafeUserManager()
 
     @property
     def can_write(self) -> bool:
@@ -688,3 +950,56 @@ class User(AbstractUser, BaseModel):
         db_table = "app_base_user"
         verbose_name = _("user")
         verbose_name_plural = _("users")
+
+
+# -----------------------------
+# Persistent batch/tag counters
+# -----------------------------
+class NumberCounter(models.Model):
+    """Persistent next-value counter for one batch/tag scope.
+
+    Deliberately a plain ``Model`` (not ``BaseModel``): allocation must not
+    journal a SaveLog or run ``full_clean`` per number. Scopes are generic
+    (content type + ids, no FK to the scope document — the documented
+    exception to the PROTECT convention) because scopes span models and a
+    counter must outlive the rows it counted. ``scope_id_2`` is non-null with
+    sentinel ``0`` so the unique constraint enforces on SQLite. Counter rows
+    are internal cleanup rows: excluded from replay bundles and ``compare``,
+    but included in the backup ``fingerprint`` (persistent state), and deleted
+    with their scope document — never journaled as hard-delete SaveLog rows.
+    Allocation lives in :mod:`apps.app_base.counters`.
+    """
+
+    class Kind(models.TextChoices):
+        TRANSACTION_BATCH = "transaction_batch", _("Transaction batch")
+        ADJUSTMENT_BATCH = "adjustment_batch", _("Adjustment batch")
+        ITEM_ADJUSTMENT_LINE_BATCH = "item_adjustment_line_batch", _("Item adjustment line batch")
+        INVOICE_ITEM_BATCH = "invoice_item_batch", _("Invoice item batch")
+        MOVEMENT_GROUP = "movement_group", _("Movement group")
+        CAPITAL_VALUATION_BATCH = "capital_valuation_batch", _("Capital valuation batch")
+        EXPENSE_LINE_BATCH = "expense_line_batch", _("Expense line batch")
+        PRODUCT_TAG = "product_tag", _("Product tag")
+
+    scope_content_type = models.ForeignKey(
+        "contenttypes.ContentType",
+        on_delete=models.PROTECT,
+        related_name="number_counters",
+        verbose_name=_("scope content type"),
+    )
+    scope_id = models.BigIntegerField(_("scope id"))
+    scope_id_2 = models.BigIntegerField(_("scope id 2"), default=0)
+    kind = models.CharField(_("kind"), max_length=40, choices=Kind.choices)
+    next_value = models.PositiveBigIntegerField(_("next value"), default=1)
+
+    class Meta:
+        verbose_name = _("number counter")
+        verbose_name_plural = _("number counters")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["scope_content_type", "scope_id", "scope_id_2", "kind"],
+                name="unique_number_counter_scope",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.kind} scope={self.scope_content_type_id}:{self.scope_id}/{self.scope_id_2} next={self.next_value}"

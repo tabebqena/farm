@@ -1,8 +1,10 @@
 """Custom querysets and managers for operations.
 
 Provides :class:`OperationQuerySet` (which blocks bulk ``update`` /
-``bulk_create`` so operations only change through validated saves) together with
-the default and all-objects managers used by :class:`Operation`.
+``bulk_create`` so operations only change through validated saves) together
+with the default manager used by :class:`Operation`. ``delete()`` runs the
+whole-set guarded hard-delete planner, which always refuses operations
+(they are reversal-only, plus the grace-window ``hard_delete`` path).
 """
 
 from django.db import models
@@ -12,9 +14,10 @@ from django.utils.translation import gettext_lazy as _
 class OperationQuerySet(models.QuerySet):
     """QuerySet that blocks bulk writes and can re-cast rows to proxies.
 
-    Bulk ``update`` / ``bulk_create`` raise; ``delete`` soft-deletes each row
-    individually (no bulk hard delete); :meth:`cast` re-types each result into
-    its operation proxy subclass.
+    Bulk ``update`` / ``bulk_create`` raise; ``delete`` delegates to the
+    guarded hard-delete planner (operations are restricted, so it raises
+    naming reversal / grace Undo and deletes nothing); :meth:`cast` re-types
+    each result into its operation proxy subclass.
     """
 
     def update(self, **kwargs):
@@ -30,17 +33,15 @@ class OperationQuerySet(models.QuerySet):
         )
 
     def delete(self):
-        """Soft-delete every operation in the queryset, one row at a time.
+        """Guarded delete attempt for every operation in the queryset.
 
-        No bulk hard delete: each operation is individually soft-deleted so the
-        operation ``delete()`` hooks and validation still run. Returns the
-        Django-style ``(count, {model_label: count})`` tuple.
+        Operations are not ``_hard_delete_allowed``, so this raises the
+        restricted-path ``ValidationError`` with nothing deleted. Returns the
+        Django-style ``(count, {model_label: count})`` tuple when it runs.
         """
-        count = 0
-        for obj in self:
-            obj.delete()
-            count += 1
-        return count, {self.model._meta.label: count}
+        from apps.app_base.models import execute_guarded_hard_delete
+
+        return execute_guarded_hard_delete(list(self), using=self.db)
 
     def cast(self):
         """
@@ -59,13 +60,11 @@ class OperationQuerySet(models.QuerySet):
 
 
 class OperationManager(models.Manager):
-    """Default manager: non-soft-deleted operations, with proxy casting."""
+    """Default manager for operations, with proxy casting."""
 
     def get_queryset(self):
-        """Return non-soft-deleted operations only."""
-        return OperationQuerySet(self.model, using=self._db).filter(
-            deleted_at__isnull=True
-        )
+        """Return all operations."""
+        return OperationQuerySet(self.model, using=self._db)
 
     def cast(self, instance):
         """Cast a single Operation instance to its proxy subclass."""
@@ -75,11 +74,3 @@ class OperationManager(models.Manager):
         if proxy_cls:
             instance.__class__ = proxy_cls
         return instance
-
-
-class AllOperationManager(models.Manager):
-    """Manager that includes soft-deleted records."""
-
-    def get_queryset(self):
-        """Return all operations, including soft-deleted ones."""
-        return OperationQuerySet(self.model, using=self._db)

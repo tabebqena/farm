@@ -103,7 +103,41 @@ chmod u+rw "$WORK/db.sqlite3"
 # --------------------------------------------------------------------------- #
 # Verify
 # --------------------------------------------------------------------------- #
+tombstone_warn() {
+  # Pre-removal backups still carry deleted_at columns. Restoring one under
+  # the current (hard-delete) code resurrects tombstones when the entrypoint
+  # migrates, so warn loudly (per-table counts) — purge with the old code
+  # first. Warning only: never blocks a restore.
+  python3 - "$1" <<'PY' || true
+import sqlite3, sys
+try:
+    con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+    tables = [r[0] for r in con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+    found = []
+    for table in tables:
+        cols = [r[1] for r in con.execute(f"PRAGMA table_info('{table}')")]
+        if "deleted_at" in cols:
+            n = con.execute(
+                f'SELECT COUNT(*) FROM "{table}" WHERE deleted_at IS NOT NULL'
+            ).fetchone()[0]
+            if n:
+                found.append((table, n))
+except sqlite3.Error:
+    found = []
+if found:
+    print("!! WARNING: this backup predates the soft-delete removal and still "
+          "has deleted_at tombstones:", file=sys.stderr)
+    for table, n in found:
+        print(f"!!   {table}: {n} soft-deleted row(s)", file=sys.stderr)
+    print("!! Purge them with the old code (manage.py clean) before restoring "
+          "under the current code, or they will resurrect on migrate.",
+          file=sys.stderr)
+PY
+}
+
 verify_db() {
+  tombstone_warn "$1"
   python3 - "$1" <<'PY'
 import sqlite3, sys
 try:
@@ -126,6 +160,7 @@ fi
 
 if [ "$CHECK_ONLY" = 1 ]; then
   command -v python3 >/dev/null 2>&1 || fail "python3 is required for --check"
+  tombstone_warn "$WORK/db.sqlite3"
   echo ">> verifying $WORK/db.sqlite3"
   if ! python3 - "$WORK/db.sqlite3" <<'PY'
 import sqlite3, sys

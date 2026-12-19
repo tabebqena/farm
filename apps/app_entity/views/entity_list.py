@@ -1,7 +1,7 @@
 """Entity list view.
 
 :class:`EntityListView` renders the searchable, filterable list of entities
-(filtering by type, deletion state, activation and name search).
+(filtering by type, activation and name search).
 """
 
 from django.shortcuts import render
@@ -19,19 +19,15 @@ class EntityListView(View):
     def get(self, request, *args, **kwargs):
         """Render the filtered, searchable list of entities."""
         logger.debug(f"Building entity list query | user={request.user.username}")
-        # Start from all_objects so the "deleted" / "all" deletion filters below
-        # can actually see soft-deleted rows (objects hides them).
-        queryset = Entity.all_objects
+        queryset = Entity.objects
 
         # Get Filter Params
         type_f = request.GET.get("type", "all")
-        del_f = request.GET.get("deletion", "undeleted")
         act_f = request.GET.get("activation", "active")
         query = request.GET.get("q")
 
         filters_applied = {
             "type": type_f,
-            "deletion": del_f,
             "activation": act_f,
             "search": query or "none",
         }
@@ -46,12 +42,6 @@ class EntityListView(View):
             queryset = queryset.filter(entity_type__in=_VIRTUAL_TYPES)
         else:
             queryset = queryset.exclude(entity_type__in=_VIRTUAL_TYPES)
-
-        # Filter by Deletion
-        if del_f == "deleted":
-            queryset = queryset.filter(deleted_at__isnull=False)
-        elif del_f == "undeleted":
-            queryset = queryset.filter(deleted_at__isnull=True)
 
         # Filter by Activation
         if act_f == "active":
@@ -69,7 +59,6 @@ class EntityListView(View):
         context = {
             "entities": queryset,
             "type_filter": type_f,
-            "deletion_filter": del_f,
             "activation_filter": act_f,
             "search_query": query,
         }

@@ -8,14 +8,14 @@ stored code plus a label appendix, and money is formatted with the project's
 currency symbol.
 
 The document is meant for a human/LLM reader, not for restoring the database:
-soft-deleted rows are skipped by default, audit rows are skipped by default,
+audit rows are skipped by default,
 and credentials (password hashes, session payloads) are never written.
 
 Examples::
 
     manage.py export_markdown
     manage.py export_markdown -o exports/farm-database.md
-    manage.py export_markdown --include-audit --include-deleted
+    manage.py export_markdown --include-audit
     manage.py export_markdown --stdout > farm-database.md
 """
 
@@ -247,11 +247,9 @@ def _doc_first_paragraph(obj: Any) -> str:
     return _clean_text(text)
 
 
-def _manager(model, *, include_deleted: bool):
-    """The project manager that hides, or includes, soft-deleted rows."""
-    if include_deleted:
-        return getattr(model, "all_objects", model._base_manager)
-    return getattr(model, "objects", model._default_manager)
+def _manager(model):
+    """The model's default project manager (every row is live)."""
+    return getattr(model, "objects", model._base_manager)
 
 
 def _app_models(app_config) -> list[Model]:
@@ -311,11 +309,6 @@ class Command(BaseCommand):
             help="Write the document to stdout instead of a file.",
         )
         parser.add_argument(
-            "--include-deleted",
-            action="store_true",
-            help="Include soft-deleted rows (marked by their deleted_at value).",
-        )
-        parser.add_argument(
             "--include-system",
             action="store_true",
             help="Include framework rows (users are always included).",
@@ -344,7 +337,6 @@ class Command(BaseCommand):
     # Document assembly
     # ------------------------------------------------------------------ #
     def handle(self, *args, **options):
-        self.include_deleted = options["include_deleted"]
         self.include_system = options["include_system"]
         self.include_audit = options["include_audit"]
         self.max_rows = max(0, options["max_rows"])
@@ -459,16 +451,6 @@ class Command(BaseCommand):
             "- IDs are stable inside this export but are not meaningful business numbers.",
             "",
         ]
-        if not self.include_deleted:
-            lines.append(
-                "- Soft-deleted rows (records with a `deleted_at` timestamp) are "
-                "excluded. Use `--include-deleted` to include them."
-            )
-        else:
-            lines.append(
-                "- Soft-deleted rows are included and are recognisable by a "
-                "non-empty `deleted_at` column."
-            )
         if not self.include_audit:
             lines.append(
                 "- The audit trail (`ActionTrace`, `SaveLog`) is excluded because it "
@@ -534,11 +516,10 @@ class Command(BaseCommand):
     def model_counts(self, model) -> tuple[int, int]:
         """``(rows that will be exported, live rows)`` — 0s if the table is absent."""
         try:
-            live = _manager(model, include_deleted=False).count()
-            total = _manager(model, include_deleted=True).count()
+            live = _manager(model).count()
         except Exception:
             return 0, 0
-        shown = total if self.include_deleted else live
+        shown = live
         if self.max_rows:
             shown = min(shown, self.max_rows)
         return shown, live
@@ -744,9 +725,6 @@ class Command(BaseCommand):
             "  project unless a `Stakeholder` row says so.",
             "- A reversal does not delete history: both the original and the mirror",
             "  row are present, linked by `reversal_of`.",
-            "- Soft-deleted rows are omitted unless the export was run with",
-            "  `--include-deleted`; then they are marked by a non-empty",
-            "  `deleted_at`.",
             "- Amounts are in the currency stated at the top; there are no",
             "  multi-currency columns.",
             "",
@@ -863,8 +841,6 @@ class Command(BaseCommand):
         for field in fields:
             if transaction and field.name in {"content_type", "object_id"}:
                 continue
-            if not self.include_deleted and field.name == "deleted_at":
-                continue
             columns.append(
                 (
                     field.name,
@@ -924,16 +900,12 @@ class Command(BaseCommand):
         notes = [f"{shown:,} row(s)."]
         if self.max_rows and live > self.max_rows:
             notes.append(f"Showing the first {self.max_rows:,} of {live:,} live rows.")
-        if self.include_deleted:
-            deleted = _manager(model, include_deleted=True).count() - live
-            if deleted:
-                notes.append(f"{deleted:,} soft-deleted row(s) are included.")
         lines += ["", " ".join(notes), ""]
         return lines
 
     def model_queryset(self, model):
         """Rows for *model*, with FK/M2M prefetching to keep rendering cheap."""
-        queryset = _manager(model, include_deleted=self.include_deleted).order_by("pk")
+        queryset = _manager(model).order_by("pk")
         fk_names = [f.name for f in model._meta.concrete_fields if f.is_relation]
         if fk_names:
             queryset = queryset.select_related(*fk_names)
@@ -984,7 +956,6 @@ class Command(BaseCommand):
 
 def build_markdown_document(
     *,
-    include_deleted: bool = False,
     include_system: bool = False,
     include_audit: bool = False,
     max_rows: int = 0,
@@ -995,7 +966,6 @@ def build_markdown_document(
     Arguments mirror the management-command switches.
     """
     command = Command()
-    command.include_deleted = include_deleted
     command.include_system = include_system
     command.include_audit = include_audit
     command.max_rows = max(0, max_rows)

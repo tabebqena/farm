@@ -61,13 +61,15 @@ def _covers_user_state(trace: ActionTrace) -> bool:
 
 
 def _missing_saves(trace: ActionTrace) -> list[str]:
-    """Rows the trace saved that no longer exist, even as soft-deleted.
+    """Rows the trace saved that no longer exist.
 
     ``Operation.hard_delete()`` (the grace-window undo) removes a fresh
-    operation and its dependents through Django's collector, which bypasses the
-    journal entirely. The trace and its ``SaveLog`` rows survive, so without
-    this check a replay would try to reproduce an action whose effects were
-    deliberately erased — and every later balance check would drift.
+    operation and its dependents through Django's collector. Its Undo trace
+    now carries ``hard_delete`` SaveLog rows, which are expected to point at
+    missing rows and are not counted separately — the trace is skipped because
+    its creation saves are missing (its effects were deliberately erased), so
+    without this check a replay would try to reproduce them and every later
+    balance check would drift.
 
     User-model saves are skipped: their rows are carried by the bundle's
     ``users`` section (and the deprecated ``auth.user`` alias Django registers
@@ -114,11 +116,10 @@ def _read_version() -> str:
 def build_users(usernames: set[str], *, include_password_hashes: bool) -> list[dict]:
     """Serialize the requested users, optionally including password hashes.
 
-    Reads through the default manager (``objects``), so soft-deleted users are
-    excluded by design — deleted users must not resurrect in a replay. Under
-    the custom user model (``app_base.User``) the audit timestamps are carried
-    too, so a replayed database keeps the source users' ``created_at`` /
-    ``updated_at`` (``deleted_at`` is always ``None`` here).
+    Reads through the default manager (``objects``). Under the custom user
+    model (``app_base.User``) the audit timestamps are carried too, so a
+    replayed database keeps the source users' ``created_at`` / ``updated_at``.
+    Users are never deleted (deactivation only), so none are excluded here.
     """
     user_model = get_user_model()
     rows = []
@@ -170,7 +171,11 @@ def build_seed() -> dict:
     """
     labels = seeded_labels()
     rows: dict[tuple[str, tuple], dict] = {}
-    queryset = SaveLog.objects.filter(trace__isnull=True).order_by("pk")
+    queryset = (
+        SaveLog.objects.filter(trace__isnull=True)
+        .exclude(kind__in=("hard_delete", "soft_delete"))
+        .order_by("pk")
+    )
     for log in queryset.iterator():
         label = _label(log.app_label, log.model)
         if label not in labels:
@@ -197,7 +202,7 @@ def build_seed() -> dict:
             continue
         if live is None:
             continue
-        for name in ("created_at", "updated_at", "deleted_at"):
+        for name in ("created_at", "updated_at"):
             value = getattr(live, name, None)
             row[name] = value.isoformat() if value else None
 
@@ -224,7 +229,6 @@ def _save_entry(log: SaveLog) -> dict:
         # are the last save's — exactly what the replayed row converges to.
         "created_at": shape.get("created_at"),
         "updated_at": shape.get("updated_at"),
-        "deleted_at": shape.get("deleted_at"),
     }
 
 

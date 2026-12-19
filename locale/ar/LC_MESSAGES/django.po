@@ -9399,3 +9399,117 @@ msgstr "تعذر تحميل العناصر. يرجى المحاولة مرة أ�
 #: apps/app_operation/templates/app_operation/snippets/detail/items_modal_body.html:75
 msgid "No expense lines."
 msgstr "لا توجد بنود مصروفات."
+
+msgid "Hard delete"
+msgstr "حذف نهائي"
+
+msgid "scope id"
+msgstr "معرّف النطاق"
+
+msgid "scope id 2"
+msgstr "معرّف النطاق 2"
+
+msgid "next value"
+msgstr "القيمة التالية"
+
+msgid "number counter"
+msgstr "عدّاد الأرقام"
+
+msgid "number counters"
+msgstr "عدّادات الأرقام"
+
+msgid "scope content type"
+msgstr "نوع محتوى النطاق"
+
+msgid "Transaction batch"
+msgstr "دفعة المعاملات"
+
+msgid "Adjustment batch"
+msgstr "دفعة التسويات"
+
+msgid "Item adjustment line batch"
+msgstr "دفعة بنود تسوية الفواتير"
+
+msgid "Invoice item batch"
+msgstr "دفعة بنود الفاتورة"
+
+msgid "Movement group"
+msgstr "مجموعة الحركة"
+
+msgid "Capital valuation batch"
+msgstr "دفعة التقييمات الرأسمالية"
+
+msgid "Expense line batch"
+msgstr "دفعة بنود المصروفات"
+
+msgid "Product tag"
+msgstr "وسم المنتج"
+
+msgid "origin operation"
+msgstr "العملية الأصلية"
+
+msgid "Users cannot be deleted; deactivate instead (is_active=False)."
+msgstr "لا يمكن حذف المستخدمين؛ قم بتعطيلهم بدلاً من ذلك (is_active=False)."
+
+msgid "Operations cannot be deleted directly; reverse it instead, or use the grace-window hard_delete() from the creating officer."
+msgstr "لا يمكن حذف العمليات مباشرة؛ اعكسها بدلاً من ذلك، أو استخدم الحذف النهائي ضمن نافذة السماح من الضابط المنشئ."
+
+msgid "Transactions cannot be deleted directly; reverse it, or remove it via its document's safe path."
+msgstr "لا يمكن حذف المعاملات مباشرة؛ اعكسها، أو أزلها عبر المسار الآمن لمستندها."
+
+msgid "Products cannot be deleted directly; they are removed only via their origin operation's grace-window hard_delete()."
+msgstr "لا يمكن حذف المنتجات مباشرة؛ تُزال فقط عبر الحذف النهائي لعملية المنشأ ضمن نافذة السماح."
+
+msgid "Attachments cannot be deleted directly; remove them via their operation's grace-window hard_delete()."
+msgstr "لا يمكن حذف المرفقات مباشرة؛ أزلها عبر الحذف النهائي لعملية المنشأ ضمن نافذة السماح."
+
+msgid "Cannot delete a record that has not been saved."
+msgstr "لا يمكن حذف سجل لم يُحفظ بعد."
+
+msgid "Audit write failed; nothing was deleted."
+msgstr "فشل كتابة سجل التدقيق؛ لم يُحذف شيء."
+
+msgid "Cannot delete: protected dependents still reference the record(s) to be deleted."
+msgstr "لا يمكن الحذف: ما تزال كائنات محمية تشير إلى السجل (السجلات) المراد حذفها."
+
+msgid "moved by another operation"
+msgstr "نُقل بعملية أخرى"
+
+msgid "has medical records"
+msgstr "لديه سجلات طبية"
+
+msgid "has capital valuations"
+msgstr "لديه تقييمات رأسمالية"
+
+msgid "has offspring"
+msgstr "لديه ذرية"
+
+msgid "linked to invoice items of another operation"
+msgstr "مرتبط ببنود فواتير لعملية أخرى"
+
+msgid "Cannot delete: product %(product)s has later activity (%(reasons)s)."
+msgstr "لا يمكن الحذف: المنتج %(product)s لديه نشاط لاحق (%(reasons)s)."
+
+msgid "Attached files will be deleted:"
+msgstr "سيتم حذف الملفات المرفقة:"
+
+msgid "Count"
+msgstr "العدد"
+
+msgid "Delete operation (undo)"
+msgstr "حذف العملية (تراجع)"
+
+msgid "Delete permanently"
+msgstr "حذف نهائي"
+
+msgid "Permanently deleting this operation cannot be undone. The rows below will be removed:"
+msgstr "لا يمكن التراجع عن حذف هذه العملية نهائيًا. ستتم إزالة الصفوف أدناه:"
+
+msgid "This operation cannot be deleted:"
+msgstr "لا يمكن حذف هذه العملية:"
+
+msgid "Will remain:"
+msgstr "سيبقى:"
+
+msgid "links"
+msgstr "روابط"

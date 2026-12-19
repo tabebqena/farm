@@ -35,7 +35,6 @@ class WrittenOffMixin:
         return self.settlements.filter(
             reversal_of__isnull=True,
             reversed_by__isnull=True,
-            deleted_at__isnull=True,
         )
 
     def _validate_no_active_settlements(self):

@@ -248,5 +248,4 @@ class NoteViewTests(TestCase):
         self.login()
         response = self.client.post(f"/notes/{note.pk}/delete/")
         self.assertEqual(response.status_code, 404)
-        note.refresh_from_db()
-        self.assertIsNone(note.deleted_at)
+        self.assertTrue(Note.objects.filter(pk=note.pk).exists())

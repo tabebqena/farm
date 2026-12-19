@@ -189,7 +189,6 @@ def _effective_amount_annotation():
     active_adjustments = Q(
         adjustments__reversed_by__isnull=True,
         adjustments__reversal_of__isnull=True,
-        adjustments__deleted_at__isnull=True,
     )
     increases = Coalesce(
         Sum(
@@ -327,8 +326,8 @@ def available_counterparty_choices(queryset, entity=None):
     remaining ids are exactly the "other sides" a user can filter by. The
     returned choices are ``{"id", "label"}`` dicts ordered by label.
 
-    ``all_objects`` is used deliberately: a soft-deleted counterparty still
-    owns live operations in the list, so it must stay selectable.
+    A counterparty with live operations cannot have been hard-deleted (the
+    delete guard blocks it), so every id here resolves in ``objects``.
     """
     from apps.app_entity.models import Entity
 
@@ -340,7 +339,7 @@ def available_counterparty_choices(queryset, entity=None):
     choices = sorted(
         (
             {"id": counterparty.pk, "label": str(counterparty)}
-            for counterparty in Entity.all_objects.filter(
+            for counterparty in Entity.objects.filter(
                 pk__in=counterparty_ids
             )
         ),

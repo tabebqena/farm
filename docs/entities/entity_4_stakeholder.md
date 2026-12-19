@@ -23,7 +23,7 @@
 | Immutable fields | `parent`, `target`, `role` (via `_immutable_fields`) | |
 | Defaults | `active=True` | |
 | Admin | `StakeholderClass` (registered `Stakeholder`) — admin-only delete | |
-| Soft-delete | auto-deleted when either party is deleted (via `Entity._delete_auto_relations` → `stakeholders`/`memberships`) | |
+| Hard delete | auto-deleted when either party is deleted (via `Entity._delete_auto_relations` → `stakeholders`/`memberships`) | |
 | Add views | `AddVendorView` (`project/<pk>/add-vendor/`) · `AddClientView` (`…/add-client/`) · `AddWorkerView` (`…/add-worker/`) · `AddShareholderView` (`…/add-shareholder/`) | |
 | Edit view | `EditStakeholderView` (`stakeholder/<int:pk>/edit/` → `edit_stakeholder`) | |
 | Template | `app_entity/stakeholder_form.html` (shared add/edit) | |
@@ -39,7 +39,7 @@
 | `Stakeholder` model + `StakeholderRole` choices + `clean()` party/role rules | |
 | Immutability of `parent`/`target`/`role` | `_immutable_fields` on `Stakeholder` |
 | Live audit on save | `Stakeholder.save()` |
-| Party deletability (auto soft-delete both directions) | `Entity._delete_auto_relations` (`stakeholders`, `memberships`) |
+| Party deletability (auto hard delete both directions) | `Entity._delete_auto_relations` (`stakeholders`, `memberships`) |
 
 ### 2.2 View / UI layer
 
@@ -82,8 +82,8 @@
   - `parent` must be person/project (`"The parent party should be a project or person entity."`).
   - `target` must be person/project (`"The target party should be a project or person entity."`).
   - A **project** `target` may not carry the `worker` or `shareholder` role (`"The target party (project) can't be assigned as a worker or a shareholder."`).
-- The default `active=True` matters: operations only accept **active** stakeholder links, and the add flow creates links active by default. There is no hard delete UI — a link is deactivated (`active=False`) or soft-deleted through the admin/auto-delete path.
-- Because both parties hold PROTECT FKs to `Entity`, `Entity._delete_auto_relations` lists `stakeholders` (parent side) **and** `memberships` (target side), so deleting an entity auto soft-deletes its links — which is what makes mutually-linked person↔project entities deletable.
+- The default `active=True` matters: operations only accept **active** stakeholder links, and the add flow creates links active by default. There is no hard delete UI — a link is deactivated (`active=False`) or hard deleted through the admin/auto-delete path.
+- Because both parties hold PROTECT FKs to `Entity`, `Entity._delete_auto_relations` lists `stakeholders` (parent side) **and** `memberships` (target side), so deleting an entity auto hard deletes its links — which is what makes mutually-linked person↔project entities deletable.
 
 ---
 
@@ -195,7 +195,7 @@ The operation specs pin each consumer branch (e.g. Purchase `VC4`, Worker Advanc
 | POST idempotent | `AddStakeholderViewTest.test_post_duplicate_does_not_create_second_row` | SA8 |
 | POST validation | `AddStakeholderViewTest.test_post_non_person_worker_rerenders_with_error` · `test_post_non_vendor_target_rerenders_with_error` | SA3, SA4 |
 | POST guards | `AddStakeholderViewTest.test_post_non_internal_parent_returns_404` · `test_post_missing_target_returns_404` | SA1, SA2 |
-| Auto-delete / circular | `CircularStakeholderTests.test_mutually_linked_entities_are_deletable` | §3 soft-delete invariant |
+| Auto-delete / circular | `CircularStakeholderTests.test_mutually_linked_entities_are_deletable` | §3 hard delete invariant |
 | Detail list | `EntityDetailViewTest.test_entity_detail_with_stakeholders` | §7 |
 | Operation consumers | purchase/sale/worker-advance/funding create suites (see `docs/operations`) | §6 |
 

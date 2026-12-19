@@ -4,11 +4,15 @@
 their own operation within the configured grace window (see
 ``settings.OPERATION_DELETE_GRACE_HOURS`` and
 :meth:`apps.app_operation.models.operation.Operation.hard_delete`).
+
+``GET`` renders a confirm page listing every row the shared delete plan will
+remove (enforcing the same staff/creator/window eligibility as ``POST``);
+``POST`` re-runs the full plan and deletes only if it still passes.
 """
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 from django.views import View
 
@@ -19,6 +23,44 @@ from farm.shortcuts import get_object_or_404
 
 class OperationHardDeleteView(View):
     """Hard-delete an operation inside the grace window (undo a fresh mistake)."""
+
+    def _get_operation(self, kwargs):
+        operation = get_object_or_404(
+            Operation,
+            pk=kwargs["pk"],
+            error_message="Operation not found or has been deleted.",
+        )
+        return Operation.objects.cast(operation)
+
+    def get(self, request, *args, **kwargs):
+        """Confirm page: eligibility first, then the full deletion preview."""
+        operation = self._get_operation(kwargs)
+        eligibility = operation._hard_delete_eligibility_error(request.user)
+        if eligibility:
+            # Non-eligible users never see the preview/confirm page.
+            return render(
+                request,
+                "app_operation/operation_hard_delete_confirm.html",
+                {
+                    "operation": operation,
+                    "preview": None,
+                    "eligibility_error": eligibility,
+                    "blockers": [],
+                    "can_delete": False,
+                },
+            )
+        preview = operation.hard_delete_preview(officer=request.user)
+        return render(
+            request,
+            "app_operation/operation_hard_delete_confirm.html",
+            {
+                "operation": operation,
+                "preview": preview,
+                "eligibility_error": None,
+                "blockers": preview["blockers"],
+                "can_delete": not preview["blockers"],
+            },
+        )
 
     def post(self, request, *args, **kwargs):
         """Attempt the hard delete and redirect accordingly."""

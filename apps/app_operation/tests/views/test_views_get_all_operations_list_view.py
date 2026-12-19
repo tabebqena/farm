@@ -274,9 +274,9 @@ class AllOperationsListViewTest(TestCase):
         for item in response.context["operations"]:
             self.assertNotIn("day_balance", item)
 
-    def test_excludes_soft_deleted_operations(self):
-        """Soft-deleted operations stay out of the global list."""
-        self.bob_op.delete()
+    def test_excludes_hard_deleted_operations(self):
+        """Hard-deleted operations stay out of the global list (grace Undo)."""
+        self.bob_op.hard_delete(officer=self.officer)
 
         response = self.client.get(reverse("all_operations_list_view"))
 

@@ -54,7 +54,7 @@ class EntityListCombinedFiltersTest(TestCase):
         self.client.login(username="officer_combined", password="testpass")
         response = self.client.get(
             reverse("entity_list"),
-            {"type": "person", "deletion": "undeleted", "activation": "active", "q": "Vendor"},
+            {"type": "person", "activation": "active", "q": "Vendor"},
         )
 
         self.assertEqual(response.status_code, 200)

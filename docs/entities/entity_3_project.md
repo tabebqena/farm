@@ -8,7 +8,7 @@
 > **Primary source of contract.** This document is the authoritative contract for the **Project** entity (`Entity` with `entity_type=PROJECT`): the edit view (`ProjectEditView` / `ProjectForm`) and the create-only **7-step setup wizard** (`project_setup_wizard_view`) that defers creation to a session draft and commits atomically on the Summary step.
 > Every clause below names its implementing code (model → form/wizard → view) and its pinning test — as plain names, never links, so renames do not break the spec.
 > Where code and spec disagree, the spec states the *intended* behavior — fix the code, not the spec.
-> Project reuses the shared Entity foundation (type/immutability/name-uniqueness/soft-delete/period-sync) — see the [Entity lifecycle](entity_1_lifecycle.md) contract. Stakeholder links are specified in the [Stakeholder](entity_4_stakeholder.md) contract; category relations in the [Financial Categories](entity_6_financial_categories.md) contract.
+> Project reuses the shared Entity foundation (type/immutability/name-uniqueness/hard delete/period-sync) — see the [Entity lifecycle](entity_1_lifecycle.md) contract. Stakeholder links are specified in the [Stakeholder](entity_4_stakeholder.md) contract; category relations in the [Financial Categories](entity_6_financial_categories.md) contract.
 
 ---
 

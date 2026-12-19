@@ -1,10 +1,9 @@
 """
-Soft-delete + unique-reuse tests.
+Hard-delete + unique-reuse tests.
 
-Covers the conditional (partial) unique indexes that scope uniqueness to live
-rows only (``deleted_at IS NULL``), so a soft-deleted row no longer keeps its
-unique value "taken" forever. A live duplicate is still rejected with a
-friendly ``ValidationError``.
+Uniqueness is plain (unconditional): a name/pair stays taken while its row
+exists and is freed only when the row is hard-deleted. A live duplicate is
+rejected with a friendly ``ValidationError``.
 """
 
 from django.core.exceptions import ValidationError
@@ -17,51 +16,43 @@ from apps.app_entity.models.category import (
 )
 
 
-class EntityNameReuseAfterSoftDeleteTests(TestCase):
-    """Entity.name uniqueness is scoped to live rows only."""
+class EntityNameReuseAfterHardDeleteTests(TestCase):
+    """Entity.name uniqueness frees only on hard delete."""
 
-    def test_soft_deleted_name_can_be_reused(self):
+    def test_name_can_be_reused_after_hard_delete(self):
         first = Entity.create(EntityType.PERSON, name="Reusable Name")
-        first.delete()  # soft-delete: stamps deleted_at, keeps the row
+        first_pk = first.pk
+        first.delete()  # hard-deletes the row (Collector nulls first.pk)
 
-        # Re-creating with the same name must not collide with the tombstone.
         second = Entity.create(EntityType.PERSON, name="Reusable Name")
         self.assertIsNotNone(second.pk)
-        self.assertNotEqual(first.pk, second.pk)
-        # Tombstone + one live row share the name; only the live one is visible.
-        self.assertEqual(Entity.all_objects.filter(name="Reusable Name").count(), 2)
+        self.assertNotEqual(first_pk, second.pk)
         self.assertEqual(Entity.objects.filter(name="Reusable Name").count(), 1)
 
     def test_live_duplicate_name_still_rejected(self):
-        """Two LIVE entities still cannot share a name (friendly error)."""
+        """Two existing entities still cannot share a name (friendly error)."""
         Entity.create(EntityType.PERSON, name="Live Duplicate")
         with self.assertRaises(ValidationError):
             Entity.create(EntityType.PERSON, name="Live Duplicate")
 
 
 class FinancialCategoryUniqueReuseTests(TestCase):
-    """FinancialCategory.name uniqueness is scoped to live rows only."""
+    """FinancialCategory.name uniqueness frees only on hard delete."""
 
     def _create_category(self, name):
         return FinancialCategory.objects.create(
             name=name, aspect="General"
         )
 
-    def test_soft_deleted_category_name_can_be_reused(self):
-        first = self._create_category("Soft-Reusable Expense")
+    def test_name_can_be_reused_after_hard_delete(self):
+        first = self._create_category("Reusable Expense")
+        first_pk = first.pk
         first.delete()
 
-        second = self._create_category("Soft-Reusable Expense")
-        self.assertNotEqual(first.pk, second.pk)
+        second = self._create_category("Reusable Expense")
+        self.assertNotEqual(first_pk, second.pk)
         self.assertEqual(
-            FinancialCategory.all_objects.filter(
-                name="Soft-Reusable Expense"
-            ).count(),
-            2,
-        )
-        self.assertEqual(
-            FinancialCategory.objects.filter(name="Soft-Reusable Expense").count(),
-            1,
+            FinancialCategory.objects.filter(name="Reusable Expense").count(), 1
         )
 
     def test_live_duplicate_category_name_still_rejected(self):
@@ -71,7 +62,7 @@ class FinancialCategoryUniqueReuseTests(TestCase):
 
 
 class EntityCategoryRelationUniqueReuseTests(TestCase):
-    """(entity, category) relation uniqueness is scoped to live rows only."""
+    """(entity, category) relation uniqueness frees only on hard delete."""
 
     def setUp(self):
         self.entity = Entity.create(EntityType.PROJECT, name="Relation Project")
@@ -79,22 +70,17 @@ class EntityCategoryRelationUniqueReuseTests(TestCase):
             name="Relation Expense", aspect="General"
         )
 
-    def test_soft_deleted_relation_can_be_recreated(self):
+    def test_relation_can_be_recreated_after_hard_delete(self):
         relation = FinancialCategoriesEntitiesRelations.objects.create(
             entity=self.entity, category=self.category
         )
+        relation_pk = relation.pk
         relation.delete()
 
         recreated = FinancialCategoriesEntitiesRelations.objects.create(
             entity=self.entity, category=self.category
         )
-        self.assertNotEqual(relation.pk, recreated.pk)
-        self.assertEqual(
-            FinancialCategoriesEntitiesRelations.all_objects.filter(
-                entity=self.entity, category=self.category
-            ).count(),
-            2,
-        )
+        self.assertNotEqual(relation_pk, recreated.pk)
         self.assertEqual(
             FinancialCategoriesEntitiesRelations.objects.filter(
                 entity=self.entity, category=self.category

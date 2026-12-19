@@ -102,8 +102,8 @@ class NoteModelTests(TestCase):
         self.assertNotIn("…", note.body_excerpt)
         self.assertTrue(note.body_remainder)
 
-    def test_deleting_project_soft_deletes_its_notes(self):
+    def test_deleting_project_deletes_its_notes(self):
         note = self.make_note(scope=NoteScope.PROJECT, project=self.project)
+        note_pk = note.pk
         self.project.delete()
-        note.refresh_from_db()
-        self.assertIsNotNone(note.deleted_at)
+        self.assertFalse(Note.objects.filter(pk=note_pk).exists())

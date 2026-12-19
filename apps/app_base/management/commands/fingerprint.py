@@ -6,14 +6,15 @@ related changed and the run is skipped (no snapshot, no upload). The fingerprint
 is deliberately *logical* — a SHA-256 over the rows, not over the SQLite file,
 whose bytes change on checkpoints and page reuse without any data change.
 
-Business data only. The following are ignored because they change on ordinary
-logins and would make every day look busy:
-
-- ``app_audit`` (``SaveLog`` / ``ActionTrace`` provenance),
-- ``sessions`` and the ``admin`` log,
-- ``app_base_user.last_login`` and ``updated_at`` — Django's
-  ``update_last_login`` saves ``last_login`` and ``BaseModel.save()`` re-stamps
-  ``updated_at`` on the same write.
+Business data plus the audit trail. Only ``sessions`` and the ``admin`` log
+are ignored. ``app_audit`` (``SaveLog`` / ``ActionTrace``, including
+``hard_delete`` rows) and the persistent ``NumberCounter`` rows are included:
+they are the only surviving state of a create->hard-delete interval, and
+excluding them would let a backup be skipped over a deletion. A login-only
+day therefore changes the hash (login saves ``last_login`` and journals a
+trace/save) and produces a backup — accepted deliberately. The
+``app_base_user.last_login`` / ``updated_at`` columns themselves are still
+ignored as fields, but the login's ``SaveLog``/``ActionTrace`` rows are not.
 
 The applied migrations are part of the hash, so a schema-only deploy still
 produces a fresh backup. The media tree contributes a second hash over every
@@ -40,10 +41,10 @@ from django.db.migrations.recorder import MigrationRecorder
 
 #: Bump when the hashing scheme changes; backup.sh stores it with the state and
 #: refuses to compare fingerprints produced by a different algorithm.
-FINGERPRINT_ALGO = "1"
+FINGERPRINT_ALGO = "2"
 
-#: Apps whose tables are not business data.
-EXCLUDED_APPS = frozenset({"app_audit", "sessions", "admin"})
+#: Apps whose tables are not business data (audit + counters ARE hashed).
+EXCLUDED_APPS = frozenset({"sessions", "admin"})
 
 #: Columns that change without a business edit, per ``app_label.model_name``.
 IGNORED_FIELDS = {
@@ -151,8 +152,8 @@ class Command(BaseCommand):
                         "utf-8"
                     )
                 )
-                # ``_base_manager``, not the default manager: soft-deleted rows
-                # are part of the data and the ActiveManager hides them.
+                # ``_base_manager`` so every row is hashed regardless of the
+                # default manager's queryset class.
                 queryset = (
                     model._base_manager.using(using)
                     .order_by("pk")

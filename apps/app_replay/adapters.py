@@ -154,13 +154,13 @@ def _project_setup_draft(trace) -> dict:
     entity_log = _save(trace, "entity", kind="create")
     if entity_log is None:
         raise ValueError("project_setup trace has no entity create row")
-    entity = Entity.all_objects.filter(pk=int(entity_log.object_id)).first()
+    entity = Entity.objects.filter(pk=int(entity_log.object_id)).first()
     if entity is None:
         raise ValueError(f"project {entity_log.object_id} no longer exists")
 
     categories = []
     for log in _saves(trace, "financialcategoriesentitiesrelations"):
-        relation = FinancialCategoriesEntitiesRelations.all_objects.filter(
+        relation = FinancialCategoriesEntitiesRelations.objects.filter(
             pk=int(log.object_id)
         ).first()
         if relation is not None:

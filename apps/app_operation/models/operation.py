@@ -31,7 +31,7 @@ from apps.app_base.money import MONEY_PLACES, invoice_tolerance, quantize_quanti
 from apps.app_operation.amounts import line_total
 from apps.app_transaction.transaction_type import TransactionType
 
-from .managers import AllOperationManager, OperationManager
+from .managers import OperationManager
 from .operation_type import OperationType
 
 # TODO use database level constrains for data integrity.
@@ -679,7 +679,6 @@ class Operation(
     )
 
     objects = OperationManager()
-    all_objects = AllOperationManager()
 
     # Config defaults — overridden as class attrs on each proxy model
     url_str: str | None = None
@@ -1211,9 +1210,7 @@ class Operation(
         # and an entry dated inside a locked zone cannot be re-dated at all
         # (moving it out would rewrite the locked history).
         elif self.pk and self.date is not None:
-            original_date = (
-                self.__class__.all_objects.only("date").get(pk=self.pk).date
-            )
+            original_date = self.__class__.objects.only("date").get(pk=self.pk).date
             if original_date != self.date:
                 for entity in (self.source, self.destination):
                     if entity is not None:
@@ -1343,96 +1340,234 @@ class Operation(
             and self.is_delete_window_open()
         )
 
-    def hard_delete(self, officer, reason="") -> bool:
-        """Hard-delete this operation and its creation-batch dependents.
-
-        Physically removes the operation together with the rows created along
-        with it: its ledger transactions (linked through a ``GenericForeignKey``
-        so no reverse-FK guard sees them), its invoice items, its inventory
-        movement lines and its expense lines. Only the creating officer may do
-        this, and only within ``settings.OPERATION_DELETE_GRACE_HOURS`` of
-        creation, so the delete is a true "undo" of a fresh mistake — not a
-        removal of settled history.
-
-        Raises ``ValidationError`` when any guard fails. ``PROTECT`` stays as
-        the database backstop: any dependent that is not collected here
-        (adjustments, valuations, later payments, reversal mirrors, …) makes
-        the physical delete fail and is reported back as an error.
-        """
-        from django.db import DEFAULT_DB_ALIAS, IntegrityError
-        from django.db import transaction as db_transaction
-        from django.db.models.deletion import Collector, ProtectedError
-
+    def _hard_delete_eligibility_error(self, officer):
+        """Eligibility failure message for grace hard delete, or ``None``."""
         if not self.is_delete_window_open():
-            raise ValidationError(
-                _("The hard-delete window for this operation has expired.")
-            )
-        if officer is None or not officer.is_staff:
-            raise ValidationError(_("Only staff officers may delete operations."))
+            return _("The hard-delete window for this operation has expired.")
+        if officer is None or not getattr(officer, "is_staff", False):
+            return _("Only staff officers may delete operations.")
         if self.officer_id != officer.pk:
-            raise ValidationError(
-                _("Only the officer who created the operation may delete it.")
-            )
+            return _("Only the officer who created the operation may delete it.")
         if self.is_reversed or self.is_reversal:
-            raise ValidationError(
-                _("Cannot delete an operation that is reversed or is a reversal.")
-            )
+            return _("Cannot delete an operation that is reversed or is a reversal.")
+        return None
+
+    def _hard_delete_veto_blockers(self):
+        """Veto messages (activity that must not be erased), in check order."""
+        from apps.app_base.batch import Origin
+
+        blockers = []
         if self.adjustments.exists():
-            raise ValidationError(
-                _("Cannot delete: the operation has accounting adjustments.")
-            )
+            blockers.append(_("Cannot delete: the operation has accounting adjustments."))
         if self.item_adjustments.exists():
-            raise ValidationError(
+            blockers.append(
                 _("Cannot delete: the operation has invoice item adjustments.")
             )
         if self.settlements.exists():
-            raise ValidationError(
-                _("Cannot delete: the operation has bad-debt write-offs.")
-            )
+            blockers.append(_("Cannot delete: the operation has bad-debt write-offs."))
         if self.capital_valuations.exists():
-            raise ValidationError(
-                _("Cannot delete: the operation has capital valuations.")
-            )
-
+            blockers.append(_("Cannot delete: the operation has capital valuations."))
         # Payments written by the creation event (``origin=AUTO``) are part of
         # the undo. Later payments are activity that must not be erased — a
         # World purchase, for example, is fully paid at creation and its
         # payment cannot be reversed on its own, so it is removed with the
         # operation instead of being reported as later payment activity.
-        from apps.app_base.batch import Origin
-
         payments = getattr(self, "payment_transactions", None)
         if payments is not None and payments.exclude(origin=Origin.AUTO).exists():
-            raise ValidationError(
-                _("Cannot delete: the operation has payment activity.")
-            )
+            blockers.append(_("Cannot delete: the operation has payment activity."))
         if (
             hasattr(self, "repayment_transactions")
             and self.repayment_transactions.count()
         ):
-            raise ValidationError(
-                _("Cannot delete: the operation has repayment activity.")
-            )
+            blockers.append(_("Cannot delete: the operation has repayment activity."))
+        return blockers
 
-        # The deletion collector raises ``ProtectedError`` whenever a PROTECT
-        # dependent still exists, even when that dependent is part of the same
-        # batch — so the rows are removed leaf-up in dependency order, one
-        # model per batch, inside a single atomic block (all-or-nothing).
+    def _origin_product_later_activity(self, product):
+        """Later-activity reasons a candidate origin product blocks the Undo."""
+        reasons = []
+        if product.movement_lines.exclude(operation=self).exists():
+            reasons.append(_("moved by another operation"))
+        if product.medical_records.exists():
+            reasons.append(_("has medical records"))
+        if product.capital_valuations.exists():
+            reasons.append(_("has capital valuations"))
+        if product.offspring.exists():
+            reasons.append(_("has offspring"))
+        if product.invoice_items.exclude(operation=self).exists():
+            reasons.append(_("linked to invoice items of another operation"))
+        return reasons
+
+    def _hard_delete_plan(self):
+        """One shared plan: preview and execution cannot diverge.
+
+        Leaf-up batches: GFK transactions, movement lines, products created
+        by this operation (``origin_operation``), invoice items, expense
+        lines, attachments, then the operation. Products merely referenced
+        by this operation (origin elsewhere) stay and are listed as remaining.
+        """
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        candidates = list(self.origin_products.all())
+        blockers = []
+        for product in candidates:
+            reasons = self._origin_product_later_activity(product)
+            if reasons:
+                blockers.append(
+                    _(
+                        "Cannot delete: product %(product)s has later activity (%(reasons)s)."
+                    )
+                    % {
+                        "product": product,
+                        "reasons": ", ".join(str(r) for r in reasons),
+                    }
+                )
+        attachments = list(self.attachments.all())
+        referenced_ids = set()
+        for item in self.items.all():
+            referenced_ids.update(item.products.values_list("pk", flat=True))
+        for line in self.movement_lines.all():
+            if line.product_id:
+                referenced_ids.add(line.product_id)
+        candidate_ids = {p.pk for p in candidates}
+        from apps.app_inventory.models import Product
+
+        remain_products = list(
+            Product.objects.filter(pk__in=referenced_ids - candidate_ids)
+        ) if referenced_ids - candidate_ids else []
+        _txs = list(self.get_all_transactions())
+        # Reversal mirrors reference their originals through a PROTECT self-FK:
+        # collect (and delete) mirrors first, leaf-up, or the Collector refuses
+        # the whole batch even though both rows are being removed.
+        _mirror_txs = [t for t in _txs if t.reversal_of_id]
+        _original_txs = [t for t in _txs if not t.reversal_of_id]
         batches = (
-            list(self.get_all_transactions()),
-            list(self.movement_lines.all()),
-            list(self.items.all()),
-            list(self.expense_lines.all()),
-            [self],
+            ("transactions", _mirror_txs),
+            ("transactions", _original_txs),
+            ("movement_lines", list(self.movement_lines.all())),
+            ("origin_products", candidates),
+            ("items", list(self.items.all())),
+            ("expense_lines", list(self.expense_lines.all())),
+            ("attachments", attachments),
+            ("operation", [self]),
         )
+        through = Product.invoice_items.through
+        from django.db.models import Q as _Q
+
+        m2m_links = [
+            (
+                through._meta.label_lower,
+                through.objects.filter(
+                    _Q(invoiceitem__in=self.items.all())
+                    | _Q(product__in=candidates)
+                ).count(),
+            )
+        ]
+        counter_rows = list(
+            NumberCounter.objects.filter(
+                scope_content_type_id=counters.operation_scope_ct(),
+                scope_id=self.pk,
+                scope_id_2=0,
+            )
+        )
+        return {
+            "blockers": blockers,
+            "batches": batches,
+            "files": [a.file for a in attachments if a.file],
+            "counter_rows": counter_rows,
+            "remain_products": remain_products,
+            "candidate_products": candidates,
+            "m2m_links": m2m_links,
+        }
+
+    def hard_delete_preview(self, officer=None):
+        """Serialisable preview of :meth:`hard_delete` (writes nothing)."""
+        plan = self._hard_delete_plan()
+        eligibility = self._hard_delete_eligibility_error(officer) if officer is not None else None
+        blockers = list(self._hard_delete_veto_blockers()) + list(plan["blockers"])
+        batches = []
+        for label, objs in plan["batches"]:
+            details = []
+            for obj in objs:
+                try:
+                    details.append(str(obj))
+                except Exception:
+                    details.append("")
+            batches.append({"label": label, "count": len(objs), "details": details})
+        return {
+            "eligible": eligibility is None,
+            "eligibility_error": eligibility,
+            "blockers": blockers,
+            "batches": batches,
+            "m2m_links": [
+                {"label": label, "count": count} for label, count in plan["m2m_links"]
+            ],
+            "files": [getattr(f, "name", str(f)) for f in plan["files"]],
+            "counter_rows": len(plan["counter_rows"]),
+            "remain_products": [str(p) for p in plan["remain_products"]],
+        }
+
+    def hard_delete(self, officer, reason="") -> bool:
+        """Hard-delete this operation and its creation-batch dependents.
+
+        Physically removes the operation together with the rows created along
+        with it: its ledger transactions (linked through a ``GenericForeignKey``
+        so no reverse-FK guard sees them), its movement lines, the products
+        created by it, its invoice items, its expense lines and its
+        attachments. Only the creating officer may do this, and only within
+        ``settings.OPERATION_DELETE_GRACE_HOURS`` of creation, so the delete
+        is a true "undo" of a fresh mistake — not a removal of settled history.
+
+        Raises ``ValidationError`` when any guard fails. ``PROTECT`` stays as
+        the database backstop: any dependent that is not collected here
+        (adjustments, valuations, later payments, reversal mirrors, …) makes
+        the physical delete fail and is reported back as an error. One
+        ``hard_delete`` SaveLog row per deleted business row is written inside
+        the same transaction before the Collector runs.
+        """
+        from django.db import DEFAULT_DB_ALIAS, IntegrityError
+        from django.db import transaction as db_transaction
+        from django.db.models.deletion import Collector, ProtectedError
+
+        eligibility = self._hard_delete_eligibility_error(officer)
+        if eligibility:
+            raise ValidationError(eligibility)
+        vetoes = self._hard_delete_veto_blockers()
+        if vetoes:
+            raise ValidationError(vetoes[0])
+
+        plan = self._hard_delete_plan()
+        if plan["blockers"]:
+            raise ValidationError(plan["blockers"][0])
+
+        from apps.app_base.models import record_hard_delete_rows
+
+        batches = [objs for _label, objs in plan["batches"]]
+        deleted_counts: dict = {}
         with db_transaction.atomic():
+            try:
+                record_hard_delete_rows(
+                    [obj for batch in batches for obj in batch], actor=officer
+                )
+            except Exception as exc:
+                raise ValidationError(
+                    _("Audit write failed; nothing was deleted.")
+                ) from exc
             try:
                 for batch in batches:
                     if not batch:
                         continue
                     collector = Collector(using=DEFAULT_DB_ALIAS)
                     collector.collect(batch)
-                    collector.delete()
+                    _count, per_model = collector.delete()
+                    for label, n in per_model.items():
+                        deleted_counts[label] = deleted_counts.get(label, 0) + n
+                if plan["counter_rows"]:
+                    from apps.app_base.models import NumberCounter
+
+                    NumberCounter.objects.filter(
+                        pk__in=[c.pk for c in plan["counter_rows"]]
+                    ).delete()
             except (IntegrityError, ProtectedError) as exc:
                 logger.error(
                     f"Operation hard delete blocked by protected dependents | "
@@ -1441,11 +1576,27 @@ class Operation(
                 raise ValidationError(
                     _("Cannot delete: the operation still has protected dependents.")
                 ) from exc
+            for file_value in plan["files"]:
+
+                def _delete_file(value=file_value):
+                    try:
+                        value.storage.delete(value.name)
+                    except Exception:
+                        logger.warning(
+                            "Failed to delete attachment file | file=%s",
+                            getattr(value, "name", ""),
+                        )
+
+                db_transaction.on_commit(_delete_file)
+            counts_text = ", ".join(
+                f"{label}={n}" for label, n in sorted(deleted_counts.items())
+            )
             audit_logger.info(
                 f"operation_hard_deleted | Operation:{self.pk} | "
                 f"user={officer.username} | type={self.operation_type} | "
                 f"source={self.source} | destination={self.destination} | "
                 f"amount={float(self.amount)} | date={self.date} | "
+                f"counts={counts_text} | "
                 f"reason={reason or ''}"
             )
         return True

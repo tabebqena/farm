@@ -142,6 +142,8 @@ class EntityFile(BaseModel):
     the app and every file can be downloaded.
     """
 
+    _hard_delete_allowed = True
+
     entity = models.ForeignKey(
         "Entity",
         on_delete=models.PROTECT,
@@ -184,6 +186,8 @@ class ContactInfo(ImmutableMixin, BaseModel):
     Values are immutable once saved; a single record per entity may be flagged
     as the primary contact.
     """
+
+    _hard_delete_allowed = True
 
     TYPES = [
         ("phone", _("Phone")),
@@ -252,11 +256,13 @@ class Stakeholder(ImmutableMixin, BaseModel):
     parties must be person / project entities and the role/parties are immutable.
     """
 
+    _hard_delete_allowed = True
+
     _immutable_fields = {"parent": {}, "target": {}, "role": {}}
 
-    # PROTECT, not CASCADE: BaseModel.delete() soft-deletes only and never
-    # cascades, so a stakeholder link is a protected dependent of both parties —
-    # an entity can't be deleted while it still has stakeholders/memberships.
+    # PROTECT, not CASCADE: a stakeholder link is a protected dependent of
+    # both parties — an entity can't be deleted while it still has
+    # stakeholders/memberships that are not owned (auto-collected).
     parent = models.ForeignKey(
         "Entity",
         on_delete=models.PROTECT,
@@ -331,18 +337,21 @@ class Entity(ImmutableMixin, BaseModel):
     immutable after creation.
     """
 
+    _hard_delete_allowed = True
+
     _immutable_fields = {
         "entity_type": {},
         "user": {},
     }
 
-    # Reverse relations whose live rows are AUTO soft-deleted when this entity
-    # is deleted (instead of blocking the deletion guard). These are owned
-    # light rows — contact details, stakeholder/membership links, category
-    # relations, and notes. Financial history (products, operations,
+    # Reverse relations whose rows are AUTO-collected (hard-deleted) when this
+    # entity is deleted (instead of blocking the deletion guard). These are
+    # owned light rows — contact details, stakeholder/membership links,
+    # category relations, and notes. Financial history (products, operations,
     # transactions) is NOT listed and therefore still blocks deletion until
-    # handled first.
-    _delete_auto_relations = (
+    # handled first. The feasibility-study file and (entity, template)
+    # product-tag counters are cleaned up by the delete plan.
+    _hard_delete_auto_relations = (
         "contacts",
         "stakeholders",
         "memberships",
@@ -541,14 +550,9 @@ class Entity(ImmutableMixin, BaseModel):
     class Meta:
         verbose_name = _("entity")
         verbose_name_plural = _("entities")
-        # Uniqueness is scoped to live rows only, so a soft-deleted entity no
-        # longer keeps its name "taken" forever (the old ``unique=True``
-        # applied to tombstones as well). The form-level live-only duplicate
-        # check (see PersonForm/ProjectForm.clean_name) stays consistent.
         constraints = [
             models.UniqueConstraint(
                 fields=["name"],
-                condition=models.Q(deleted_at__isnull=True),
                 name="unique_entity_name_live",
             )
         ]
@@ -582,7 +586,6 @@ class Entity(ImmutableMixin, BaseModel):
         from apps.app_transaction.models import Transaction
 
         filters = dict(
-            deleted_at__isnull=True,
             type__in=types,
             date__date__lte=dt,
         )
@@ -612,7 +615,6 @@ class Entity(ImmutableMixin, BaseModel):
         from apps.app_transaction.models import Transaction
 
         filters = dict(
-            deleted_at__isnull=True,
             type__in=types,
             date__date__lte=dt,
             reversal_of__isnull=True,
@@ -766,7 +768,7 @@ class Entity(ImmutableMixin, BaseModel):
         fund = self
         # Include both originals and their reversals so that cross-period reversals
         # are counted with the correct sign in each period (reversals are negated below).
-        tx_valid: typing.Dict[str, typing.Any] = dict(deleted_at__isnull=True)
+        tx_valid: typing.Dict[str, typing.Any] = dict()
         if start is not None:
             tx_valid["date__date__gte"] = start
         if end is not None:
@@ -950,7 +952,7 @@ class Entity(ImmutableMixin, BaseModel):
         old_locked_through = None
         if not is_new:
             old_locked_through = (
-                Entity.all_objects.filter(pk=self.pk)
+                Entity.objects.filter(pk=self.pk)
                 .values_list("locked_through", flat=True)
                 .first()
             )
@@ -975,20 +977,6 @@ class Entity(ImmutableMixin, BaseModel):
                 )
 
             return rv
-
-    def delete(self, *args, **kwargs):
-        """Delete entity with audit logging."""
-        logger.warning(
-            f"Deleting entity | pk={self.pk} | name={self.name} | "
-            f"entity_type={self.entity_type}"
-        )
-
-        audit_logger.info(
-            f"entity_deleted | Entity:{self.pk} | user=system | "
-            f"name={self.name} | entity_type={self.entity_type}"
-        )
-
-        return super().delete(*args, **kwargs)
 
 
 def validate_entry_dates(entities, value, *, old_value=None):

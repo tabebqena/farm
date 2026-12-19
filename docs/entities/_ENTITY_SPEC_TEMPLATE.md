@@ -15,7 +15,7 @@ Steps to write / widen an entity area:
   1. Read the area's models (apps/app_entity/models) — record every model,
      field, choice-set, manager, immutability rule, uniqueness constraint and
      domain `clean()`/`save()` hook into §1 (identity) and §2.1/§2.2 (map).
-  2. Read the shared app_base machinery the models rely on (BaseModel soft
+  2. Read the shared app_base machinery the models rely on (BaseModel hard-delete
      delete + delete guard, SafeQuerySet/ActiveManager, ImmutableMixin,
      BaseModel.delete admin-only policy) and register it in §2.2.
   3. Read the area's views, forms, templates, URL wiring and admin registration
@@ -45,7 +45,7 @@ Steps to write / widen an entity area:
 > Every clause below names its implementing code (model → base machinery → consumer → view) and its pinning test — as plain names, never links, so renames do not break the spec.
 > Where code and spec disagree, the spec states the *intended* behavior — fix the code, not the spec.
 > The entity-area specs share this structure — see [`_ENTITY_SPEC_TEMPLATE.md`](_ENTITY_SPEC_TEMPLATE.md) — and build on the
-> [Entity lifecycle](entity_1_lifecycle.md) contract for the shared `Entity`/soft-delete/derived-financial foundation.
+> [Entity lifecycle](entity_1_lifecycle.md) contract for the shared `Entity`/hard delete/derived-financial foundation.
 
 ---
 
@@ -55,11 +55,11 @@ Steps to write / widen an entity area:
 |-------|-------|-----------|
 | Model(s) | `<Model>`, `<Related>` | |
 | Role / choice-set | `<EntityType.X>`, `<StakeholderRole.Y>`, `<TYPE>` | |
-| Managers | `objects` (live only) / `all_objects` (incl. soft-deleted) | |
+| Managers | `objects` (all rows; no `all_objects`) | |
 | Immutable fields | `<field(s)>` via `_immutable_fields` | |
 | Uniqueness (live-only) | `<constraint name>` | |
 | Admin | `<Admin>` registration (admin-only delete) | |
-| Soft-delete relations | `<_delete_auto_relations>` (auto) / others (guard-blocked) | |
+| Hard-delete relations | `<_delete_auto_relations>` (auto) / others (guard-blocked) | |
 
 ---
 
@@ -80,10 +80,10 @@ The tables below **register every file that implements this area**. The spec is 
 
 | Concern | Implementing code |
 |---------|-------------------|
-| Soft-delete + delete guard (live dependents block; `_delete_auto_relations` auto-delete) | `BaseModel` |
+| Hard-delete guard (live dependents block; `_hard_delete_auto_relations` auto-delete) | `BaseModel` |
 | Live-only manager + blocked bulk writes | `ActiveManager` / `SafeQuerySet` / `DefaultManager` |
 | Immutability on save | `ImmutableMixin` |
-| Audit fields (`created_at` / `updated_at` / `deleted_at`) | `BaseModel` |
+| Audit fields (`created_at` / `updated_at`) | `BaseModel` |
 | Audit logging | `audit_logger` / `logger` |
 
 ### 2.3 Cross-app consumers
@@ -115,7 +115,7 @@ The tables below **register every file that implements this area**. The spec is 
 
 ## 3. Domain model & invariants
 
-(Describe the area's entities/records, their relationships, and the invariants that hold: uniqueness, immutability, mandatory role flags, virtual/singleton rules, soft-delete/PROTECT semantics.)
+(Describe the area's entities/records, their relationships, and the invariants that hold: uniqueness, immutability, mandatory role flags, virtual/singleton rules, hard delete/PROTECT semantics.)
 
 ---
 
@@ -155,7 +155,7 @@ The tables below **register every file that implements this area**. The spec is 
 
 ### 5.5 `delete` (admin-only)
 
-`Model.delete()` is a soft delete, and per project policy it is an **admin-only** action — the project UI must never surface a view/form/button that calls it. Record the guard branches and which live dependents block vs auto-delete.
+`Model.delete()` is a guarded hard delete (master-data models only), and per project policy it is a **code-path-only** action — the project UI must never surface a view/form/button that calls it, and admin delete is banned. Record the guard branches and which dependents block vs auto-collect.
 
 ### 5.6 Immutability
 

@@ -56,15 +56,6 @@
                                 </select>
                             </div>
 
-                            <div class="mb-3">
-                                <label class="form-label small fw-bold text-uppercase text-muted">{% trans "Deletion Status" %}</label>
-                                <select name="deletion" class="form-select form-select-sm">
-                                    <option value="all" {% if deletion_filter == 'all' %}selected{% endif %}>{% trans "All (Del & Undel)" %}</option>
-                                    <option value="deleted" {% if deletion_filter == 'deleted' %}selected{% endif %}>{% trans "Deleted Only" %}</option>
-                                    <option value="undeleted" {% if deletion_filter == 'undeleted' or not deletion_filter %}selected{% endif %}>{% trans "Undeleted Only" %}</option>
-                                </select>
-                            </div>
-
                             <div class="mb-4">
                                 <label class="form-label small fw-bold text-uppercase text-muted">{% trans "Activation Status" %}</label>
                                 <select name="activation" class="form-select form-select-sm">

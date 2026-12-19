@@ -53,6 +53,7 @@ class ReplayReport:
     traces_ok: int = 0
     traces_skipped: int = 0
     traces_failed: int = 0
+    skipped_soft_deleted: int = 0
     users_created: int = 0
     users_without_password: int = 0
     prelude_created: int = 0
@@ -179,14 +180,14 @@ def _patch_seed_timestamps(doc: dict, out) -> None:
     patched = 0
     with connection.cursor() as cursor:
         for row in doc.get("seed", {}).get("rows", []):
-            if not (row.get("created_at") or row.get("updated_at") or row.get("deleted_at")):
+            if not (row.get("created_at") or row.get("updated_at")):
                 continue
             target = _resolve_natural(row["model"], row["natural_key"])
             if target is None:
                 continue
             sets = []
             params = []
-            for column in ("created_at", "updated_at", "deleted_at"):
+            for column in ("created_at", "updated_at"):
                 value = row.get(column)
                 if value:
                     sets.append(f"{column} = %s")
@@ -201,6 +202,44 @@ def _patch_seed_timestamps(doc: dict, out) -> None:
             patched += 1
     if patched:
         out(f"seed: timestamps restored on {patched} row(s)")
+
+
+def _apply_seed_tombstones(doc: dict, report: ReplayReport, out) -> None:
+    """Strip-and-skip tombstoned seed rows from pre-removal bundles (D8).
+
+    Seed rows are recreated by ``manage.py seed`` on the target, not from
+    bundle shapes, so a seed entry recorded soft-deleted means: guarded-delete
+    the seeded row before journal replay (counted in the report). A tombstoned
+    seed row that is not deletable under the current policy (or is blocked)
+    fails loudly instead of being left live. ``deleted_at: null`` seed rows
+    are ordinary live seed rows.
+    """
+    deleted = 0
+    for row in doc.get("seed", {}).get("rows", []):
+        if not row.get("deleted_at"):
+            continue
+        target = _resolve_natural(row["model"], row["natural_key"])
+        report.skipped_soft_deleted += 1
+        if target is None:
+            continue
+        if not getattr(target, "_hard_delete_allowed", False):
+            raise ReplayError(
+                f"pre-removal bundle marks seed row {row['model']} "
+                f"{row.get('natural_key')} as soft-deleted, but "
+                f"{target._meta.label} cannot be hard-deleted under the "
+                "current policy; refusing to leave it live"
+            )
+        blockers = target.get_delete_blockers()
+        if blockers:
+            raise ReplayError(
+                f"pre-removal bundle marks seed row {row['model']} "
+                f"{row.get('natural_key')} as soft-deleted, but it is "
+                f"blocked by: {', '.join(blockers)}"
+            )
+        target.delete()
+        deleted += 1
+    if deleted:
+        out(f"seed: deleted {deleted} soft-deleted seed row(s) from the bundle")
 
 
 # --------------------------------------------------------------------------- #
@@ -222,9 +261,8 @@ def _apply_users(doc: dict, report: ReplayReport) -> dict:
     is recorded in ``report.final_user_flags`` for
     :func:`_apply_final_user_flags` to apply once the traces are done.
 
-    Note for the future custom user model: the username lookup must go
-    through a manager that sees soft-deleted rows (``all_objects``) so a
-    re-created username cannot collide with a soft-deleted one.
+    Users are never deleted (deactivation only), so the plain ``objects``
+    manager is sufficient for the username lookup.
     """
     from apps.app_base.timestamps import clear_save_timestamps, push_save_timestamps
 
@@ -269,7 +307,6 @@ def _apply_users(doc: dict, report: ReplayReport) -> dict:
                         "kind": "create" if created else "update",
                         "created_at": row.get("created_at"),
                         "updated_at": row.get("updated_at"),
-                        "deleted_at": None,
                     }
                 ]
             )
@@ -347,7 +384,6 @@ def _apply_final_user_flags(
                         "kind": "update",
                         "created_at": row.get("created_at"),
                         "updated_at": row.get("updated_at"),
-                        "deleted_at": None,
                     }
                 ]
             )
@@ -372,10 +408,10 @@ def _shape_kwargs(label: str, shape: dict, mapping: dict) -> dict:
         if field.name not in shape:
             continue
         value = shape[field.name]
-        if field.name in {"created_at", "updated_at", "deleted_at"}:
+        if field.name in {"created_at", "updated_at"}:
             # The shape stores ISO strings; parse them so the create keeps
-            # the source row's timestamps (a soft-deleted prelude row is
-            # recreated already-soft-deleted).
+            # the source row's timestamps. (Tombstoned prelude rows are
+            # skipped in _apply_prelude before shapes are built.)
             if value:
                 kwargs[field.name] = datetime.datetime.fromisoformat(value)
             continue
@@ -403,7 +439,16 @@ def _apply_prelude(rows: list[dict], mapping: dict, report: ReplayReport) -> lis
     each trace, because some prelude rows depend on business rows that only
     appear while the replay runs).
     """
-    pending = list(rows)
+    # Strip-and-skip (plan D8): a pre-removal row recorded with a non-null
+    # ``deleted_at`` is not recreated; live rows referencing it surface as
+    # loud missing references instead of resurrecting a tombstone.
+    live_rows = []
+    for row in rows:
+        if (row.get("new_shape") or {}).get("deleted_at"):
+            report.skipped_soft_deleted += 1
+            continue
+        live_rows.append(row)
+    pending = live_rows
     while True:
         deferred = []
         progress = False
@@ -599,6 +644,8 @@ def replay_bundle(
     mapping: dict = {}
     report.mapping = mapping
     _map_seed_rows(doc, mapping)
+    if not dry_run:
+        _apply_seed_tombstones(doc, report, out)
     pending_prelude = list(doc.get("prelude", [])) if not dry_run else []
 
     def flush_prelude():
@@ -678,7 +725,7 @@ def replay_bundle(
                 out(f"dry   #{entry['source_id']} {entry['method']} {url}")
                 report.traces_ok += 1
                 continue
-            _replay_trace(entry, mapping, users, client)
+            _replay_trace(entry, mapping, users, client, report)
             report.traces_ok += 1
         except TraceFailed as exc:
             report.traces_failed += 1
@@ -705,6 +752,12 @@ def replay_bundle(
             out(f"FAIL  #{entry['source_id']} {entry['view_name']}: {exc}")
             if stop_on_error:
                 break
+
+    if report.skipped_soft_deleted:
+        report.notes.append(
+            f"skipped {report.skipped_soft_deleted} soft-deleted row(s) "
+            "from the pre-removal bundle"
+        )
 
     if not dry_run:
         _apply_final_user_flags(doc, users, report)
@@ -779,7 +832,14 @@ def _form_errors(response) -> dict:
     return errors
 
 
-def _replay_trace(entry, mapping, users, client) -> None:
+def _is_tombstoned_save(save: dict) -> bool:
+    """True for a pre-removal journal save recorded soft-deleted (strip-and-skip)."""
+    if save.get("kind") == "soft_delete":
+        return True
+    return bool((save.get("new_shape") or {}).get("deleted_at"))
+
+
+def _replay_trace(entry, mapping, users, client, report=None) -> None:
     """Re-submit one captured action and verify its effects."""
     actor_name = entry.get("actor")
     actor = users.get(actor_name) if actor_name else None
@@ -813,7 +873,14 @@ def _replay_trace(entry, mapping, users, client) -> None:
     # even when the submission raises.
     from apps.app_base.timestamps import clear_save_timestamps, push_save_timestamps
 
-    push_save_timestamps(entry.get("saves", []))
+    # Strip-and-skip (D8): pre-removal saves recorded soft-deleted are removed
+    # from pairing/timestamp queues; the recreated rows are guarded-deleted
+    # after a successful submission below (counted once per distinct row).
+    _all_saves = entry.get("saves", [])
+    _tombstoned_saves = [s for s in _all_saves if _is_tombstoned_save(s)]
+    _entry_saves = [s for s in _all_saves if not _is_tombstoned_save(s)]
+
+    push_save_timestamps(_entry_saves)
     try:
         with translation.override(language):
             response = client.post(url, data=data)
@@ -837,11 +904,40 @@ def _replay_trace(entry, mapping, users, client) -> None:
             f"HTTP {response.status_code} for {url}", trace=entry
         )
 
-    new_logs = list(SaveLog.objects.filter(id__gt=last_id).order_by("id"))
-    source_saves = entry.get("saves", [])
+    new_logs = [
+        log
+        for log in SaveLog.objects.filter(id__gt=last_id).order_by("id")
+        if log.kind != "hard_delete"
+    ]
+    source_saves = _entry_saves
     pairing = _pair_saves(source_saves, new_logs)
     for label, pairs in pairing["mapping"].items():
         mapping.setdefault(label, {}).update(pairs)
+
+    if _tombstoned_saves:
+        _seen_tombstones = set()
+        for _save in _tombstoned_saves:
+            _key = (_save["model"], str(_save["object_id"]))
+            if _key in _seen_tombstones:
+                continue
+            _seen_tombstones.add(_key)
+            if report is not None:
+                report.skipped_soft_deleted += 1
+            _target_pk = mapping.get(_save["model"], {}).get(int(_save["object_id"]))
+            if _target_pk is None:
+                continue
+            _model = django_apps.get_model(_save["model"])
+            _obj = _model.objects.filter(pk=_target_pk).first()
+            if _obj is None:
+                continue
+            if not getattr(_obj, "_hard_delete_allowed", False) or _obj.get_delete_blockers():
+                raise TraceFailed(
+                    f"pre-removal bundle records {_save['model']}#{_save['object_id']} "
+                    "as soft-deleted, but the replayed row cannot be "
+                    "hard-deleted under the current policy",
+                    trace=entry,
+                )
+            _obj.delete()
 
     if pairing["unmatched"]:
         first = pairing["unmatched"][0]

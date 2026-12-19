@@ -4,7 +4,7 @@ The two-step replay test compares databases table by table and column by
 column, using multiset (``Counter``) equality so rows are matched by content,
 not by primary key. Timestamps are compared like every other column: the
 export/replay pipeline preserves the source's ``created_at`` / ``updated_at``
-/ ``deleted_at`` (seed rows included), so they must match.
+(seed rows included), so they must match.
 
 Step 1 compares the live database with a replay of it. The only accepted
 differences are the documented ones:
@@ -19,7 +19,11 @@ differences are the documented ones:
   created fresh with a new hash (the table name resolves through
   ``get_user_model()._meta.db_table``, so it follows the custom user model);
 * provenance tables (``app_audit_*``, ``app_replay_*``) — never compared; the
-  bundle is the archive and SaveLog rows are regenerated on every replay.
+  bundle is the archive and SaveLog rows are regenerated on every replay;
+* ``app_base_numbercounter`` — persistent batch/tag counters are stateful
+  history: replay rebuilds them from live rows, so after a hard-deleted
+  product the replay's counter can legitimately be lower than the source's
+  (accepted divergence; business tables are compared, counters are not).
 
 Step 1 of the User-model migration also accepts the **user-table swap**
 (``accept_user_table_swap``): the source carries the legacy ``auth_user``
@@ -45,6 +49,7 @@ NULL = "<NULL>"
 
 PROVENANCE_PREFIXES = ("app_audit_", "app_replay_")
 IGNORED_TABLE_PREFIXES = ("django_", "sqlite_")
+IGNORED_TABLES = frozenset({"app_base_numbercounter"})
 
 #: The legacy ``django.contrib.auth`` user table (pre custom-user-model).
 LEGACY_USER_TABLE = "auth_user"
@@ -124,8 +129,10 @@ def _columns(con: sqlite3.Connection, table: str) -> set[str]:
 
 
 def _is_ignored_table(name: str) -> bool:
-    return name.startswith(IGNORED_TABLE_PREFIXES) or name.startswith(
-        PROVENANCE_PREFIXES
+    return (
+        name in IGNORED_TABLES
+        or name.startswith(IGNORED_TABLE_PREFIXES)
+        or name.startswith(PROVENANCE_PREFIXES)
     )
 
 

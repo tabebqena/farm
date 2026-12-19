@@ -3,6 +3,9 @@
 The audit trail is append-only and grows with every model save, so this
 maintenance command is the ops counterpart that trims it. Unlike the domain
 models, audit rows are never soft-deleted: this performs a real ``DELETE``.
+``hard_delete`` rows are the sole persistent record of irreversible deletions
+and are skipped on every path (including ``--trace``) unless
+``--include-hard-delete`` is passed explicitly.
 
 Examples::
 
@@ -19,7 +22,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from apps.app_base.logging_utils import audit_logger
-from apps.app_audit.models import ActionTrace, SaveLog
+from apps.app_audit.models import ActionTrace, SaveKind, SaveLog
 
 
 class Command(BaseCommand):
@@ -59,6 +62,12 @@ class Command(BaseCommand):
             "--model",
             metavar="APP.Model",
             help="Only purge saves for this model (e.g. app_operation.Operation).",
+        )
+        parser.add_argument(
+            "--include-hard-delete",
+            action="store_true",
+            help="Also purge hard_delete rows (the sole persistent record of "
+            "irreversible deletions; skipped by default on every path).",
         )
         parser.add_argument(
             "--keep-traces",
@@ -142,6 +151,8 @@ class Command(BaseCommand):
 
     def _savelog_queryset(self, options, cutoff):
         qs = SaveLog.objects.all()
+        if not options.get("include_hard_delete"):
+            qs = qs.exclude(kind=SaveKind.HARD_DELETE)
         if cutoff is not None:
             qs = qs.filter(created_at__lt=cutoff)
         if options["trace"]:

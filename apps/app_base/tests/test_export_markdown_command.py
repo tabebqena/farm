@@ -113,19 +113,15 @@ class ExportMarkdownCommandTest(TestCase):
         self.assertIn("## auth — Authentication and Authorization", with_system)
 
     # -- filters --------------------------------------------------------- #
-    def test_soft_deleted_rows_are_excluded_until_requested(self):
-        self.worker.delete()  # soft delete: stamps deleted_at
+    def test_hard_deleted_rows_are_gone_from_export(self):
+        """There is no --include-deleted: deleted rows simply do not exist."""
+        self.worker.delete()  # guarded hard delete
 
         default = self.export()
         entity_section = default.split("### app_entity.Entity")[1].split("###")[0]
         self.assertNotIn("Test Worker", entity_section)
         self.assertNotIn("| deleted_at |", default)
-
-        with_deleted = self.export(include_deleted=True)
-        entity_section = with_deleted.split("### app_entity.Entity")[1].split("###")[0]
-        self.assertIn("Test Worker", entity_section)
-        self.assertIn("| deleted_at |", with_deleted)
-        self.assertIn("soft-deleted row(s) are included", with_deleted)
+        self.assertNotIn("include-deleted", default)
 
     def test_max_rows_caps_each_table(self):
         document = self.export(max_rows=1)

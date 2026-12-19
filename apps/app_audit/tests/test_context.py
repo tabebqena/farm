@@ -20,7 +20,7 @@ class SerializationTests(TestCase):
         json.dumps(shape)  # must not raise
         self.assertEqual(shape["name"], "Feed")
         self.assertEqual(shape["aspect"], "EXPENSE")
-        self.assertIn("deleted_at", shape)
+        self.assertNotIn("deleted_at", shape)
 
     def test_foreign_keys_serialized_without_query(self):
         relation = serialize_instance(FinancialCategory(name="X", aspect="A"))
@@ -173,13 +173,17 @@ class RecordSaveTests(TestCase):
         self.assertEqual(kinds, ["create", "update"])
 
     @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_soft_delete_kind(self):
+    def test_hard_delete_kind(self):
         category = FinancialCategory.objects.create(name="Salt", aspect="EXPENSE")
+        category_pk = category.pk
         category.delete()
         delete_log = SaveLog.objects.filter(
-            model="financialcategory", kind="soft_delete"
+            model="financialcategory", kind="hard_delete", object_id=str(category_pk)
         ).get()
-        self.assertIsNotNone(delete_log.new_shape["deleted_at"])
+        self.assertEqual(delete_log.new_shape["name"], "Salt")
+        self.assertNotIn("deleted_at", delete_log.new_shape)
+        self.assertIsNone(delete_log.trace_id)
+        self.assertIsNone(delete_log.actor_id)
 
     @override_settings(FARM_TRACKING_ENABLED=True)
     def test_derived_block_tags_role_and_reason(self):

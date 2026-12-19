@@ -127,7 +127,7 @@ def _range_filter(start=None, end=None):
 
     ``start``/``end`` are inclusive dates; ``None`` leaves that side unbounded.
     """
-    filters = {"deleted_at__isnull": True}
+    filters = {}
     if start is not None:
         filters["date__date__gte"] = start
     if end is not None:

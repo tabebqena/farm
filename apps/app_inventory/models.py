@@ -289,27 +289,31 @@ class ProductTemplate(BaseModel):
         chars = "".join(c for c in self.name.upper() if c.isalnum())[:4]
         return chars or "AN"
 
+    _hard_delete_allowed = True
+
     def next_tag(self, entity, reserved=()) -> str:
         """
-        Next suggested unique tag for *entity* on this template:
-        ``{PREFIX}{max_existing_numeric_suffix + 1}`` (1 when none exist).
+        Next suggested unique tag for *entity* on this template (peek only).
 
-        Uses ``all_objects`` (includes soft-deleted rows) so the suggested tag
-        never collides with the DB UniqueConstraint on ``(entity, unique_id)``,
-        which now applies to live rows only (soft-deleted rows no longer keep a
-        tag taken). The caller may edit the suggested value; the constraint is
-        the hard backstop.
+        The suggestion is ``max(persistent counter, live-scan max suffix + 1)``
+        so it never collides with the ``(entity, unique_id)`` unique constraint
+        and never reuses a number issued to a since-deleted product. It never
+        consumes: abandoned suggestions burn nothing (``Product.save()`` syncs
+        the counter from the saved tag). The caller may edit the suggested
+        value; the constraint is the hard backstop.
 
         *reserved* is an optional iterable of tags already spoken for but not
         yet persisted — e.g. sibling lines still sitting in a wizard session.
         The suggestion skips them so two pending lines never receive the same
         auto-generated tag before either exists in the database.
         """
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
         from apps.app_inventory.models import Product
 
         prefix = self.effective_tag_prefix
         reserved = {str(r) for r in (reserved or ()) if r}
-        existing = Product.all_objects.filter(
+        existing = Product.objects.filter(
             entity=entity, product_template=self, unique_id__startswith=prefix
         ).values_list("unique_id", flat=True)
         max_num = 0
@@ -317,7 +321,18 @@ class ProductTemplate(BaseModel):
             suffix = uid[len(prefix):] if uid else ""
             if suffix.isdigit():
                 max_num = max(max_num, int(suffix))
-        candidate = max_num + 1
+        live_next = max_num + 1
+        if entity is not None and getattr(entity, "pk", None):
+            counter_next = counters.peek_number(
+                counters.entity_scope_ct(),
+                entity.pk,
+                self.pk,
+                NumberCounter.Kind.PRODUCT_TAG,
+                live_next=live_next,
+            )
+        else:
+            counter_next = live_next
+        candidate = max(counter_next, live_next)
         while f"{prefix}{candidate}" in reserved:
             candidate += 1
         return f"{prefix}{candidate}"
@@ -328,9 +343,6 @@ class ProductTemplate(BaseModel):
     class Meta:
         verbose_name = _("product template")
         verbose_name_plural = _("product templates")
-        # Uniqueness is scoped to live rows only, so a soft-deleted template no
-        # longer keeps its identifying fields "taken" forever (the old
-        # ``unique_together`` applied to tombstones as well).
         constraints = [
             models.UniqueConstraint(
                 fields=[
@@ -341,7 +353,6 @@ class ProductTemplate(BaseModel):
                     "tracking_mode",
                     "has_tag",
                 ],
-                condition=Q(deleted_at__isnull=True),
                 name="unique_product_template_live",
             )
         ]
@@ -404,29 +415,63 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
     )
 
     @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Next free batch number for *operation* (1, 2, 3, ...).
+    def _live_next_batch_number(cls, operation) -> int:
+        from django.db.models import Max
 
-        Counts every row (soft-deleted included) so a deleted item's batch
-        number is never reused, and the sequence is replay-stable.
-        """
-        highest = (
-            cls.all_objects.filter(operation=operation)
-            .order_by("-batch_number")
-            .values_list("batch_number", flat=True)
-            .first()
-        )
+        highest = cls.objects.filter(operation=operation).aggregate(
+            value=Max("batch_number")
+        )["value"]
         return (highest or 0) + 1
+
+    @classmethod
+    def next_batch_number(cls, operation) -> int:
+        """Peek the next free batch number for *operation* (never consumes).
+
+        The persistent counter advances only at save time, so a deleted
+        item's batch number is never reused. Allocation happens in
+        :meth:`_prepare_batch_number`.
+        """
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        return counters.peek_number(
+            counters.operation_scope_ct(),
+            operation.pk,
+            0,
+            NumberCounter.Kind.INVOICE_ITEM_BATCH,
+            live_next=cls._live_next_batch_number(operation),
+        )
+
+    def _prepare_batch_number(self) -> None:
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        if self.operation_id is None:
+            return
+        if self.batch_number is None:
+            if self._state.adding:
+                self.batch_number = counters.allocate_number(
+                    counters.operation_scope_ct(),
+                    self.operation_id,
+                    0,
+                    NumberCounter.Kind.INVOICE_ITEM_BATCH,
+                    live_next=type(self)._live_next_batch_number(self.operation),
+                )
+        else:
+            counters.sync_number(
+                counters.operation_scope_ct(),
+                self.operation_id,
+                0,
+                NumberCounter.Kind.INVOICE_ITEM_BATCH,
+                self.batch_number,
+            )
 
     def full_clean(
         self, exclude=None, validate_unique=True, validate_constraints=True
     ):
-        """Default the origin/batch before validating (same contract as
-        ``InventoryMovementLine.full_clean``)."""
+        """Default the origin before validating (batch allocates at save)."""
         if not self.origin:
             self.origin = Origin.MANUAL
-        if self.batch_number is None and self.operation_id is not None:
-            self.batch_number = type(self).next_batch_number(self.operation)
         super().full_clean(
             exclude=exclude,
             validate_unique=validate_unique,
@@ -622,6 +667,7 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
                     quantity=1,
                     unit_price=unit_price,
                     unique_id=uid,
+                    origin_operation=invoice_item.operation,
                     **animal_kwargs,
                 )
                 product.invoice_items.add(invoice_item)
@@ -634,6 +680,7 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
                 quantity=qty,
                 unit_price=unit_price,
                 unique_id=unique_id,
+                origin_operation=invoice_item.operation,
                 **animal_kwargs,
             )
             product.invoice_items.add(invoice_item)
@@ -715,8 +762,6 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
                 for product in products:
                     if created_count >= int(qty_to_move):
                         break
-                    if product.deleted_at:
-                        continue
                     InventoryMovementLine.objects.create(
                         operation=operation,
                         invoice_item=self,
@@ -809,6 +854,18 @@ class Product(AmountCleanMixin, BaseModel):
     )
     invoice_items = models.ManyToManyField(
         InvoiceItem, related_name="products", verbose_name=_("invoice items")
+    )
+    # The operation whose receipt created this product (set by
+    # ``create_products_for_item``). ``PROTECT``: grace hard-delete collects
+    # origin products before the operation, so it never blocks a legitimate
+    # Undo. ``NULL`` = origin unknown (direct creation) -> never collected.
+    origin_operation = models.ForeignKey(
+        "app_operation.Operation",
+        on_delete=models.PROTECT,
+        related_name="origin_products",
+        verbose_name=_("origin operation"),
+        null=True,
+        blank=True,
     )
     unique_id = models.CharField(
         _("unique id"), max_length=50, db_index=True, null=True, blank=True
@@ -1115,6 +1172,33 @@ class Product(AmountCleanMixin, BaseModel):
                 )
         logger.debug("Product validation passed")
 
+    def _prepare_batch_number(self) -> None:
+        """Sync the persistent product-tag counter from this row's tag.
+
+        Runs at save time (inside ``BaseModel.save()``'s atomic block): an
+        explicit tag ``AN99`` advances the ``(entity, template)`` counter to
+        at least 100, so a later hard-deleted product's number is never
+        reused. Tags without trailing digits sync nothing.
+        """
+        if not (self.entity_id and self.product_template_id and self.unique_id):
+            return
+        # Only tags in the template's own prefix space advance its counter;
+        # foreign-prefixed tags (e.g. "OTHER5") are ignored.
+        prefix = self.product_template.effective_tag_prefix
+        suffix = str(self.unique_id)[len(prefix):]
+        if not str(self.unique_id).startswith(prefix) or not suffix.isdigit():
+            return
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        counters.sync_number(
+            counters.entity_scope_ct(),
+            self.entity_id,
+            self.product_template_id,
+            NumberCounter.Kind.PRODUCT_TAG,
+            int(suffix),
+        )
+
     def save(self, *args, **kwargs):
         """Save product with audit logging."""
         is_new = self.pk is None
@@ -1180,9 +1264,7 @@ class Product(AmountCleanMixin, BaseModel):
         constraints = [
             models.UniqueConstraint(
                 fields=["entity", "unique_id"],
-                # Live rows only: a soft-deleted product no longer keeps its
-                # tag "taken" for the entity, so the tag can be reused later.
-                condition=Q(unique_id__isnull=False, deleted_at__isnull=True),
+                condition=Q(unique_id__isnull=False),
                 name="unique_product_tag_per_entity",
             )
         ]
@@ -1256,6 +1338,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
     )
     group_key = models.PositiveIntegerField(
         _("batch number"),
+        blank=True,
         help_text=_(
             "Sequential batch number within the operation (1, 2, 3, ...). "
             "Lines created together in one submission share the number; a "
@@ -1358,7 +1441,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                 validate_entry_dates(_parties, self.date)
             elif self.pk and self.date is not None:
                 _original_date = (
-                    type(self).all_objects.only("date").get(pk=self.pk).date
+                    type(self).objects.only("date").get(pk=self.pk).date
                 )
                 if _original_date != self.date:
                     validate_entry_dates(
@@ -1530,38 +1613,60 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
         super().save(*args, **kwargs)
 
     @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """The next free batch number for *operation* (1, 2, 3, ...).
+    def _live_next_batch_number(cls, operation) -> int:
+        from django.db.models import Max
 
-        Batch numbers are assigned per operation, in creation order, so the
-        same action sequence always produces the same numbers — including
-        during a replay, where the grace-window hard delete removes whole
-        operations on both sides instead of individual batches.
-
-        Counts every row (soft-deleted included) so a deleted line's batch
-        number is never reused. Callers must run inside the same atomic block
-        as the line creation — a concurrent batch would compute the same
-        number and merge the two batches on the batch-reverse screen.
-        """
-        highest = (
-            cls.all_objects.filter(operation=operation)
-            .order_by("-group_key")
-            .values_list("group_key", flat=True)
-            .first()
-        )
+        highest = cls.objects.filter(operation=operation).aggregate(
+            value=Max("group_key")
+        )["value"]
         return (highest or 0) + 1
 
-    def full_clean(self, exclude=None, validate_unique=True, validate_constraints=True):
-        """Validate the line, first assigning its batch number when missing.
+    @classmethod
+    def next_batch_number(cls, operation) -> int:
+        """Peek the next free movement batch number for *operation*.
 
-        Every line belongs to a batch: a caller that did not pass a number
-        gets the operation's next one, so a single line is a batch of one.
-        Runs here — before the field validation that rejects a ``None`` — so
-        direct ``full_clean()`` calls, model-form validation and ``save()``
-        (which validates on every write) all see a number.
+        Read-only: safe from GET/formset construction. The persistent counter
+        advances only at save time (:meth:`_prepare_batch_number`), so a
+        deleted line's batch number is never reused and concurrent batches
+        cannot merge.
         """
-        if self.group_key is None and self.operation_id is not None:
-            self.group_key = type(self).next_batch_number(self.operation)
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        return counters.peek_number(
+            counters.operation_scope_ct(),
+            operation.pk,
+            0,
+            NumberCounter.Kind.MOVEMENT_GROUP,
+            live_next=cls._live_next_batch_number(operation),
+        )
+
+    def _prepare_batch_number(self) -> None:
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        if self.operation_id is None:
+            return
+        if self.group_key is None:
+            if self._state.adding:
+                self.group_key = counters.allocate_number(
+                    counters.operation_scope_ct(),
+                    self.operation_id,
+                    0,
+                    NumberCounter.Kind.MOVEMENT_GROUP,
+                    live_next=type(self)._live_next_batch_number(self.operation),
+                )
+        else:
+            counters.sync_number(
+                counters.operation_scope_ct(),
+                self.operation_id,
+                0,
+                NumberCounter.Kind.MOVEMENT_GROUP,
+                self.group_key,
+            )
+
+    def full_clean(self, exclude=None, validate_unique=True, validate_constraints=True):
+        """Validate the line (batch allocates at save, never during validation)."""
         if not self.origin:
             self.origin = Origin.MANUAL
         super().full_clean(
@@ -1865,30 +1970,60 @@ class ProductCapitalValuation(ImmutableMixin, BaseModel):
     )
 
     @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Next free batch number for *operation* (1, 2, 3, ...).
+    def _live_next_batch_number(cls, operation) -> int:
+        from django.db.models import Max
 
-        Counts every row (soft-deleted included) so a deleted valuation's
-        batch number is never reused, and the sequence is replay-stable.
-        """
-        highest = (
-            cls.all_objects.filter(operation=operation)
-            .order_by("-batch_number")
-            .values_list("batch_number", flat=True)
-            .first()
-        )
+        highest = cls.objects.filter(operation=operation).aggregate(
+            value=Max("batch_number")
+        )["value"]
         return (highest or 0) + 1
+
+    @classmethod
+    def next_batch_number(cls, operation) -> int:
+        """Peek the next free batch number for *operation* (never consumes)."""
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        return counters.peek_number(
+            counters.operation_scope_ct(),
+            operation.pk,
+            0,
+            NumberCounter.Kind.CAPITAL_VALUATION_BATCH,
+            live_next=cls._live_next_batch_number(operation),
+        )
+
+    def _prepare_batch_number(self) -> None:
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        if self.operation_id is None:
+            return
+        if self.batch_number is None:
+            if self._state.adding:
+                self.batch_number = counters.allocate_number(
+                    counters.operation_scope_ct(),
+                    self.operation_id,
+                    0,
+                    NumberCounter.Kind.CAPITAL_VALUATION_BATCH,
+                    live_next=type(self)._live_next_batch_number(self.operation),
+                )
+        else:
+            counters.sync_number(
+                counters.operation_scope_ct(),
+                self.operation_id,
+                0,
+                NumberCounter.Kind.CAPITAL_VALUATION_BATCH,
+                self.batch_number,
+            )
 
     def full_clean(
         self, exclude=None, validate_unique=True, validate_constraints=True
     ):
-        """Default the valued quantity/origin/batch before validating."""
+        """Default the valued quantity/origin before validating (batch at save)."""
         if not self.origin:
             self.origin = Origin.MANUAL
         if self.valued_quantity is None and self.product_id is not None:
             self.valued_quantity = Decimal(self.product.quantity)
-        if self.batch_number is None and self.operation_id is not None:
-            self.batch_number = type(self).next_batch_number(self.operation)
         super().full_clean(
             exclude=exclude,
             validate_unique=validate_unique,

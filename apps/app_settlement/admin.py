@@ -2,13 +2,13 @@
 
 from django.contrib import admin
 
-from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
+from apps.app_base.admin_guard import NoDeleteModelAdminMixin
 
 from .models import ObligationSettlement
 
 
 @admin.register(ObligationSettlement)
-class ObligationSettlementAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class ObligationSettlementAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`ObligationSettlement`."""
 
     list_display = ["id", "operation", "kind", "amount", "date", "officer"]

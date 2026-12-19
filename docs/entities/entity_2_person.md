@@ -8,7 +8,7 @@
 > **Primary source of contract.** This document is the authoritative contract for the **Person** entity (`Entity` with `entity_type=PERSON`) and its two views — create (`PersonCreateView`) and edit (`PersonEditView`) — driven by `PersonForm`.
 > Every clause below names its implementing code (model → form → view) and its pinning test — as plain names, never links, so renames do not break the spec.
 > Where code and spec disagree, the spec states the *intended* behavior — fix the code, not the spec.
-> Person reuses the shared Entity foundation — type/immutability/name-uniqueness/soft-delete/period-sync branches live in the [Entity lifecycle](entity_1_lifecycle.md) contract and are only cross-referenced here.
+> Person reuses the shared Entity foundation — type/immutability/name-uniqueness/hard delete/period-sync branches live in the [Entity lifecycle](entity_1_lifecycle.md) contract and are only cross-referenced here.
 
 ---
 
@@ -39,7 +39,7 @@
 | Role predicates | `Entity.is_person` (+ the `is_vendor` / `is_client` / `is_worker` / `is_shareholder` flags) |
 | Creation factory with proper defaults | `Entity.create` |
 | Open financial-period auto-creation | `Entity.save()` |
-| Type/immutability/name/soft-delete foundation | see [Entity lifecycle](entity_1_lifecycle.md) |
+| Type/immutability/name/hard delete foundation | see [Entity lifecycle](entity_1_lifecycle.md) |
 
 ### 2.2 Form layer
 

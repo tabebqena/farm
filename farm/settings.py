@@ -254,6 +254,12 @@ else:
         }
     }
 
+# SQLite busy timeout: multi-worker gunicorn shares one file; writers wait
+# briefly instead of failing instantly with "database is locked".
+_default_db = DATABASES.get("default", {})
+if str(_default_db.get("ENGINE", "")).endswith("sqlite3"):
+    _default_db.setdefault("OPTIONS", {}).setdefault("timeout", 30)
+
 
 # ---------------------------------------------------------------------------
 # Cache (query-result caching — see apps/app_base/cache.py)

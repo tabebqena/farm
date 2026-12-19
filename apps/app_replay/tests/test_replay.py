@@ -759,8 +759,8 @@ class ReplayFlowTests(TestCase):
             datetime.datetime.fromisoformat(source_trace_time),
         )
 
-    def test_prelude_row_is_recreated_with_its_timestamps_and_deleted_at(self):
-        """A soft-deleted prelude row keeps its stamps and stays soft-deleted."""
+    def test_tombstoned_prelude_row_is_skipped_and_counted(self):
+        """Strip-and-skip: a pre-removal tombstoned prelude row is not recreated."""
         rows = [
             {
                 "model": "app_entity.entity",
@@ -776,18 +776,39 @@ class ReplayFlowTests(TestCase):
             }
         ]
         mapping: dict = {}
-        pending = replay._apply_prelude(rows, mapping, replay.ReplayReport())
+        report = replay.ReplayReport()
+        pending = replay._apply_prelude(rows, mapping, report)
         self.assertEqual(pending, [])
-        created = Entity.all_objects.get(pk=mapping["app_entity.entity"][77])
+        self.assertEqual(report.skipped_soft_deleted, 1)
+        self.assertEqual(mapping, {})
+        self.assertFalse(Entity.objects.filter(name="Deleted Prelude").exists())
+
+    def test_live_prelude_row_with_null_deleted_at_is_imported(self):
+        """``deleted_at: null`` in an old shape is ignored; the row imports."""
+        rows = [
+            {
+                "model": "app_entity.entity",
+                "source_pk": "78",
+                "new_shape": {
+                    "name": "Live Prelude",
+                    "entity_type": EntityType.PERSON,
+                    "active": True,
+                    "created_at": "2020-01-01T00:00:00+00:00",
+                    "updated_at": "2020-01-02T00:00:00+00:00",
+                    "deleted_at": None,
+                },
+            }
+        ]
+        mapping: dict = {}
+        report = replay.ReplayReport()
+        pending = replay._apply_prelude(rows, mapping, report)
+        self.assertEqual(pending, [])
+        self.assertEqual(report.skipped_soft_deleted, 0)
+        created = Entity.objects.get(pk=mapping["app_entity.entity"][78])
         self.assertEqual(
             created.created_at,
             datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
         )
-        self.assertEqual(
-            created.deleted_at,
-            datetime.datetime(2020, 1, 3, tzinfo=datetime.timezone.utc),
-        )
-        self.assertFalse(Entity.objects.filter(pk=created.pk).exists())
 
     @override_settings(FARM_TRACKING_ENABLED=True)
     def test_actor_missing_from_bundle_fails_cleanly(self):

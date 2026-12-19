@@ -114,7 +114,7 @@ The reporting surface exposes **four accounting statements**, a **stock-inclusiv
 
 Every cash amount is an **aggregation over `Transaction` rows**; every stock amount is an **aggregation over `InventoryMovementLine` / `Product` / `ProductCapitalValuation` rows**. The shared rules:
 
-- **Cash rows** = `Transaction` with `deleted_at IS NULL` and `type` in the report's type set. The ledger has no balance column — balance is always `SUM(amount)` grouped by direction.
+- **Cash rows** = `Transaction` with `type` in the report's type set. The ledger has no balance column — balance is always `SUM(amount)` grouped by direction.
 - **Direction** is decided by which foreign key points at the reporting entity: `source = entity` means the entity gives the amount (outgoing), `target = entity` means the entity receives it (incoming).
 - **`Transaction.type`** is the only discriminator between cash movement, obligations, and value bookkeeping. The sets come from `TransactionType.payment_types()` (cash) and `TransactionType.issuance_types()` (obligations).
 - **Reversal linkage:** a reversal row carries `reversal_of → original`; the original exposes `reversed_by → reversal`. Each report decides whether to include or exclude these (see §6).
@@ -127,7 +127,6 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 - **Purpose:** net cash position of an entity's fund at a point in time.
 - **Scope:** person + project (world/system excluded — virtual).
 - **Calculation (models):** over `Transaction` where
-  - `deleted_at IS NULL`,
   - `type IN TransactionType.payment_types()`,
   - `date ≤ as_of`:
   - `incoming = SUM(amount)` where `target = entity`
@@ -143,7 +142,6 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 - **Purpose:** outstanding obligations owed **by** the entity (payables) and amounts owed **to** the entity (receivables), at a point in time.
 - **Scope:** person + project. A person can hold both sides across roles (vendor ⇒ receivable, client ⇒ payable, lender ⇒ receivable, worker ⇒ receivable).
 - **Calculation (models):** over `Transaction` where
-  - `deleted_at IS NULL`,
   - `date ≤ as_of`,
   - `reversal_of IS NULL` (reversal rows are not obligations),
   - and (`reversed_by IS NULL` OR `reversed_by.date > as_of`) — an original reversed after `as_of` still counts today:
@@ -163,7 +161,6 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 - **Purpose:** summarize **revenues** and **expenses** over a period → **net profit or loss**.
 - **Scope:** project **only** — `Entity.profit_loss` raises `ValueError` for non-project funds. Correction Credit/Debit may also target a **Person** fund, but persons have no P&L: those transactions are outside the income statement.
 - **Calculation (models):** over `Transaction` where
-  - `deleted_at IS NULL`,
   - `date ∈ [start, end]` (both bounds inclusive; either may be absent = unbounded):
   - define `signed(amount) = amount` if `reversal_of IS NULL` else `−amount` (a reversal cancels its original in the same or later period). A reversal row swaps source/target, so it is matched on the **opposite** side of the fund from its original and subtracted — cancelling in the same bucket, without double-counting dual-role types (SALE/PURCHASE_ISSUANCE sit in both buckets by role).
   - **income =** `Σ signed(target = fund ∧ type ∈ {SALE_ISSUANCE, CORRECTION_CREDIT_ISSUANCE, PURCHASE_ISSUANCE (project as vendor), SALE_ADJUSTMENT_INCREASE, PURCHASE_ADJUSTMENT_INCREASE})` **−** `Σ signed(source = fund ∧ type ∈ {SALE_ADJUSTMENT_DECREASE, PURCHASE_ADJUSTMENT_DECREASE})`
@@ -203,7 +200,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 
 - **Purpose:** track cash moving in and out over a period → why the balance changed.
 - **Scope:** person + project.
-- **Calculation (models):** over `Transaction` where `deleted_at IS NULL`, `type IN TransactionType.payment_types()`, `date ∈ [start, end]`:
+- **Calculation (models):** over `Transaction` where `type IN TransactionType.payment_types()`, `date ∈ [start, end]`:
   - **Opening cash** = `balance_at(start − 1 day)` (0 when no start is given).
   - **cash_in** = `Σ amount` where `target = entity`; **cash_out** = `Σ amount` where `source = entity`.
   - **Closing cash** = opening + cash_in − cash_out = `balance_at(end or today)`.
@@ -242,7 +239,7 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 
 | # | View | Calculation (models) | Implementing code |
 |---|------|----------------------|-------------------|
-| R9 | Payment Transactions | all `Transaction` where `(source = entity OR target = entity)`, `type IN payment_types()`, `deleted_at IS NULL`, ordered by `date, pk`; each row annotated `direction` (incoming if `target = entity` else outgoing) and a running balance (`+amount` incoming, `−amount` outgoing); totals = Σ incoming / Σ outgoing; current balance = `entity.balance` | `entity_payment_transactions_view` |
+| R9 | Payment Transactions | all `Transaction` where `(source = entity OR target = entity)`, `type IN payment_types()`, ordered by `date, pk`; each row annotated `direction` (incoming if `target = entity` else outgoing) and a running balance (`+amount` incoming, `−amount` outgoing); totals = Σ incoming / Σ outgoing; current balance = `entity.balance` | `entity_payment_transactions_view` |
 | R10 | Payables detail | the `Transaction` rows behind R2 (same filters), annotated `direction` = increase/decrease and a running obligation balance; totals = Σ increase / Σ decrease; current obligation = `entity.payables` | `entity_payables_view` |
 | R11 | Receivables detail | mirror of R10 using the R3 buckets; current obligation = `entity.receivables` | `entity_receivables_view` |
 | R12 | Stock value | `stock.inventory_value(entity, today)` — per `Product` owned by the entity: net active `InventoryMovementLine.quantity` × `Product.unit_price` + Σ active `ProductCapitalValuation.amount` | `stock_detail` + `stock.inventory_value` |

@@ -139,25 +139,24 @@ class ReplayTimestampOverrideTests(TestCase):
             datetime.datetime(2021, 5, 5, tzinfo=datetime.timezone.utc),
         )
 
-    def test_soft_delete_override_sets_deleted_at(self):
+    def test_legacy_deleted_at_entry_is_ignored(self):
+        """Old journal entries carrying deleted_at apply only real timestamps."""
         entity = make_entity("Override Delete")
         push_save_timestamps(
             [
                 {
                     "model": "app_entity.entity",
-                    "kind": "soft_delete",
+                    "kind": "update",
                     "created_at": None,
                     "updated_at": "2022-02-02T00:00:00+00:00",
                     "deleted_at": "2022-02-02T00:00:00+00:00",
                 }
             ]
         )
-        entity.delete()
-        kept = Entity.all_objects.get(pk=entity.pk)
-        self.assertEqual(
-            kept.deleted_at,
-            datetime.datetime(2022, 2, 2, tzinfo=datetime.timezone.utc),
-        )
+        entity.active = True
+        entity.save()
+        kept = Entity.objects.get(pk=entity.pk)
+        self.assertFalse(hasattr(kept, "deleted_at"))
         self.assertEqual(
             kept.updated_at,
             datetime.datetime(2022, 2, 2, tzinfo=datetime.timezone.utc),
@@ -235,66 +234,74 @@ class ReplayTimestampOverrideTests(TestCase):
         )
 
 
-class BaseModelSoftDeleteFieldTests(TestCase):
-    """Test BaseModel soft-delete field behavior"""
+class BaseModelFieldTests(TestCase):
+    """The soft-delete column is gone from every model."""
 
-    def test_deleted_at_initially_null(self):
-        """deleted_at should be NULL for new objects"""
+    def test_no_deleted_at_field(self):
         entity = make_entity("Test Entity")
-        self.assertIsNone(entity.deleted_at)
+        self.assertFalse(hasattr(entity, "deleted_at"))
+        self.assertNotIn("deleted_at", [f.name for f in Entity._meta.fields])
 
 
-class SoftDeleteTests(TestCase):
-    """delete() must always soft-delete — never physically remove a row."""
+class HardDeleteTests(TestCase):
+    """delete() physically removes allowed (master-data) rows, guarded."""
 
     def setUp(self):
         self.entity = make_entity("DeleteMe")
 
-    def test_delete_stamps_deleted_at_and_keeps_row(self):
-        """delete() should set deleted_at and keep the row in the table."""
+    def test_delete_removes_row(self):
         self.entity.delete()
-
-        kept = Entity.all_objects.get(pk=self.entity.pk)
-        self.assertIsNotNone(kept.deleted_at)
-
-    def test_deleted_row_hidden_from_objects_kept_in_all_objects(self):
-        """After delete(), objects excludes the row but all_objects retains it."""
-        self.entity.delete()
-
-        self.assertNotIn(self.entity, Entity.objects.all())
         self.assertFalse(Entity.objects.filter(pk=self.entity.pk).exists())
         self.assertEqual(Entity.objects.count(), 0)
-        self.assertIsNotNone(Entity.all_objects.get(pk=self.entity.pk).deleted_at)
 
-    def test_delete_is_idempotent(self):
-        """Deleting an already soft-deleted row must not raise."""
+    def test_delete_writes_hard_delete_savelog_with_shape(self):
+        from apps.app_audit.models import SaveKind, SaveLog
+
         self.entity.delete()
-        self.entity.delete()  # second delete is a no-op soft-delete
+        log = SaveLog.objects.filter(kind=SaveKind.HARD_DELETE).order_by("-pk").first()
+        self.assertIsNotNone(log)
+        self.assertEqual((log.app_label, log.model), ("app_entity", "entity"))
+        self.assertEqual(log.new_shape.get("name"), "DeleteMe")
+        self.assertNotIn("deleted_at", log.new_shape)
 
-    def test_deleted_row_can_be_restored(self):
-        """Clearing deleted_at after delete() should bring the row back."""
+    def test_second_delete_on_missing_row_fails_loudly_via_refresh(self):
+        """A deleted row cannot be resurrected by saving the stale instance."""
+        pk = self.entity.pk
         self.entity.delete()
+        stale = Entity(pk=pk, entity_type=EntityType.PERSON, name="DeleteMe")
+        with self.assertRaises(Exception):
+            stale.save()
 
-        self.entity.deleted_at = None
-        self.entity.save()
-
-        self.assertIn(self.entity, Entity.objects.all())
-
-    def test_queryset_delete_soft_deletes_every_row(self):
-        """Bulk queryset.delete() should soft-delete each row, not hard-delete."""
+    def test_queryset_delete_hard_deletes_every_row(self):
         other = make_entity("DeleteMeToo")
-        self.assertEqual(Entity.all_objects.count(), 2)
+        self.assertEqual(Entity.objects.count(), 2)
 
-        deleted_count, _ = Entity.all_objects.filter(
+        deleted_count, _ = Entity.objects.filter(
             name__in=[self.entity.name, other.name]
         ).delete()
 
         self.assertEqual(deleted_count, 2)
         self.assertEqual(Entity.objects.count(), 0)
-        self.assertEqual(Entity.all_objects.count(), 2)
-        self.assertEqual(
-            Entity.all_objects.filter(deleted_at__isnull=True).count(), 0
+
+    def test_queryset_delete_with_blocker_is_atomic(self):
+        """A blocker anywhere in the selected set refuses the whole delete."""
+        from django.core.exceptions import ValidationError
+
+        from apps.app_entity.models import EntityFile
+
+        EntityFile.objects.create(
+            entity=self.entity, title="doc", file="entity_files/2026/doc.pdf"
         )
+        other = make_entity("DeleteMeToo")
+        with self.assertRaises(ValidationError):
+            Entity.objects.filter(
+                name__in=[self.entity.name, other.name]
+            ).delete()
+        # Nothing was deleted: neither the blocked entity (nor its file row)
+        # nor the otherwise-deletable second entity.
+        self.assertTrue(Entity.objects.filter(pk=self.entity.pk).exists())
+        self.assertTrue(Entity.objects.filter(pk=other.pk).exists())
+        self.assertEqual(EntityFile.objects.count(), 1)
 
 
 class PostSaveTaskDispatchTests(TestCase):

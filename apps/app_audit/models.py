@@ -28,7 +28,10 @@ class SaveKind(models.TextChoices):
 
     CREATE = "create", _("Create")
     UPDATE = "update", _("Update")
+    # Historical only: emitted by the pre-hard-delete soft-delete era, never
+    # written any more. Kept so old journal rows stay valid/displayable.
     SOFT_DELETE = "soft_delete", _("Soft delete")
+    HARD_DELETE = "hard_delete", _("Hard delete")
 
 
 class TraceStatus(models.TextChoices):
@@ -112,8 +115,9 @@ class ActionTrace(models.Model):
 class SaveLog(models.Model):
     """One ``save()`` of a tracked model, storing the row's new shape.
 
-    ``new_shape`` holds the row's full field values *after* the save, so it is
-    self-contained and survives a later soft delete of the row. Derived rows
+    ``new_shape`` holds the row's full field values *after* the save (for
+    ``hard_delete`` rows: the pre-delete shape), so it is self-contained and
+    survives a later physical deletion of the row. Derived rows
     (``is_derived=True``) also carry ``role`` / ``reason_code`` / ``reason_text``
     describing which app rule created them and why.
     """

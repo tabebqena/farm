@@ -213,7 +213,7 @@ class ObligationSettlement(
             validate_entry_dates(_parties, self.date)
         elif self.pk and self.date is not None:
             _original_date = (
-                type(self).all_objects.only("date").get(pk=self.pk).date
+                type(self).objects.only("date").get(pk=self.pk).date
             )
             if _original_date != self.date:
                 validate_entry_dates(_parties, self.date, old_value=_original_date)

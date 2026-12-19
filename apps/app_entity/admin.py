@@ -7,7 +7,7 @@ Registers the :class:`Entity`, :class:`EntityFile`, :class:`ContactInfo`,
 
 from django.contrib import admin
 
-from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
+from apps.app_base.admin_guard import NoDeleteModelAdminMixin
 
 from .models import ContactInfo, Entity, EntityFile, Stakeholder
 from .models.category import (
@@ -17,21 +17,21 @@ from .models.category import (
 
 
 @admin.register(Entity)
-class EntityClass(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class EntityClass(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`Entity`."""
 
     ...
 
 
 @admin.register(EntityFile)
-class EntityFileClass(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class EntityFileClass(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`EntityFile`."""
 
     ...
 
 
 @admin.register(ContactInfo)
-class ContactInfoAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class ContactInfoAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`ContactInfo` (phone / email / address / website)."""
 
     list_display = ("entity", "contact_type", "value", "label", "is_primary")
@@ -42,7 +42,7 @@ class ContactInfoAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
 @admin.register(FinancialCategoriesEntitiesRelations)
 class FinancialCategoriesEntitiesRelationsAdmin(
-    SoftDeleteAdminGuardMixin, admin.ModelAdmin
+    NoDeleteModelAdminMixin, admin.ModelAdmin
 ):
     """Admin for the category ↔ entity through model."""
 
@@ -53,14 +53,14 @@ class FinancialCategoriesEntitiesRelationsAdmin(
 
 
 @admin.register(Stakeholder)
-class StakeholderClass(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class StakeholderClass(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`Stakeholder`."""
 
     ...
 
 
 @admin.register(FinancialCategory)
-class FinancialCategoryAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class FinancialCategoryAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`FinancialCategory` — create/edit expense categories."""
 
     list_display = ("name", "aspect", "description")

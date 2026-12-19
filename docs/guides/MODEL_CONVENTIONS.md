@@ -1,4 +1,4 @@
-# Model Conventions — soft delete & `on_delete=PROTECT`
+# Model Conventions — guarded hard delete & `on_delete=PROTECT`
 
 This document explains the project's model conventions around deletion. It is
 the canonical reference for the mandatory rule stated in
@@ -7,37 +7,42 @@ the canonical reference for the mandatory rule stated in
 
 ---
 
-> **Admin-only delete.** [`Model.delete()`](../../apps/app_base/models.py)
-> (soft delete via `deleted_at`) is an **admin-only** action — only Django admin
-> may invoke it. The project UI must not expose a view, form, or button that
-> actually calls `.delete()`. User-facing flows use domain actions instead —
-> deactivation (`active` / `is_active`), status transitions, or reversal. If a
-> row genuinely must be removed, do it through Django admin so the deletion
-> guard and the audit log apply.
+> **No admin delete.** Deletion is banned in Django admin for every model
+> (`has_delete_permission=False`, enforced by a system check). The only ways a
+> row is removed are: reversal (UI), the grace-window `Operation.hard_delete`
+> Undo confirm page (creating officer, within window), and the guarded code-path
+> `BaseModel.delete()` in a shell session for master-data models that opt in
+> with `_hard_delete_allowed`. The project UI must not expose any other delete
+> control. `User` is never deleted — deactivate with `is_active=False`.
 
-## 1. Why the project only soft-deletes
+## 1. Why hard delete is guarded
 
-Every record in the system inherits from
-[`BaseModel`](../../apps/app_base/models.py), which provides the soft-delete
-column `deleted_at`:
+Every record inherits from [`BaseModel`](../../apps/app_base/models.py). There
+is no soft-delete column any more (`deleted_at` was removed; production had
+zero tombstones ever):
 
-- [`BaseModel.delete()`](../../apps/app_base/models.py) **never removes a row**.
-  It stamps `deleted_at = now` and re-saves, so the row stays in the table for
-  the audit trail and can be restored later by clearing `deleted_at`.
-- [`BaseModel.save()`](../../apps/app_base/models.py) runs `full_clean()`, so
-  every save — including a soft delete — is validated.
-- The default managers mirror this:
-  - `objects` ([`ActiveManager`](../../apps/app_base/managers.py)) hides
-    soft-deleted rows (`deleted_at IS NULL`).
-  - `all_objects` (unfiltered) keeps every row reachable, tombstones included.
-- Bulk writes are restricted by [`SafeQuerySet`](../../apps/app_base/managers.py)
-  — bulk `update`/`bulk_create` are blocked and queryset `delete()` soft-deletes
-  row by row.
+- [`BaseModel.delete()`](../../apps/app_base/models.py) **physically removes**
+  the row through Django's deletion `Collector`, but only for models with
+  `_hard_delete_allowed = True` (master data). Every other model raises a
+  `ValidationError` naming the correct path (reversal, grace Undo, parent
+  collection, deactivation).
+- Every physical deletion writes one `SaveLog` row per business row with
+  `kind=hard_delete` and the row's pre-delete JSON shape, inside the same
+  transaction — the audit trail survives the row.
+- [`BaseModel.save()`](../../apps/app_base/models.py) runs `full_clean()` on
+  every save.
+- `objects` is the only project manager and sees every row. Bulk writes are
+  restricted by [`SafeQuerySet`](../../apps/app_base/managers.py) — bulk
+  `update`/`bulk_create` are blocked, and queryset `delete()` plans the whole
+  selected set through the guarded path in one atomic block.
+- Batch numbers and product tags come from persistent
+  [`NumberCounter`](../../apps/app_base/models.py) scopes (see §6), so numbers
+  are never reused after a hard delete.
 
-Because deletes are always `UPDATE`s, **Django's `on_delete` behavior is never
-triggered**: nothing cascades, nothing is set to NULL, and no `ProtectedError`
-is raised by the database layer. Those declarations exist purely for schema
-semantics and for Django admin's delete-confirmation logic.
+`on_delete` declarations now have real teeth for hard deletes: the Collector
+fires for M2M through-rows, and `PROTECT` is the backstop that refuses a delete
+whose dependents were not collected. No `CASCADE`/`SET_NULL` FKs exist in
+runtime models (verified), so nothing cascades silently.
 
 ---
 
@@ -74,34 +79,28 @@ officer = models.ForeignKey(
 ### Bad
 
 ```python
-entity = models.ForeignKey("Entity", on_delete=models.CASCADE, ...)  # never fire
-officer = models.ForeignKey(User, on_delete=models.SET_NULL, ...)    # never fires
+entity = models.ForeignKey("Entity", on_delete=models.CASCADE, ...)  # silent cascade
+officer = models.ForeignKey(User, on_delete=models.SET_NULL, ...)    # silent null-out
 ```
 
 ---
 
 ## 3. Why `PROTECT`
 
-1. **Declarations must match reality.** Soft delete means `CASCADE` and
-   `SET_NULL` can never run. Declaring them is misleading: Django admin would
-   offer to "delete related objects" or "set related objects to null", and
-   future hard-delete code would get behavior nobody planned for.
+1. **Dependents stay visible and protected.** A parent with dependents outside
+   its deletion set is refused with a `ValidationError` naming what to delete
+   (or reverse) first; the DB `PROTECT` backstop catches anything the guard
+   missed. Children are never silently swept away.
 
-2. **Dependents stay visible and protected.** With `PROTECT`, a parent that has
-   live children is treated as undeletable — Django admin's delete-confirmation
-   page lists the protected rows, and any code path that tries to remove the
-   parent gets a clear signal. This keeps the audit trail intact: children are
-   never silently swept away.
+2. **Uniform, predictable semantics.** Every FK behaves the same way — there is
+   no split between "owned children that vanish" (cascade) and "optional links
+   that disappear" (set null) outside the explicitly declared auto-collect
+   relations (§5).
 
-3. **Uniform, predictable semantics.** Every FK behaves the same way. There is
-   no split between "owned children that vanish" and "optional links that
-   disappear" — which would be doubly dangerous under a system where neither
-   effect can actually happen.
-
-4. **Leaf-up deletion.** To delete a parent you first delete (soft) — or
-   reverse — its dependents, one level at a time. This is the intended,
-   audited workflow and mirrors the DB `PROTECT` semantics the schema now
-   declares everywhere.
+3. **Leaf-up deletion.** To delete a parent you first delete (where allowed) or
+   reverse its dependents, one level at a time. This is the intended, audited
+   workflow and mirrors the DB `PROTECT` semantics the schema declares
+   everywhere.
 
 ---
 
@@ -109,113 +108,97 @@ officer = models.ForeignKey(User, on_delete=models.SET_NULL, ...)    # never fir
 
 To remove a record:
 
-1. Remove (soft-delete) or reverse its dependents first, deepest first.
-2. Then call `obj.delete()` (or filter through `all_objects` and delete) — this
-   only stamps `deleted_at`.
-3. To undo a mistake, clear `deleted_at` and `save()` to restore the row.
+1. Check `obj.deletion_preview()` — it lists every row that would be deleted
+   (business rows, M2M links, counter cleanups, files) plus blockers.
+2. Remove or reverse blockers first, deepest first (financial records are
+   reversed, never deleted).
+3. Call `obj.delete()` from a shell/code path — master-data models only. There
+   is no undo: the `hard_delete` SaveLog rows and backups are the recovery
+   story.
 
 Do not write code that relies on cascade-removal or null-out side effects: they
-will never run. If a workflow genuinely needs to "detach" an optional link, set
-the field to `None` and `save()` explicitly in the view/model logic — that is
-an application decision, not an `on_delete` decision.
+do not exist in this schema. If a workflow genuinely needs to "detach" an
+optional link, set the field to `None` and `save()` explicitly in the
+view/model logic — that is an application decision, not an `on_delete`
+decision.
 
 ---
 
-## 5. The soft-delete guard (parent with children)
+## 5. The hard-delete guard (parent with children)
 
-[`BaseModel.delete()`](../../apps/app_base/models.py) refuses to soft-delete a
-**live** parent while it still has **live** dependents — reverse FK / one-to-one
-relations whose `on_delete` is not `SET_NULL`/`SET_DEFAULT`. It raises a
-`ValidationError` (`code="delete_blocked"`) that lists, per dependent type,
-what to delete (or reverse) first. Dependents that are already soft-deleted are
-ignored, so deletion proceeds leaf-up. [`get_delete_blockers()`](../../apps/app_base/models.py)
-exposes the same list for reuse.
+[`BaseModel.delete()`](../../apps/app_base/models.py) refuses to delete a parent
+while dependents **outside the deletion set** still reference it — reverse FK /
+one-to-one relations whose `on_delete` is not `SET_NULL`/`SET_DEFAULT`. It
+raises a `ValidationError` (`code="delete_blocked"`) that lists, per dependent
+type, what to delete (or reverse) first. [`get_delete_blockers()`](../../apps/app_base/models.py)
+exposes the same list, evaluated for the root **and** every auto-collected
+child. The whole delete runs in one transaction, so a failed delete leaves no
+partial deletes (and no SaveLog rows) behind.
 
-Each model may opt relations out of the guard and **auto soft-delete** them
+Each model may opt relations out of the guard and **auto-collect** them
 instead. This is how circular references are broken, so two models that point
 at each other do not deadlock the guard (the owning side declares the cascade):
 
-- `_delete_auto_relations` — tuple of reverse-relation (accessor) names whose
-  live rows are soft-deleted automatically when the record is deleted. Those
-  relations never block.
+- `_hard_delete_auto_relations` — tuple of reverse-relation (accessor) names
+  whose rows are hard-deleted automatically with the record. Those relations
+  never block.
 - `_delete_guard_ignore_relations` — tuple of reverse-relation names to ignore
   entirely (neither block nor auto-delete). Reserved for references the caller
   intentionally leaves behind.
 
-Example — `Entity` auto-deletes its owned light rows (contacts, stakeholder /
-membership links, category relations)
-while its financial history (products, operations, transactions) still blocks:
+Example — `Entity` auto-collects its owned light rows (contacts, stakeholder /
+membership links, category relations, notes) while its financial history
+(products, operations, transactions, files) still blocks:
 
 ```python
 class Entity(BaseModel):
-    _delete_auto_relations = (
+    _hard_delete_allowed = True
+    _hard_delete_auto_relations = (
         "contacts",
         "stakeholders",
         "memberships",
         "financial_categories_entities_relations",
+        "notes",
     )
 ```
 
-The guard is re-entrancy safe (an auto-soft-delete that loops back to a record
-already being deleted is a no-op) and the whole delete runs in a transaction,
-so a failed delete leaves no partial soft deletes behind.
-
-`_before_soft_delete()` is a final hook that runs after the guard has passed and
-after `_delete_auto_relations` have been soft-deleted. Use it for owned children
-that have no reverse FK for the guard to discover — for example an `Operation`'s
-ledger `Transaction`s, which attach through a `GenericForeignKey`
-(`content_type` / `object_id`) and are therefore soft-deleted by the operation
-itself.
+GenericForeignKey children (an `Operation`'s ledger `Transaction`s) have no
+reverse FK for the guard to discover; they are collected only by
+`Operation.hard_delete`'s explicit plan.
 
 ### 5.1 Django admin
 
-Django admin's own delete confirmation runs the database deletion collector,
-which sees **every** row (soft-deleted tombstones included) and every
-`on_delete=PROTECT` relation. Left alone, it would refuse deletes the guard
-allows — for example an owned contact row would block deleting its
-entity, and tombstones would be listed as protected.
-
-[`SoftDeleteAdminGuardMixin`](../../apps/app_base/admin_guard.py) re-points the
-admin delete decision at `get_delete_blockers()`: tombstones and owned rows stop
-blocking, live dependents are still refused, and a guard `ValidationError` is
-surfaced as an admin error message. Mix it in **before** `admin.ModelAdmin` on
-any admin class whose model uses this convention:
-
-```python
-from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
-
-@admin.register(Entity)
-class EntityClass(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
-    ...
-```
+Admin delete is banned outright: [`NoDeleteModelAdminMixin`](../../apps/app_base/admin_guard.py)
+returns `has_delete_permission() → False` on every `ModelAdmin` and inline, and
+a system check fails the build if any registered admin/inline allows deletion.
+There is no admin delete page and no safe-collect admin UI — deletion is a
+deliberate code-path action with a preview.
 
 ---
 
-## 6. Exceptions
+## 6. Persistent counters & generic scopes
+
+[`NumberCounter`](../../apps/app_base/models.py) is the documented exception to
+the FK-to-scope pattern: scopes are generic (content type + id(s), no FK to the
+scope document, by design) because a counter must outlive the rows it counted
+and scopes span many models. `scope_id_2` is a non-null sentinel (`0`) so the
+unique constraint enforces on SQLite. Counter rows are internal cleanup rows —
+excluded from replay bundles and `compare`, included in the backup
+`fingerprint`, deleted with their scope document, and never journaled as
+hard-delete SaveLog rows. Product tags use `(Entity content type, entity pk,
+template pk)`; operation-scope counters die with the operation in the grace
+plan.
+
+`Product.origin_operation` is a normal `PROTECT` FK (null = origin unknown):
+grace hard-delete collects origin products before the operation, so it never
+blocks a legitimate Undo.
+
+---
+
+## 7. Exceptions
 
 None by default. Legacy or unchanged schema fields that already use
-`CASCADE`/`SET_NULL` are left as-is (they are migrated toward `PROTECT`
-incrementally and never fire anyway). Any genuinely justified deviation in
-**new** code must be discussed with the maintainer and accompanied by an
+`CASCADE`/`SET_NULL` are left as-is. The `NumberCounter` generic scope (above)
+is the one deliberate structural exception. Any genuinely justified deviation
+in **new** code must be discussed with the maintainer and accompanied by an
 explicit rationale before it is merged.
-
----
-
-## 7. Quick verification
-
-A reviewer (or agent) can scan for violations with a project-wide grep on the
-current model sources:
-
-```bash
-# Should print nothing (migrations/coverage excluded)
-grep -rn "on_delete=models.CASCADE\|on_delete=models.SET_NULL\|on_delete=models.SET_DEFAULT" apps --include=*.py \
-  | grep -v "/migrations/" || echo "OK — no non-PROTECT on_delete in model code"
-```
-
-See also:
-
-- [`docs/guides/README.md`](README.md) — guide index
-- [`apps/app_base/models.py`](../../apps/app_base/models.py) — `BaseModel` /
-  soft delete
-- [`apps/app_base/managers.py`](../../apps/app_base/managers.py) — managers &
-  soft-delete queryset

@@ -414,13 +414,10 @@ class ProductTagUniquenessTest(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("unique_id", form.errors)
 
-    def test_soft_deleted_product_frees_tag_for_reuse(self):
-        """A soft-deleted product no longer keeps its tag taken.
+    def test_tag_reusable_only_after_hard_delete_and_never_suggested_again(self):
+        """Hard delete frees the explicit tag, but next_tag never re-suggests it."""
+        from django.db.models.deletion import Collector
 
-        The UniqueConstraint is now conditional on ``deleted_at__isnull=True``,
-        so only live rows compete for ``(entity, unique_id)`` — the tag can be
-        reused after a soft delete instead of raising IntegrityError.
-        """
         original = Product.objects.create(
             product_template=self.individual,
             entity=self.project,
@@ -428,7 +425,13 @@ class ProductTagUniquenessTest(TestCase):
             quantity=1,
             unique_id="TAG-1",
         )
-        original.delete()  # soft-delete: stamps deleted_at, keeps the row
+        original_pk = original.pk
+        # Products have no direct delete path; simulate origin-operation
+        # collection (the only physical delete a product can get).
+        collector = Collector(using="default")
+        collector.collect([original])
+        collector.delete()
+        self.assertFalse(Product.objects.filter(pk=original_pk).exists())
 
         replacement = Product.objects.create(
             product_template=self.individual,
@@ -438,12 +441,7 @@ class ProductTagUniquenessTest(TestCase):
             unique_id="TAG-1",
         )
         self.assertIsNotNone(replacement.pk)
-        self.assertNotEqual(original.pk, replacement.pk)
-        # Tombstone + one live row share the tag; only the live one is visible.
-        self.assertEqual(
-            Product.all_objects.filter(entity=self.project, unique_id="TAG-1").count(),
-            2,
-        )
+        self.assertNotEqual(original_pk, replacement.pk)
         self.assertEqual(
             Product.objects.filter(entity=self.project, unique_id="TAG-1").count(),
             1,

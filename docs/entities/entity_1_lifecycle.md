@@ -18,12 +18,12 @@
 |-------|-------|-----------|
 | Model | `Entity` (single table for all parties + virtual counters) | |
 | Type choice-set | `EntityType` — `PERSON`, `PROJECT`, `SYSTEM`, `WORLD` | |
-| Managers | `Entity.objects` (live only) / `Entity.all_objects` (incl. soft-deleted) | |
+| Managers | `Entity.objects` (all rows; no `all_objects`) | |
 | Immutable fields | `entity_type`, `user` (via `_immutable_fields`) | |
 | Uniqueness (live-only) | `unique_entity_name_live` — one live `name` per entity | |
 | Virtual singletons | exactly one `SYSTEM`, exactly one `WORLD` (enforced in `clean()` on create) | |
 | Admin | `EntityClass` (registered `Entity`) — admin-only delete | |
-| Soft-delete auto relations | `contacts`, `stakeholders`, `memberships`, `financial_categories_entities_relations` | |
+| Hard delete auto relations | `contacts`, `stakeholders`, `memberships`, `financial_categories_entities_relations` | |
 
 **Flat metadata fields:** `name` (required at form layer), `description`, project-only `feasibility_study` / `start_date` / `end_date`, `locked_through` (books-lock cut-off), optional `user` (OneToOne, PROTECT), `is_internal`, role flags `is_vendor` / `is_client` / `is_worker` / `is_shareholder`, `active`.
 
@@ -40,14 +40,14 @@
 | `get_display_name()` / `__str__()` / `get_absolute_url()` (→ `entity_detail`) | |
 | Immutability of `entity_type` + `user` | `_immutable_fields` on `Entity` |
 | Open financial-period sync on activation / deactivation | `Entity.save()` |
-| Soft-delete audit override | `Entity.delete()` |
+| Hard delete audit override | `Entity.delete()` |
 | Derived financial read-model (`balance_at`, `payables_at`, `receivables_at`, `profit_loss`, `balance`/`payables`/`receivables`, `can_pay`) | |
 
 ### 2.2 Shared base layer (`app_base`)
 
 | Concern | Implementing code |
 |---------|-------------------|
-| Soft-delete + delete guard (`get_delete_blockers`, `_auto_soft_delete_dependents`, `_perform_soft_delete`) | `BaseModel` |
+| Hard-delete guard (`get_delete_blockers`, `_build_hard_delete_plan`, `execute_guarded_hard_delete`) | `BaseModel` |
 | Live-only manager, no bulk writes | `ActiveManager` / `SafeQuerySet` / `DefaultManager` |
 | Save-time immutability guard | `ImmutableMixin` |
 | Audit fields | `BaseModel` |
@@ -81,9 +81,9 @@
 |---------|-----------|
 | List view GET + list filters | `app_entity.tests.test_views_get_entity_list_view`, `test_entity_list_filters_*` (5 files) |
 | Detail view GET + financial summary context | `app_entity.tests.test_views_get_entity_detail_view` |
-| Soft-delete guard + auto-delete + circular links | `app_entity.tests.test_soft_delete_guard` |
+| Hard delete guard + auto-delete + circular links | `app_entity.tests.test_soft_delete_guard` |
 | Admin delete integration | `app_entity.tests.test_admin_delete` |
-| Live-only name reuse | `app_entity.tests.test_soft_delete_unique_reuse` |
+| Name reuse after hard delete | `app_entity.tests.test_soft_delete_unique_reuse` |
 | Entry floor / books lock | `PersonCreateViewTest.test_person_create_sets_entry_floor` · `app_operation.tests.period.test_downstream_entry_date_guards` |
 
 ---
@@ -92,10 +92,10 @@
 
 - **One table, four kinds.** `entity_type` is a `TextChoices` on `Entity`: `person`, `project`, `system`, `world`. `system` + `world` are **virtual** (`is_virtual`), are singletons, and are exempt from the entry floor and books lock.
 - **Immutability.** `entity_type` and `user` cannot change after first save (`_immutable_fields`). The UI never edits them; changing them raises `"You can't edit this field …"` from `ImmutableMixin.save()`.
-- **Unique live name.** DB constraint `unique_entity_name_live` scopes name uniqueness to rows with `deleted_at IS NULL`, so a soft-deleted entity's name can be reused (the old `unique=True` is gone). Person/Project forms mirror this with a friendlier live-only duplicate check (see Person/Project contracts).
+- **Unique name.** DB constraint `unique_entity_name_live` is unconditional: a name is taken while its row exists and freed only by hard delete. Person/Project forms mirror this with a friendlier duplicate check (see Person/Project contracts).
 - **Virtual singleton clean rules.** On create, `SYSTEM` forces `is_internal=True`; `WORLD` forces `is_internal=False`; a virtual entity clears every role flag (`is_vendor`, `is_worker`, `is_client`, `is_shareholder`). Only one `SYSTEM` and one `WORLD` may ever exist.
 - **Role flags are optional identity, not type.** `is_vendor` / `is_client` / `is_worker` / `is_shareholder` on a person/project are the flat "capability" flags that stakeholder assignment (and operations like Purchase/Sale/Worker Advance) read; they never override `entity_type`.
-- **Soft-delete / PROTECT semantics.** `Entity.delete()` is a soft delete (stamps `deleted_at`). The `BaseModel` guard blocks deletion while **live financial-history dependents** exist (products, operations, transactions and other records whose FK is PROTECT/CASCADE and which are *not* auto-declared). The *owned light rows* — `contacts`, `stakeholders`, `memberships` (target side), `financial_categories_entities_relations` — are declared in `_delete_auto_relations` and are **auto soft-deleted** with the entity (which also breaks circular person↔project links). Deleting an `Operation` also soft-deletes its ledger `Transaction`s (`HasRelatedTransactions._before_soft_delete`), so leaf-up cleanup works. Deletion is an **admin-only** action; no project UI view/form/button calls `Entity.delete()`. The admin delete page uses `SoftDeleteAdminGuardMixin` so tombstones and owned rows do not block (§5.7).
+- **Hard delete / PROTECT semantics.** `Entity.delete()` is a guarded hard delete (`_hard_delete_allowed`), code-path only (shell); the `BaseModel` guard blocks deletion while **financial-history dependents** exist (products, operations, transactions, files and other records whose FK is PROTECT and which are *not* auto-declared). The *owned light rows* — `contacts`, `stakeholders`, `memberships` (target side), `financial_categories_entities_relations`, `notes` — are declared in `_hard_delete_auto_relations` and are **auto hard-deleted** with the entity (which also breaks circular person↔project links); the feasibility-study file and `(entity, template)` tag counters are cleaned up in the same plan. An `Operation` is never deleted this way (reversal-only, plus the grace-window Undo which removes its ledger `Transaction`s). Admin delete is banned for every model (§5.7); no project UI view/form/button calls `Entity.delete()`.
 - **`Entity.create()` factory is the sanctioned way to create entities** (used by every view, seeder and the wizard): it wraps creation in `transaction.atomic()`, applies canonical names for the singletons, saves once with `active=False`, then re-saves with the requested `active` value, so the open-period logic in `Entity.save()` runs with the final state.
 - **Entry floor & books lock live on `Entity`.** `entry_floor` is the entity's `start_date` (else its creation date); entries dated before it are rejected. `locked_through` (staff-set, forward-only in the UI) rejects entries dated on or before it, and an entry inside the locked zone cannot be re-dated at all. Virtual entities are exempt. See `Entity.validate_writable_date`.
 
@@ -132,7 +132,7 @@ Entry points: `Entity.create(entity_type, name=…, is_* flags, active=…)` —
 | VC2 | `SYSTEM` is a singleton | no live `SYSTEM` row exists on create | `ValidationError` | `"System entity already exists."` | `Entity.clean()` | no direct pinning test in `app_entity` suite (gap; exercised indirectly by one-per-DB test helpers and `seed`) |
 | VC3 | `WORLD` is a singleton | no live `WORLD` row exists on create | `ValidationError` | `"World entity already exists."` | `Entity.clean()` | no direct pinning test in `app_entity` suite (gap; exercised indirectly) |
 | VC4 | Role flags cleared on virtual | `SYSTEM`/`WORLD` never carry vendor/worker/client/shareholder flags | flags forced off in `clean()` | — (forced, not an error) | `Entity.clean()` | no direct pinning test in `app_entity` suite (gap) |
-| VC5 | Live name unique | no other **live** row shares `name` | DB `IntegrityError` → form shows friendly error before save | constraint `unique_entity_name_live` | form `clean_name` + DB | `PersonCreateViewTest.test_person_create_invalid_duplicate_name` · `EntityNameReuseAfterSoftDeleteTests` |
+| VC5 | Name unique | no other row shares `name` | DB `IntegrityError` → form shows friendly error before save | constraint `unique_entity_name_live` | form `clean_name` + DB | `PersonCreateViewTest.test_person_create_invalid_duplicate_name` · `EntityNameReuseAfterHardDeleteTests` |
 
 #### 5.1.2 Success effects
 
@@ -172,46 +172,41 @@ Validation/scoping branches:
 
 | # | Branch | Behavior | Enforced by | Pinned by test |
 |---|--------|----------|-------------|----------------|
-| LV1 | Base queryset | starts from `Entity.all_objects` so the deleted filter can see tombstones | `EntityListView.get` | `EntityListViewTest` |
+| LV1 | Base queryset | starts from `Entity.objects` | `EntityListView.get` | `EntityListViewTest` |
 | LV2 | Type filter (`type`) | `person` → PERSON; `project` → PROJECT; `system_world` → SYSTEM+WORLD; `all` (default) → **excludes** SYSTEM+WORLD | `EntityListView.get` | `EntityListFilterByTypeTest` (4 tests) |
-| LV3 | Deletion filter (`deletion`) | `deleted` → `deleted_at IS NOT NULL`; `undeleted` (default) → live only | `EntityListView.get` | context/filter tests |
+| LV3 | ~~Deletion filter~~ | removed — hard-deleted rows do not exist | — | — |
 | LV4 | Activation filter (`activation`) | `active` (default) → `active=True`; `inactive` → `active=False` | `EntityListView.get` | `EntityListFilterByActivationTest` |
 | LV5 | Search (`q`) | `name__icontains` case-insensitive substring | `EntityListView.get` | `EntityListSearchTest` |
-| LV6 | Combined filters | type + deletion + activation + search compose (AND) | `EntityListView.get` | `EntityListCombinedFiltersTest` |
-| LV7 | Context | exposes `entities`, `type_filter`, `deletion_filter`, `activation_filter`, `search_query` | view context | `EntityListContextDataTest` |
+| LV6 | Combined filters | type + activation + search compose (AND) | `EntityListView.get` | `EntityListCombinedFiltersTest` |
+| LV7 | Context | exposes `entities`, `type_filter`, `activation_filter`, `search_query` | view context | `EntityListContextDataTest` |
 | LV8 | Auth | unauthenticated users are redirected | global auth (login-required middleware) | `EntityListViewTest.test_unauthenticated_user_redirected_from_entity_list` |
 
 #### 5.4.2 `EntityDetailView` (GET, URL `<int:pk>/` → `entity_detail`)
 
 | # | Branch | Behavior | Enforced by | Pinned by test |
 |---|--------|----------|-------------|----------------|
-| DV1 | Load | live entity by pk (`Entity.objects`); soft-deleted/missing → 404 with message | `get_object_or_404` (farm shortcut) | `EntityDetailViewTest.test_nonexistent_entity_detail_returns_404` |
+| DV1 | Load | live entity by pk (`Entity.objects`); hard deleted/missing → 404 with message | `get_object_or_404` (farm shortcut) | `EntityDetailViewTest.test_nonexistent_entity_detail_returns_404` |
 | DV2 | Edit target | navigation Edit link → `project_edit` for PROJECT else `person_edit` | `EntityDetailView.get` | detail navigation tests |
 | DV3 | Financial summary | context carries `payables`, `receivables`, `stock_value` (`inventory_value(entity, today)`), `currency` (`settings.CURRENCY_SYMBOL`) | view + `Entity.payables`/`receivables` + `stock.inventory_value` | `EntityDetailViewTest.test_entity_detail_context_has_financial_summary` · `test_entity_detail_reflects_payables` · `test_entity_detail_reflects_stock_value` · `test_entity_detail_financial_summary_links_and_balance` |
 | DV4 | Stakeholders | detail template renders stakeholder/membership links | template + reverse relations | `EntityDetailViewTest.test_entity_detail_with_stakeholders` |
 | DV5 | Auth | unauthenticated users are redirected | global auth | `EntityDetailViewTest.test_unauthenticated_user_redirected_from_entity_detail` |
 
-### 5.5 `delete` (admin-only, soft)
+### 5.5 `delete` (code-path hard delete)
 
-`Entity.delete()` is reachable only through Django admin (staff superuser). The project UI must never expose it. The admin delete decision is governed by `SoftDeleteAdminGuardMixin` (see §5.7), so tombstones and owned auto-relation rows do not block.
+`Entity.delete()` is a guarded hard delete reachable only from code (shell); the project UI must never expose it. Each deletion writes `hard_delete` SaveLog rows (pre-delete JSON) in the same transaction.
 
 | # | Branch | Behavior | Enforced by | Pinned by test |
 |---|--------|----------|-------------|----------------|
-| DL1 | Live financial dependents exist | deletion **blocked** — `ValidationError` (code `delete_blocked`) names the dependents (e.g. products/operations) | `BaseModel.get_delete_blockers` | `EntityGuardTests.test_delete_blocked_while_live_child_exists` · `test_get_delete_blockers_lists_dependents` |
-| DL2 | Blocked delete leaves auto children untouched | guard fails before `_auto_soft_delete_dependents` runs | `BaseModel.delete` ordering | `EntityGuardTests.test_auto_children_untouched_when_guard_blocks` |
-| DL3 | Leaf-up delete succeeds | once the blocking dependents are removed, entity deletes | `BaseModel.delete` | `EntityGuardTests.test_leaf_up_delete_succeeds` |
-| DL4 | Owned light rows auto-deleted | contacts / periods (and stakeholders etc.) soft-deleted with the entity | `_delete_auto_relations` | `EntityAutoDeleteTests.test_auto_created_period_is_soft_deleted_with_entity` · `test_owned_contact_soft_deleted_with_entity` |
-| DL5 | Circular links deletable | mutually-linked person↔project entities both delete (auto relations break the cycle) | `_delete_auto_relations` | `CircularStakeholderTests.test_mutually_linked_entities_are_deletable` |
-| DL6 | Name reusable after delete | soft-deleted name frees the live-only constraint | `unique_entity_name_live` | `EntityNameReuseAfterSoftDeleteTests.test_soft_deleted_name_can_be_reused` |
+| DL1 | Financial dependents exist | deletion **blocked** — `ValidationError` (code `delete_blocked`) names the dependents (e.g. products/operations) | `BaseModel.get_delete_blockers` | `EntityGuardTests.test_delete_blocked_while_child_exists` · `test_get_delete_blockers_lists_dependents` |
+| DL2 | Blocked delete leaves auto children untouched | guard fails before anything is collected or deleted | `BaseModel.delete` ordering | `EntityGuardTests.test_auto_children_untouched_when_guard_blocks` |
+| DL3 | Leaf-up delete succeeds | once the blocking dependents are removed, entity deletes | `BaseModel.delete` | `EntityGuardTests.test_leaf_up_delete_succeeds_after_blocker_removed` |
+| DL4 | Owned light rows auto-deleted (hard) | contacts / stakeholders / memberships / category relations / notes hard-deleted with the entity | `_hard_delete_auto_relations` | `EntityAutoDeleteTests.test_owned_contact_deleted_with_entity` |
+| DL5 | Circular links deletable | mutually-linked person↔project entities both delete (auto relations break the cycle) | `_hard_delete_auto_relations` | `CircularStakeholderTests.test_mutually_linked_entities_are_deletable` |
+| DL6 | Name reusable after delete | hard delete frees the plain unique constraint | `unique_entity_name_live` | `EntityNameReuseAfterHardDeleteTests.test_name_can_be_reused_after_hard_delete` |
 
 ### 5.7 Django-admin delete integration
 
-| # | Branch | Behavior | Enforced by | Pinned by test |
-|---|--------|----------|-------------|----------------|
-| AD1 | Bare entity deletable from admin | no live dependents (owned rows auto-delete) | `SoftDeleteAdminGuardMixin.get_deleted_objects` | `AdminDeleteGuardTests.test_bare_entity_is_deletable_from_admin` |
-| AD2 | Tombstoned owned rows do not block | soft-deleted owned-row tombstone ignored | `BaseModel.get_delete_blockers` (via mixin) | `AdminDeleteGuardTests.test_tombstoned_owned_row_does_not_block_admin_delete` |
-| AD3 | Live operation still blocks | `Cannot delete` page shown, row stays live | `get_delete_blockers` (via mixin) | `AdminDeleteGuardTests.test_live_operation_still_blocks_admin_delete` |
-| AD4 | Entity deletable after operation deleted via admin | operation delete soft-deletes its transactions, clearing the blocker | `HasRelatedTransactions._before_soft_delete` | `AdminDeleteGuardTests.test_entity_deletable_after_operation_deleted_via_admin` |
+Admin delete is banned for every model (`NoDeleteModelAdminMixin` + system check, §5.1 of MODEL_CONVENTIONS): delete URLs answer 403, `delete_selected` is absent, rows stay intact. Pinned by `AdminDeleteBanTests` in `test_admin_delete` (`test_entity_delete_url_is_forbidden`, `test_every_registered_admin_denies_delete`, `test_delete_selected_action_absent`, `test_admin_delete_ban_system_check_passes`).
 
 ### 5.6 Immutability
 
@@ -251,9 +246,9 @@ Validation/scoping branches:
 - **create — effects:** atomic persist (SC1) · type stored (SC2) · canonical virtual names (SC3) · flags/active applied (SC4) · open period created (SC5) · virtual no period (SC6).
 - **update — validation:** entity_type immutable (EU1) · user immutable (EU2) · live-name unique on rename (EU3).
 - **activate/deactivate:** close open period on deactivate (AC1) · open period on activate (AC2) · virtual unaffected (AC3) · inactive can't pay (AC4).
-- **list:** base all_objects (LV1) · type (LV2) · deletion (LV3) · activation (LV4) · search (LV5) · combined (LV6) · context (LV7) · auth (LV8).
+- **list:** base objects (LV1) · type (LV2) · activation (LV4) · search (LV5) · combined (LV6) · context (LV7) · auth (LV8).
 - **detail:** load/404 (DV1) · edit target (DV2) · financial summary (DV3) · stakeholders (DV4) · auth (DV5).
-- **delete (admin):** blocked by financial dependents (DL1) · no partial auto-delete (DL2) · leaf-up (DL3) · auto-delete owned light rows (DL4) · circular links (DL5) · name reuse (DL6).
+- **delete (code-path hard delete):** blocked by financial dependents (DL1) · no partial auto-delete (DL2) · leaf-up (DL3) · auto-delete owned light rows (DL4) · name reuse (DL6); admin delete banned (§5.7).
 
 ## 9. Test coverage matrix
 
@@ -268,11 +263,11 @@ Validation/scoping branches:
 | Detail GET | `EntityDetailViewTest` (`test_views_get_entity_detail_view.py`): authorized · with_stakeholders · navigation_keeps_operations_and_periods_links · nonexistent_404 · unauthenticated_redirected · context_has_financial_summary · reflects_payables · reflects_stock_value · financial_summary_links_and_balance | DV1–DV5 |
 | Create + entry floor | `PersonCreateViewTest.test_person_create_sets_entry_floor` | SC5 |
 | Floor/lock guard | `DownstreamEntryDateGuardTest.test_helper_detects_locked_and_floor` | SC6 / AC3 |
-| Soft-delete guard | `EntityGuardTests.test_delete_blocked_while_live_child_exists` · `test_auto_children_untouched_when_guard_blocks` · `test_leaf_up_delete_succeeds` · `test_get_delete_blockers_lists_dependents` | DL1–DL3 |
-| Auto-delete | `EntityAutoDeleteTests.test_owned_contact_soft_deleted_with_entity` | DL4 |
+| Hard delete guard | `EntityGuardTests.test_delete_blocked_while_child_exists` · `test_auto_children_untouched_when_guard_blocks` · `test_leaf_up_delete_succeeds_after_blocker_removed` · `test_get_delete_blockers_lists_dependents` | DL1–DL3 |
+| Auto-delete | `EntityAutoDeleteTests.test_owned_contact_deleted_with_entity` | DL4 |
 | Circular links | `CircularStakeholderTests.test_mutually_linked_entities_are_deletable` | DL5 |
-| Admin delete | `AdminDeleteGuardTests.test_bare_entity_is_deletable_from_admin` · `…_tombstoned_owned_row_does_not_block_admin_delete` · `…_live_operation_still_blocks_admin_delete` · `…_entity_deletable_after_operation_deleted_via_admin` (`test_admin_delete.py`) | AD1–AD4 |
-| Name reuse | `EntityNameReuseAfterSoftDeleteTests.test_soft_deleted_name_can_be_reused` · `test_live_duplicate_name_still_rejected` | DL6 / VC5 |
+| Admin delete (banned) | `AdminDeleteBanTests.test_entity_delete_url_is_forbidden` · `test_every_registered_admin_denies_delete` · `test_delete_selected_action_absent` · `test_admin_delete_ban_system_check_passes` (`test_admin_delete.py`) | §5.7 |
+| Name reuse | `EntityNameReuseAfterHardDeleteTests.test_name_can_be_reused_after_hard_delete` · `test_live_duplicate_name_still_rejected` | DL6 / VC5 |
 | Name uniqueness (form) | `PersonCreateViewTest.test_person_create_invalid_duplicate_name` · `PersonEditViewTest.test_invalid_form_duplicate_name` · `ProjectEditViewTest.test_invalid_form_duplicate_name` | VC5 / EU3 |
 | Derived financials (deep) | pinned across operation spec suites (`docs/operations`) and the entity-detail context tests above | §4 |
 

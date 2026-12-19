@@ -15,6 +15,62 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-19 — Remove soft delete: guarded hard delete (2.13.0)
+
+### Changed
+- **Soft delete removed** (`deleted_at` dropped from all 22 tables; production
+  verification found zero tombstones ever). `BaseModel.delete()` is now a
+  guarded hard delete available only to master-data models
+  (`_hard_delete_allowed`: Entity, EntityFile, ContactInfo, Stakeholder,
+  FinancialCategory + relations, ProductTemplate, Note, MedicalRecord):
+  blockers (incl. auto-collected children) → owned rows auto-collected →
+  one Collector in one atomic block, previewable via `deletion_preview()`.
+  Everything financial is reversal-only (`delete()` raises naming the path);
+  `User` is deactivated, never deleted. Admin delete is banned for all models
+  (`NoDeleteModelAdminMixin` + system check); the `clean` command,
+  `export_markdown --include-deleted`, and the entity "Deleted Only" filter
+  are removed.
+- **Grace hard delete** (`Operation.hard_delete`) is now the single financial
+  hard-delete path, refactored around one shared plan: origin products
+  (new `Product.origin_operation` FK, set in `create_products_for_item` and
+  backfilled from each product's earliest invoice-item link) are collected
+  only when they have no later activity (other-operation movement lines,
+  medical records, capital valuations, offspring, outside invoice links —
+  otherwise the whole Undo is vetoed); attachments are collected with their
+  files deleted on commit; the Undo button now opens a confirm page listing
+  every row to be deleted (including M2M links) with the same eligibility
+  checks as POST. Entity files and `Entity.feasibility_study` files are also
+  removed on commit.
+- **Persistent counters**: new `app_base.NumberCounter` scopes back all seven
+  batch-number generators and product tags — numbers are never reused after
+  hard delete (gaps only from explicit-number jumps). Allocation happens only
+  at save inside the atomic block; `next_batch_number()`/`next_tag()` are
+  read-only peeks (GET/form validation never writes counters). Counters are
+  excluded from replay bundles/`compare` but included in the backup
+  fingerprint.
+- **Hard-delete audit rows**: every physically deleted business row writes a
+  `SaveLog` row (`kind=hard_delete`, pre-delete JSON shape) inside the delete
+  transaction — unconditionally, fail-loud (a write failure aborts the delete
+  as a `ValidationError`). `purge_savelogs` skips these rows unless
+  `--include-hard-delete` is passed.
+- **Fingerprint algo 2**: `app_audit` and counters are now hashed (only
+  `sessions`/`admin` excluded), so deletion evidence is backed up; a
+  login-only day now produces a backup (accepted). One forced backup
+  post-deploy.
+- **Replay compatibility**: old bundles strip-and-skip rows recorded with a
+  non-null `deleted_at` (seed/prelude/journal, counted in the report);
+  `restore.sh` warns loudly (per-table tombstone counts) when given a
+  pre-removal backup. Known edge: a scope whose highest row was a pre-deploy
+  tombstone could reuse that number on lazy counter init (production had
+  zero tombstones). Tag-prefix renames continue the numeric sequence.
+
+### Removed
+- `deleted_at` fields, `ActiveManager`/`all_objects`, conditional
+  ("live-only") unique constraints (now plain), `SoftDeleteAdminGuardMixin`,
+  the `clean` management command, and all redundant `deleted_at` filters.
+
+---
+
 ## 2026-12-18 — Automatic nightly NotebookLM sync (2.12.0)
 
 ### Added

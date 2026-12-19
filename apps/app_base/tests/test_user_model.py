@@ -1,13 +1,11 @@
 """Tests for the custom user model (``app_base.User`` = AbstractUser + BaseModel).
 
-Covers the manager pairing (active-only default, all-rows fallback), the
-authentication semantics of soft deletion, validated saves and the audit
-timestamps.
+Covers the SafeQuerySet-guarded manager, deactivation semantics (users are
+never deleted), validated saves and the audit timestamps.
 """
 
 from django.contrib.auth import authenticate, get_user_model
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
 from django.test import TestCase
 from django.utils import timezone
 
@@ -20,7 +18,7 @@ class UserManagerTests(TestCase):
 
     def test_create_user_via_default_manager(self):
         self.assertEqual(self.user.username, "officer")
-        self.assertIsNone(self.user.deleted_at)
+        self.assertFalse(hasattr(self.user, "deleted_at"))
         self.assertIsNotNone(self.user.created_at)
         self.assertIsNotNone(self.user.updated_at)
         self.assertTrue(self.user.has_usable_password())
@@ -30,27 +28,32 @@ class UserManagerTests(TestCase):
         self.assertTrue(admin.is_superuser)
         self.assertTrue(admin.is_staff)
 
-    def test_soft_deleted_user_is_hidden_and_cannot_authenticate(self):
-        self.user.delete()
-        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
-        self.assertTrue(User.all_objects.filter(pk=self.user.pk).exists())
-        self.assertIsNotNone(User.all_objects.get(pk=self.user.pk).deleted_at)
-        # The backend's get_user/get_by_natural_key run through `objects`.
+    def test_delete_user_raises_deactivate_instead(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.user.delete()
+        self.assertIn("deactivate", str(ctx.exception).lower())
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+    def test_deactivated_user_cannot_authenticate(self):
+        self.user.is_active = False
+        self.user.save()
         self.assertIsNone(authenticate(username="officer", password="pass123"))
+        # The row still exists and can be reactivated.
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
 
-    def test_get_by_natural_key_sees_only_live_users(self):
-        self.user.delete()
-        with self.assertRaises(User.DoesNotExist):
-            User.objects.get_by_natural_key("officer")
+    def test_get_by_natural_key_sees_user(self):
+        self.assertEqual(User.objects.get_by_natural_key("officer"), self.user)
 
-    def test_soft_deleted_username_stays_reserved_by_the_database(self):
-        self.user.delete()
+    def test_username_stays_reserved_while_user_exists(self):
         replacement = User(username="officer")
         replacement.set_unusable_password()
-        # The active-only manager cannot see the deleted twin, so validation
-        # passes — but the DB-level unique constraint still rejects the insert.
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises(Exception):
             replacement.save()
+
+    def test_user_queryset_update_is_blocked(self):
+        """SafeQuerySet guards survive the manager collapse."""
+        with self.assertRaises(NotImplementedError):
+            User.objects.filter(pk=self.user.pk).update(is_active=False)
 
 
 class UserSaveTests(TestCase):

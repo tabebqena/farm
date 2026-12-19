@@ -36,12 +36,12 @@ from .managers import SafeQuerySet
 class BaseModelMixin:
     """Base for model mixins.
 
-    Provides the ``pk`` / ``all_objects`` type annotations and a plain
+    Provides the ``pk`` / ``objects`` type annotations and a plain
     ``save()`` passthrough that concrete mixins chain via ``super()``.
     """
 
     pk: models.BigAutoField
-    all_objects: models.Manager
+    objects: models.Manager
 
     def save(self, *args, **kwargs) -> None:
         return super().save(*args, **kwargs)  # type: ignore
@@ -67,7 +67,7 @@ class ImmutableMixin(BaseModelMixin):
         explicitly whitelisted transitions.
         """
         if self.pk and self._immutable_fields:
-            original = self.__class__.all_objects.only(*self.immutable_field_names).get(
+            original = self.__class__.objects.only(*self.immutable_field_names).get(
                 pk=self.pk
             )
             for field_name, field_kwargs in self._immutable_fields.items():
@@ -142,7 +142,6 @@ class AdjustableMixin(BaseModelMixin):
         active_qs = adjustments_mgr.filter(
             reversed_by__isnull=True,
             reversal_of__isnull=True,
-            deleted_at__isnull=True,
         )
         stats = active_qs.aggregate(
             inc=Sum("amount", filter=~Q(type__in=reduction_types)),
@@ -216,8 +215,8 @@ class TargetFundMixin(BaseModelMixin):
 class HasRelatedTransactions(BaseModelMixin):
     """Expose the transactions attached to a record via its content type.
 
-    Provides ``get_all_transactions()`` (all rows) and
-    ``get_undeleted_transactions()`` (soft-delete aware) querysets.
+    Provides ``get_all_transactions()`` (all rows). GFK transaction
+    collection for hard deletion lives only in ``Operation.hard_delete``.
     """
 
     _related_transaction_name = "transactions"
@@ -234,24 +233,8 @@ class HasRelatedTransactions(BaseModelMixin):
         return Transaction.objects.filter(content_type=ct, object_id=self.pk)
 
     def get_undeleted_transactions(self):
-        """Return the record's transactions excluding soft-deleted ones."""
-        return self.get_all_transactions().filter(deleted_at__isnull=True)
-
-    def _before_soft_delete(self) -> None:
-        """Soft-delete this record's ledger transactions with it.
-
-        Transactions attach through a ``GenericForeignKey`` (content_type /
-        object_id), so they have no reverse FK for the delete guard to find and
-        would otherwise survive as live orphans still referencing the record's
-        entities. Reversal mirrors are soft-deleted first so an original is
-        never held back by its own still-live reversal.
-        """
-        txs = self.get_all_transactions()
-        ordered = list(txs.filter(reversal_of__isnull=False)) + list(
-            txs.filter(reversal_of__isnull=True)
-        )
-        for tx in ordered:
-            tx.delete()
+        """Return the record's transactions (kept name; all rows are live)."""
+        return self.get_all_transactions()
 
 
 class AutoTransactionMixin(BaseModelMixin):

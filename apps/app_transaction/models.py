@@ -171,9 +171,7 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
             for entity in (self.source, self.target):
                 entity.validate_writable_date(self.date)
         elif self.pk and self.date is not None:
-            original_date = (
-                type(self).all_objects.only("date").get(pk=self.pk).date
-            )
+            original_date = type(self).objects.only("date").get(pk=self.pk).date
             if original_date != self.date:
                 for entity in (self.source, self.target):
                     entity.validate_writable_date(
@@ -183,47 +181,80 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         return super().clean()
 
     @classmethod
-    def _next_batch_number(cls, content_type_id, object_id) -> int:
-        """Next free batch number for the document identified by
-        *content_type_id*/*object_id* (1, 2, 3, ...).
+    def _live_next_batch_number(cls, content_type_id, object_id) -> int:
+        """First free batch number derived from live rows (``max + 1``)."""
+        from django.db.models import Max
 
-        Counts every row (soft-deleted included) so a deleted transaction's
-        batch number is never reused, and the sequence is replay-stable.
-        """
-        highest = (
-            cls.all_objects.filter(
-                content_type_id=content_type_id, object_id=object_id
-            )
-            .order_by("-batch_number")
-            .values_list("batch_number", flat=True)
-            .first()
-        )
+        highest = cls.objects.filter(
+            content_type_id=content_type_id, object_id=object_id
+        ).aggregate(value=Max("batch_number"))["value"]
         return (highest or 0) + 1
 
     @classmethod
+    def _next_batch_number(cls, content_type_id, object_id) -> int:
+        """Peek the next free batch number for a document (never consumes).
+
+        The persistent counter only ever advances on save, so a hard-deleted
+        transaction's batch number is never reused and the sequence stays
+        replay-stable. Consuming allocation happens in
+        :meth:`_prepare_batch_number` at save time.
+        """
+        from apps.app_base import counters
+
+        return counters.peek_number(
+            content_type_id,
+            object_id,
+            0,
+            "transaction_batch",
+            live_next=cls._live_next_batch_number(content_type_id, object_id),
+        )
+
+    @classmethod
     def next_batch_number(cls, document) -> int:
-        """Next free transaction batch number for *document* (operation or
-        adjustment)."""
-        ct = ContentType.objects.get_for_model(document.__class__)
+        """Peek the next free transaction batch number for *document*
+        (operation or adjustment). Read-only: safe from forms/GET."""
+        ct = ContentType.objects.get_for_model(document.__class__, for_concrete_model=True)
         return cls._next_batch_number(ct.pk, document.pk)
+
+    def _prepare_batch_number(self) -> None:
+        """Allocate (adding, no number) or sync (explicit number) at save."""
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        if not (self.content_type_id and self.object_id):
+            return
+        if self.batch_number is None:
+            if self._state.adding:
+                self.batch_number = counters.allocate_number(
+                    self.content_type_id,
+                    self.object_id,
+                    0,
+                    NumberCounter.Kind.TRANSACTION_BATCH,
+                    live_next=type(self)._live_next_batch_number(
+                        self.content_type_id, self.object_id
+                    ),
+                )
+        else:
+            counters.sync_number(
+                self.content_type_id,
+                self.object_id,
+                0,
+                NumberCounter.Kind.TRANSACTION_BATCH,
+                self.batch_number,
+            )
 
     def full_clean(
         self, exclude=None, validate_unique=True, validate_constraints=True
     ):
-        """Default the origin/batch before validating.
+        """Default the origin before validating.
 
-        Every transaction belongs to a batch of its document: a caller that
-        did not pass a number gets the document's next one, and an origin
-        that is not given is MANUAL (a later action). Multi-row creation
-        events pass an explicit shared batch instead of relying on this
-        per-row fallback.
+        Batch allocation happens at save time in
+        :meth:`_prepare_batch_number` (inside ``BaseModel.save()``), never
+        during validation. Multi-row creation events pass an explicit shared
+        batch; their first save syncs the counter past it.
         """
         if not self.origin:
             self.origin = Origin.MANUAL
-        if self.batch_number is None and self.content_type_id and self.object_id:
-            self.batch_number = type(self)._next_batch_number(
-                self.content_type_id, self.object_id
-            )
         super().full_clean(
             exclude=exclude,
             validate_unique=validate_unique,

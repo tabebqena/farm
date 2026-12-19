@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block content %}
+  <div class="container-fluid px-2 px-sm-4 mt-4">
+    <div class="card shadow-sm mb-3">
+      <div class="card-header bg-danger text-white">{% trans 'Delete operation (undo)' %}</div>
+      <div class="card-body">
+        <p class="mb-1">
+          <strong>{{ operation.get_operation_type_display }}</strong>
+          — {{ operation.date }} — {{ operation.source }} → {{ operation.destination }}
+          — {{ operation.amount }}
+        </p>
+        <p class="text-muted small">
+          {% trans 'Permanently deleting this operation cannot be undone. The rows below will be removed:' %}
+        </p>
+
+        {% if eligibility_error %}
+          <div class="alert alert-danger">{{ eligibility_error }}</div>
+        {% elif blockers %}
+          <div class="alert alert-danger">
+            <strong>{% trans 'This operation cannot be deleted:' %}</strong>
+            <ul class="mb-0">
+              {% for blocker in blockers %}<li>{{ blocker }}</li>{% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+
+        {% if preview and not eligibility_error %}
+          <table class="table table-sm">
+            <thead>
+              <tr><th>{% trans 'Rows' %}</th><th>{% trans 'Count' %}</th><th>{% trans 'Details' %}</th></tr>
+            </thead>
+            <tbody>
+              {% for batch in preview.batches %}
+                <tr>
+                  <td>{{ batch.label }}</td>
+                  <td>{{ batch.count }}</td>
+                  <td>
+                    {% for detail in batch.details %}{% if detail %}<div>{{ detail }}</div>{% endif %}{% endfor %}
+                  </td>
+                </tr>
+              {% endfor %}
+              {% for link in preview.m2m_links %}
+                <tr>
+                  <td>{{ link.label }} ({% trans 'links' %})</td>
+                  <td>{{ link.count }}</td>
+                  <td></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+
+          {% if preview.files %}
+            <p class="text-warning small">
+              {% trans 'Attached files will be deleted:' %}
+              {% for name in preview.files %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            </p>
+          {% endif %}
+
+          {% if preview.remain_products %}
+            <p class="small">
+              <strong>{% trans 'Will remain:' %}</strong>
+              {% for product in preview.remain_products %}{{ product }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            </p>
+          {% endif %}
+        {% endif %}
+
+        <div class="d-flex gap-2 mt-3">
+          <a href="{% url 'operation_detail_view' operation.pk %}" class="btn btn-outline-secondary">
+            {% trans 'Cancel' %}
+          </a>
+          {% if can_delete %}
+            <form method="post" action="{% url 'operation_hard_delete_view' operation.pk %}" class="d-flex gap-2 flex-grow-1">
+              {% csrf_token %}
+              <input type="text" name="reason" maxlength="255" class="form-control"
+                     placeholder="{% trans 'Reason (optional)' %}" />
+              <button type="submit" class="btn btn-danger text-nowrap">
+                <i class="bi bi-trash3 me-1"></i>{% trans 'Delete permanently' %}
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}

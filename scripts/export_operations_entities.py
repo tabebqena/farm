@@ -137,7 +137,6 @@ def entity_rows(entities, operations, entity_cols):
     rows = []
     for e in entities:
         eid = e["id"]
-        deleted = e.get("deleted_at") if "deleted_at" in entity_cols else None
         rows.append(
             {
                 "id": eid,
@@ -155,7 +154,6 @@ def entity_rows(entities, operations, entity_cols):
                 "start_date": e.get("start_date"),
                 "end_date": e.get("end_date"),
                 "created_at": e.get("created_at"),
-                "deleted_at": deleted,
                 "ops_out": out_count.get(eid, 0),
                 "ops_in": in_count.get(eid, 0),
                 "sum_out": out_sum.get(eid, 0.0),
@@ -211,15 +209,10 @@ def build_html(db_path, entities, operations, officers, periods, categories):
             for label, on in e["flags"]
             if on
         ) or '<span class="muted">none</span>'
-        deleted = (
-            f'<span class="pill deleted">soft-deleted</span>'
-            if e["deleted_at"]
-            else ""
-        )
         entity_table_rows.append(
             f"""<tr data-search="{html.escape((e['name'] + ' ' + e['description'] + ' ' + e['type']).lower())}" data-type="{html.escape(e['type'])}">
               <td class="num-cell">{e['id']}</td>
-              <td class="name" dir="auto"><span class="etype">{ENTITY_ICONS.get(e['type'], '')}</span> {html.escape(e['name'])} {deleted}</td>
+              <td class="name" dir="auto"><span class="etype">{ENTITY_ICONS.get(e['type'], '')}</span> {html.escape(e['name'])}</td>
               <td><span class="pill type-{html.escape(e['type'])}">{html.escape(e['type'] or '—')}</span></td>
               <td>{bool_badge(e['active'])}</td>
               <td class="flags">{flags}</td>
@@ -268,16 +261,11 @@ def build_html(db_path, entities, operations, officers, periods, categories):
             if op.get("reversal_of_id")
             else ""
         )
-        deleted = (
-            f'<span class="pill deleted">soft-deleted</span>'
-            if op.get("deleted_at")
-            else ""
-        )
         op_table_rows.append(
             f"""<tr data-search="{html.escape(search_blob)}" data-type="{html.escape(otype)}"
                 data-source="{sid or ''}" data-destination="{did or ''}">
               <td class="num-cell">{oid}</td>
-              <td><span class="pill op type-{html.escape(otype)}">{html.escape(TYPE_LABELS.get(otype, otype))}</span> {reversed_badge}{deleted}</td>
+              <td><span class="pill op type-{html.escape(otype)}">{html.escape(TYPE_LABELS.get(otype, otype))}</span> {reversed_badge}</td>
               <td class="date">{dash(op.get('date'))}</td>
               <td class="name" dir="auto">{text(source)}</td>
               <td class="name" dir="auto">{text(destination)}</td>
@@ -442,8 +430,7 @@ def build_html(db_path, entities, operations, officers, periods, categories):
   </div>
 
   <footer>
-    Static export. Source rows are shown as stored, including soft-deleted rows
-    (marked) when present. “Amount out” / “Amount in” are the sums of operations
+    Static export. Source rows are shown as stored. “Amount out” / “Amount in” are the sums of operations
     where the entity is the source / destination.
   </footer>
 </main>

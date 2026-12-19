@@ -20,7 +20,7 @@
 | Through model | `FinancialCategoriesEntitiesRelations` — `entity` FK (PROTECT, related `financial_categories_entities_relations`), `category` FK (PROTECT, related `entities_relations`), `max_limit` (Decimal(12,2), ≥ 0), `is_active` | |
 | M2M surface | `FinancialCategory.entity` / `Entity.categories` (through the relation model) | |
 | Uniqueness (live-only) | `unique_financial_category_name_live` (category name) · `unique_entity_category_relation_live` ((entity, category) pair) | |
-| Soft-delete | category/relation rows are `BaseModel`; relations deactivated rather than deleted; auto soft-deleted with the owning entity (`Entity._delete_auto_relations` → `financial_categories_entities_relations`) | |
+| Hard delete | category/relation rows are `BaseModel`; relations deactivated rather than deleted; auto hard-deleted (collected) with the owning entity (`Entity._delete_auto_relations` → `financial_categories_entities_relations`) | |
 | Bulk assign view | `CategoryBulkAssignView` (`<parent_entity_id>/category/bulk-assign/` → `category_bulk_assign_view`) | |
 | Relation edit view | `CategoryRelationEditView` (`category/edit/<int:pk>` → `category_relation_edit_view`) | |
 | Relation detail view | `CategoryRelationDetailView` (`category/detail/<int:pk>` → `category_relation_detail_view`) | |
@@ -60,7 +60,7 @@
 
 | Concern | Test file |
 |---------|-----------|
-| Live-only category-name reuse | `app_entity.tests.test_soft_delete_unique_reuse` (`FinancialCategoryUniqueReuseTests`) |
+| Category-name reuse after hard delete | `app_entity.tests.test_soft_delete_unique_reuse` (`FinancialCategoryUniqueReuseTests`) |
 | Live-only (entity, category) reuse | `app_entity.tests.test_soft_delete_unique_reuse` (`EntityCategoryRelationUniqueReuseTests`) |
 | Wizard category step + linking/rollback | `app_entity.tests.test_project_setup_wizard_project_setup_wizard_step2` · `…_integration` |
 | Category consumption by operations | `app_operation.tests` expense/correction/adjustment suites |
@@ -73,8 +73,8 @@
 - A category is **linked to an entity** through a `FinancialCategoriesEntitiesRelations` row carrying:
   - `max_limit` — an optional per-entity spending cap (Decimal, ≥ 0, default `0.00`), and
   - `is_active` — activation state (relations are activated/deactivated, never hard-deleted).
-- **Live-only uniqueness.** Category `name` and the (entity, category) pair are unique **among live rows only**, so soft-deleted categories/relations free their names/pairs for reuse (matching the Entity rule).
-- **PROTECT semantics.** Both FKs are `PROTECT`; a relation is a protected dependent of its entity and its category. Deleting an entity auto soft-deletes its relations (`Entity._delete_auto_relations`).
+- **Live-only uniqueness.** Category `name` and the (entity, category) pair are unique **among live rows only**, so hard deleted categories/relations free their names/pairs for reuse (matching the Entity rule).
+- **PROTECT semantics.** Both FKs are `PROTECT`; a relation is a protected dependent of its entity and its category. Deleting an entity auto hard deletes its relations (`Entity._delete_auto_relations`).
 - **No spending enforcement yet.** `max_limit` is stored metadata; nothing in the operation engine enforces spending against it, and the relation-detail "usage %" readout is a placeholder (`usage_percentage` is hard-coded to `0`). Registered as a gap (§8).
 
 ---
@@ -135,7 +135,7 @@ Category linking is part of the [Project & Setup Wizard](entity_3_project.md) co
 
 ### 5.5 Deletion policy
 
-No relation delete UI exists. The sanctioned removal is **deactivation** (`is_active=False` — bulk-unselect or the `remove` action); soft deletion of relations happens only through the entity's auto-delete path or the admin. Categories/relations have live-only unique names so reuse after soft-delete is intended.
+No relation delete UI exists. The sanctioned removal is **deactivation** (`is_active=False` — bulk-unselect or the `remove` action); soft deletion of relations happens only through the entity's auto-delete path or the admin. Categories/relations have plain unique name (freed only by hard delete)s so reuse after hard delete is intended.
 
 ---
 
@@ -173,7 +173,7 @@ No relation delete UI exists. The sanctioned removal is **deactivation** (`is_ac
 
 | Area | Test class / method | Branch(es) |
 |------|---------------------|------------|
-| Category name reuse | `FinancialCategoryUniqueReuseTests.test_soft_deleted_category_name_can_be_reused` · `test_live_duplicate_category_name_still_rejected` | §3 live-only unique name |
+| Category name reuse | `FinancialCategoryUniqueReuseTests.test_soft_deleted_category_name_can_be_reused` · `test_live_duplicate_category_name_still_rejected` | §3 plain unique name (freed only by hard delete) |
 | Relation pair reuse | `EntityCategoryRelationUniqueReuseTests.test_soft_deleted_relation_can_be_recreated` · `test_live_duplicate_relation_still_rejected` | §3 live-only unique pair |
 | Wizard step 2 | `ProjectSetupWizardStep2Test` (selection stored, no relations yet) | WS2 |
 | Wizard linking/rollback | `ProjectSetupWizardIntegrationTest.test_complete_wizard_flow_creates_project_on_summary` · `test_category_failure_rolls_back_and_redirects_to_step_2` | WC5 / WS7 |

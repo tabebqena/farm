@@ -421,7 +421,7 @@ class TransactionReversalTests(TestCase):
 
         self.assertNotEqual(reversal.created_at, original_created)
         self.assertNotEqual(reversal.updated_at, original_updated)
-        self.assertIsNone(reversal.deleted_at)
+        self.assertFalse(hasattr(reversal, "deleted_at"))
 
     def test_reversal_swaps_source_and_target(self):
         """Reversal should have source and target swapped"""
@@ -1447,13 +1447,19 @@ class TransactionBatchOriginTests(TestCase):
         self.assertEqual(tx2.origin, "AUTO")
         self.assertEqual(tx2.batch_number, 99)
 
-    def test_next_batch_number_counts_soft_deleted_rows(self):
+    def test_next_batch_number_never_reuses_after_hard_delete(self):
+        """The persistent counter keeps batch 3 burned after the row is gone."""
+        from django.db.models.deletion import Collector
+
         self._make_manual_tx()  # batch 2
         stale = self._make_manual_tx(amount=Decimal("30.00"))  # batch 3
-        stale.delete()  # soft delete — its batch number is never reused
+        ct_id, object_id = stale.content_type_id, stale.object_id
+        # Transactions have no direct delete path; simulate the grace-window
+        # Collector removal (the only physical delete a transaction can get).
+        collector = Collector(using="default")
+        collector.collect([stale])
+        collector.delete()
         self.assertEqual(
-            Transaction._next_batch_number(
-                stale.content_type_id, stale.object_id
-            ),
+            Transaction._next_batch_number(ct_id, object_id),
             4,
         )

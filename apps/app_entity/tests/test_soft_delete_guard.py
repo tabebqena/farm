@@ -1,11 +1,12 @@
 """
-Soft-delete parent guard tests.
+Hard-delete parent guard tests.
 
-Deleting a parent that still has live dependent rows is refused with a
-``ValidationError`` naming what to delete (or reverse) first — mirroring the DB
-``PROTECT`` semantics under soft delete. Relations a model lists in
-``_delete_auto_relations`` are soft-deleted automatically instead of blocking,
-which lets a model break circular references.
+Deleting a parent that still has dependent rows outside the deletion set is
+refused with a ``ValidationError`` naming what to delete (or reverse) first —
+mirroring the DB ``PROTECT`` semantics. Relations a model lists in
+``_hard_delete_auto_relations`` are collected (hard-deleted) automatically
+instead of blocking, which lets a model break circular references. Nothing
+is partially deleted when the guard blocks.
 """
 
 from decimal import Decimal
@@ -23,7 +24,7 @@ def _make_entity(name, entity_type=EntityType.PERSON):
 
 
 class EntityGuardTests(TestCase):
-    """A parent with live dependents cannot be deleted until they go first."""
+    """A parent with dependents cannot be deleted until they go first."""
 
     def setUp(self):
         self.parent = _make_entity("Guarded Entity", EntityType.PROJECT)
@@ -45,8 +46,8 @@ class EntityGuardTests(TestCase):
             unique_id=tag,
         )
 
-    def test_delete_blocked_while_live_child_exists(self):
-        """Deleting a parent with a live (non-auto) child raises ValidationError."""
+    def test_delete_blocked_while_child_exists(self):
+        """Deleting a parent with a (non-auto) child raises ValidationError."""
         self._live_child_product()
 
         with self.assertRaises(ValidationError) as ctx:
@@ -55,11 +56,10 @@ class EntityGuardTests(TestCase):
         message = str(ctx.exception)
         self.assertIn("cannot be deleted", message)
         self.assertIn("product", message)  # names the dependent to remove first
-        self.parent.refresh_from_db()
-        self.assertIsNone(self.parent.deleted_at)
+        self.assertTrue(Entity.objects.filter(pk=self.parent.pk).exists())
 
     def test_auto_children_untouched_when_guard_blocks(self):
-        """A failed delete must not partially soft-delete auto children."""
+        """A failed delete must not partially delete auto children."""
         child = self._live_child_product()
         contact = ContactInfo.objects.create(
             entity=self.parent, contact_type="email", value="guard@example.test", label="work"
@@ -68,34 +68,41 @@ class EntityGuardTests(TestCase):
         with self.assertRaises(ValidationError):
             self.parent.delete()
 
-        contact.refresh_from_db()
-        self.assertIsNone(contact.deleted_at)
-        child.refresh_from_db()
-        self.assertIsNone(child.deleted_at)
+        self.assertTrue(ContactInfo.objects.filter(pk=contact.pk).exists())
+        self.assertTrue(Product.objects.filter(pk=child.pk).exists())
+        self.assertTrue(Entity.objects.filter(pk=self.parent.pk).exists())
 
-    def test_leaf_up_delete_succeeds(self):
-        """Deleting the child first lets the parent be deleted."""
+    def test_product_child_cannot_be_directly_deleted(self):
+        """Leaf-up via Product.delete() is refused (origin-operation path only)."""
         child = self._live_child_product()
-        child.delete()
-        self.parent.delete()
-
-        self.parent.refresh_from_db()
-        self.assertIsNotNone(self.parent.deleted_at)
+        with self.assertRaises(ValidationError):
+            child.delete()
+        self.assertTrue(Product.objects.filter(pk=child.pk).exists())
 
     def test_get_delete_blockers_lists_dependents(self):
         child = self._live_child_product()
         blockers = self.parent.get_delete_blockers()
         self.assertTrue(any("product" in b for b in blockers))
-        child.delete()
-        self.assertEqual(self.parent.get_delete_blockers(), [])
+
+    def test_leaf_up_delete_succeeds_after_blocker_removed(self):
+        """Deleting an allowed blocker child first lets the parent be deleted."""
+        from apps.app_entity.models import EntityFile
+
+        entity_pk = self.parent.pk
+        file_row = EntityFile.objects.create(
+            entity=self.parent, title="doc", file="entity_files/2026/doc.pdf"
+        )
+        with self.assertRaises(ValidationError):
+            self.parent.delete()
+        file_row.delete()
+        self.parent.delete()
+        self.assertFalse(Entity.objects.filter(pk=entity_pk).exists())
 
 
 class EntityAutoDeleteTests(TestCase):
-    """Relations in ``_delete_auto_relations`` are soft-deleted with the parent."""
+    """Relations in ``_hard_delete_auto_relations`` are deleted with the parent."""
 
-    def test_owned_contact_soft_deleted_with_entity(self):
-        from apps.app_entity.models import ContactInfo
-
+    def test_owned_contact_deleted_with_entity(self):
         entity = _make_entity("Auto Contact Entity")
         contact = ContactInfo.objects.create(
             entity=entity,
@@ -103,11 +110,12 @@ class EntityAutoDeleteTests(TestCase):
             value="a@b.test",
             label="work",
         )
+        entity_pk, contact_pk = entity.pk, contact.pk
 
         entity.delete()
 
-        contact.refresh_from_db()
-        self.assertIsNotNone(contact.deleted_at)
+        self.assertFalse(Entity.objects.filter(pk=entity_pk).exists())
+        self.assertFalse(ContactInfo.objects.filter(pk=contact_pk).exists())
 
 
 class CircularStakeholderTests(TestCase):
@@ -122,18 +130,15 @@ class CircularStakeholderTests(TestCase):
         s2 = Stakeholder.objects.create(
             parent=q, target=p, role=StakeholderRole.VENDOR, active=True
         )
+        p_pk, q_pk, s1_pk, s2_pk = p.pk, q.pk, s1.pk, s2.pk
 
         # Without the auto list this would deadlock: p is referenced by s1
-        # (parent) and s2 (target). Both are auto soft-deleted, so p goes.
+        # (parent) and s2 (target). Both are auto-collected, so p goes.
         p.delete()
-        s1.refresh_from_db()
-        s2.refresh_from_db()
-        self.assertIsNotNone(s1.deleted_at)
-        self.assertIsNotNone(s2.deleted_at)
-        p.refresh_from_db()
-        self.assertIsNotNone(p.deleted_at)
+        self.assertFalse(Stakeholder.objects.filter(pk=s1_pk).exists())
+        self.assertFalse(Stakeholder.objects.filter(pk=s2_pk).exists())
+        self.assertFalse(Entity.objects.filter(pk=p_pk).exists())
 
-        # q no longer has live links, so it is deletable too.
+        # q no longer has links, so it is deletable too.
         q.delete()
-        q.refresh_from_db()
-        self.assertIsNotNone(q.deleted_at)
+        self.assertFalse(Entity.objects.filter(pk=q_pk).exists())

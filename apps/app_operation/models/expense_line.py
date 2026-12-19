@@ -58,28 +58,58 @@ class ExpenseLine(ImmutableMixin, AmountCleanMixin, BaseModel):
     )
 
     @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Next free batch number for *operation* (1, 2, 3, ...).
+    def _live_next_batch_number(cls, operation) -> int:
+        from django.db.models import Max
 
-        Counts every row (soft-deleted included) so a deleted line's batch
-        number is never reused, and the sequence is replay-stable.
-        """
-        highest = (
-            cls.all_objects.filter(operation=operation)
-            .order_by("-batch_number")
-            .values_list("batch_number", flat=True)
-            .first()
-        )
+        highest = cls.objects.filter(operation=operation).aggregate(
+            value=Max("batch_number")
+        )["value"]
         return (highest or 0) + 1
+
+    @classmethod
+    def next_batch_number(cls, operation) -> int:
+        """Peek the next free batch number for *operation* (never consumes)."""
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        return counters.peek_number(
+            counters.operation_scope_ct(),
+            operation.pk,
+            0,
+            NumberCounter.Kind.EXPENSE_LINE_BATCH,
+            live_next=cls._live_next_batch_number(operation),
+        )
+
+    def _prepare_batch_number(self) -> None:
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        if self.operation_id is None:
+            return
+        if self.batch_number is None:
+            if self._state.adding:
+                self.batch_number = counters.allocate_number(
+                    counters.operation_scope_ct(),
+                    self.operation_id,
+                    0,
+                    NumberCounter.Kind.EXPENSE_LINE_BATCH,
+                    live_next=type(self)._live_next_batch_number(self.operation),
+                )
+        else:
+            counters.sync_number(
+                counters.operation_scope_ct(),
+                self.operation_id,
+                0,
+                NumberCounter.Kind.EXPENSE_LINE_BATCH,
+                self.batch_number,
+            )
 
     def full_clean(
         self, exclude=None, validate_unique=True, validate_constraints=True
     ):
-        """Default the origin/batch before validating."""
+        """Default the origin before validating (batch allocates at save)."""
         if not self.origin:
             self.origin = Origin.MANUAL
-        if self.batch_number is None and self.operation_id is not None:
-            self.batch_number = type(self).next_batch_number(self.operation)
         super().full_clean(
             exclude=exclude,
             validate_unique=validate_unique,

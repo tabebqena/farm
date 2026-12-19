@@ -305,3 +305,48 @@ def record_save(instance, kind, origin=None):
         reason_text=reason_text(reason),
         origin=origin or _current_origin.get(),
     )
+
+
+def record_hard_delete(instance, *, actor=None, reason_text="", using=None):
+    """Record one physically deleted row in the audit trail (always writes).
+
+    Unlike :func:`record_save` this is **unconditional** — hard-delete rows are
+    the sole persistent record of an irreversible deletion, so they are written
+    even when tracking is disabled — and fail-loud: callers run it inside the
+    delete transaction, so a failure rolls the delete back. The row's
+    pre-delete shape is stored under the concrete model label (proxy models
+    join the same history as their creates/updates). Reuses the request's
+    active trace / pending draft (one ``ActionTrace`` per request); shell
+    deletes get ``trace=None, actor=None`` unless an actor is passed.
+    """
+    meta = getattr(instance, "_meta", None)
+    if meta is None or meta.app_label == "app_audit":
+        return
+    concrete = (meta.concrete_model or instance.__class__)._meta
+
+    from .models import SaveKind, SaveLog
+    from .serialization import serialize_instance
+
+    trace = _current_trace.get()
+    if trace is None:
+        draft = _pending_draft.get()
+        if draft is not None:
+            trace = _flush_draft(draft)
+    if actor is None and trace is not None:
+        actor = getattr(trace, "actor", None)
+    manager = SaveLog.objects.using(using) if using else SaveLog.objects
+    manager.create(
+        trace=trace,
+        actor=actor,
+        app_label=concrete.app_label,
+        model=concrete.model_name,
+        object_id=str(instance.pk),
+        object_repr=str(instance)[:255],
+        kind=SaveKind.HARD_DELETE,
+        new_shape=serialize_instance(instance),
+        is_derived=False,
+        role="",
+        reason_code="",
+        reason_text=reason_text or "",
+        origin=_current_origin.get(),
+    )

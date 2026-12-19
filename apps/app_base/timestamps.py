@@ -1,8 +1,8 @@
 """Replay-side timestamp overrides for :class:`~apps.app_base.models.BaseModel`.
 
 The replay engine re-submits captured actions through the real HTTP stack, so
-every ``save()`` would normally re-stamp ``created_at`` / ``updated_at`` (and
-``deleted_at`` on soft deletes) with the replay time. The runner installs an
+every ``save()`` would normally re-stamp ``created_at`` / ``updated_at``
+with the replay time. The runner installs an
 ordered list of the source's save entries around each request;
 :class:`BaseModel.save` consumes the first matching entry and applies its
 original timestamps instead, so the replayed database keeps the source's
@@ -23,9 +23,9 @@ def push_save_timestamps(entries):
     """Install *entries* as the queue of pending save timestamps.
 
     Each entry is a dict with ``model`` (``app_label.model``), ``kind``
-    (``create`` / ``update`` / ``soft_delete``) and the original
-    ``created_at`` / ``updated_at`` / ``deleted_at`` values as ISO-8601
-    strings (``None`` allowed).
+    (``create`` / ``update``) and the original ``created_at`` /
+    ``updated_at`` values as ISO-8601 strings (``None`` allowed). Any legacy
+    ``deleted_at`` key in an old entry is ignored by the applier.
     """
     _thread_local.queue = list(entries)
 

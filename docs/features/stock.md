@@ -89,7 +89,7 @@ The tables below **register every file that implements the stock subsystem**. Th
 |---------|-------------------|
 | Template config: nature → tracking mode, allowed ops, tags, min qty | `ProductTemplate` |
 | Template accepts an operation type (nature + flag gating) | `ProductTemplate.accepts_operation` |
-| Next unique animal tag (never collides via `all_objects`) | `ProductTemplate.next_tag` |
+| Next unique animal tag (persistent counter; never re-suggested after delete) | `ProductTemplate.next_tag` |
 | Invoice item clean: op-type compatibility + unit increment | `InvoiceItem.clean` |
 | Adjustment-aware item quantities/prices (active, non-reversed) | `InvoiceItem.adjusted_quantity` / `adjusted_unit_price` |
 | Product creation per tracking mode (one-per-head vs bulk) | `InvoiceItem.create_products_for_item` |

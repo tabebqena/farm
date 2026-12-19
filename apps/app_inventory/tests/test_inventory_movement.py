@@ -885,7 +885,7 @@ class InventoryMovementModelContractTest(TestCase):
             InventoryMovementLine.next_batch_number(purchase), 3
         )
 
-        # A soft-deleted line's batch number is never reused.
+        # A hard-deleted line's batch number is never reused.
         stale = InventoryMovementLine.objects.create(
             operation=purchase,
             invoice_item=item,
@@ -894,7 +894,11 @@ class InventoryMovementModelContractTest(TestCase):
             officer=self.officer,
             group_key=3,
         )
-        stale.delete()
+        from django.db.models.deletion import Collector
+
+        collector = Collector(using="default")
+        collector.collect([stale])
+        collector.delete()
         self.assertEqual(
             InventoryMovementLine.next_batch_number(purchase), 4
         )

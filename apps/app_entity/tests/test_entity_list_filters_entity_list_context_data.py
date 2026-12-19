@@ -19,12 +19,12 @@ class EntityListContextDataTest(TestCase):
         self.client.login(username="officer_context", password="testpass")
         response = self.client.get(
             reverse("entity_list"),
-            {"type": "person", "deletion": "deleted", "activation": "inactive"},
+            {"type": "person", "activation": "inactive"},
         )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["type_filter"], "person")
-        self.assertEqual(response.context["deletion_filter"], "deleted")
+        self.assertNotIn("deletion_filter", response.context)
         self.assertEqual(response.context["activation_filter"], "inactive")
 
     def test_context_contains_search_query(self):

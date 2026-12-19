@@ -48,7 +48,7 @@ class FingerprintCommandTests(TestCase):
 
     def test_output_shape(self):
         values = fingerprint()
-        self.assertEqual(values["algo"], "1")
+        self.assertEqual(values["algo"], "2")
         self.assertTrue(values["db"].startswith("sha256:"))
         self.assertTrue(values["media"].startswith("sha256:"))
 
@@ -69,17 +69,19 @@ class FingerprintCommandTests(TestCase):
         self.note.save()
         self.assertNotEqual(before, fingerprint()["db"])
 
-    def test_soft_delete_changes_database_hash(self):
+    def test_hard_delete_changes_database_hash(self):
         before = fingerprint()["db"]
         self.note.delete()
         self.assertNotEqual(before, fingerprint()["db"])
 
-    def test_login_stamp_does_not_change_database_hash(self):
+    def test_login_stamp_changes_database_hash(self):
+        """Algo 2 hashes app_audit: a login journals SaveLog rows, so it counts."""
         before = fingerprint()["db"]
-        update_last_login(None, self.user)
+        with override_settings(FARM_TRACKING_ENABLED=True):
+            update_last_login(None, self.user)
         self.user.refresh_from_db()
         self.assertIsNotNone(self.user.last_login)
-        self.assertEqual(before, fingerprint()["db"])
+        self.assertNotEqual(before, fingerprint()["db"])
 
     def test_user_business_edit_changes_database_hash(self):
         before = fingerprint()["db"]
@@ -94,16 +96,42 @@ class FingerprintCommandTests(TestCase):
         self.user.groups.add(Group.objects.create(name="operators"))
         self.assertNotEqual(before, fingerprint()["db"])
 
-    def test_audit_rows_do_not_change_database_hash(self):
-        """SaveLog/ActionTrace are provenance, not business data."""
+    def test_audit_rows_change_database_hash(self):
+        """SaveLog/ActionTrace are hashed (algo 2): deletion evidence is backed up."""
         before = fingerprint()["db"]
         SaveLog.objects.create(
             app_label="app_note",
             model="note",
             object_id=str(self.note.pk),
-            kind="create",
+            kind="hard_delete",
+        )
+        self.assertNotEqual(before, fingerprint()["db"])
+
+    def test_session_rows_do_not_change_database_hash(self):
+        from django.contrib.sessions.models import Session
+
+        before = fingerprint()["db"]
+        Session.objects.create(
+            session_key="fp-test-session",
+            session_data="{}",
+            expire_date=timezone.now() + timezone.timedelta(days=1),
         )
         self.assertEqual(before, fingerprint()["db"])
+
+    def test_counter_increment_changes_database_hash(self):
+        from django.contrib.contenttypes.models import ContentType
+
+        from apps.app_base.models import NumberCounter
+
+        before = fingerprint()["db"]
+        NumberCounter.objects.create(
+            scope_content_type=ContentType.objects.get_for_model(self.note),
+            scope_id=self.note.pk,
+            scope_id_2=0,
+            kind=NumberCounter.Kind.TRANSACTION_BATCH,
+            next_value=5,
+        )
+        self.assertNotEqual(before, fingerprint()["db"])
 
     def test_migration_row_changes_database_hash(self):
         before = fingerprint()["db"]

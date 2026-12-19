@@ -294,7 +294,7 @@ class Adjustment(
             validate_entry_dates(_parties, self.date)
         elif self.pk and self.date is not None:
             original_date = (
-                type(self).all_objects.only("date").get(pk=self.pk).date
+                type(self).objects.only("date").get(pk=self.pk).date
             )
             if original_date != self.date:
                 validate_entry_dates(_parties, self.date, old_value=original_date)
@@ -459,28 +459,63 @@ class InvoiceItemAdjustment(
     )
 
     @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Next free batch number for *operation* (1, 2, 3, ...).
+    def _live_next_batch_number(cls, operation) -> int:
+        from django.db.models import Max
 
-        Counts every row (soft-deleted included) so a deleted adjustment's
-        batch number is never reused, and the sequence is replay-stable.
-        """
-        highest = (
-            cls.all_objects.filter(operation=operation)
-            .order_by("-batch_number")
-            .values_list("batch_number", flat=True)
-            .first()
-        )
+        highest = cls.objects.filter(operation=operation).aggregate(
+            value=Max("batch_number")
+        )["value"]
         return (highest or 0) + 1
+
+    @classmethod
+    def next_batch_number(cls, operation) -> int:
+        """Peek the next free batch number for *operation* (never consumes).
+
+        The persistent counter advances only at save time, so a deleted
+        adjustment's batch number is never reused. Allocation happens in
+        :meth:`_prepare_batch_number`.
+        """
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        return counters.peek_number(
+            counters.operation_scope_ct(),
+            operation.pk,
+            0,
+            NumberCounter.Kind.ADJUSTMENT_BATCH,
+            live_next=cls._live_next_batch_number(operation),
+        )
+
+    def _prepare_batch_number(self) -> None:
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        if self.operation_id is None:
+            return
+        if self.batch_number is None:
+            if self._state.adding:
+                self.batch_number = counters.allocate_number(
+                    counters.operation_scope_ct(),
+                    self.operation_id,
+                    0,
+                    NumberCounter.Kind.ADJUSTMENT_BATCH,
+                    live_next=type(self)._live_next_batch_number(self.operation),
+                )
+        else:
+            counters.sync_number(
+                counters.operation_scope_ct(),
+                self.operation_id,
+                0,
+                NumberCounter.Kind.ADJUSTMENT_BATCH,
+                self.batch_number,
+            )
 
     def full_clean(
         self, exclude=None, validate_unique=True, validate_constraints=True
     ):
-        """Default the origin/batch before validating."""
+        """Default the origin before validating (batch allocates at save)."""
         if not self.origin:
             self.origin = Origin.MANUAL
-        if self.batch_number is None and self.operation_id is not None:
-            self.batch_number = type(self).next_batch_number(self.operation)
         super().full_clean(
             exclude=exclude,
             validate_unique=validate_unique,
@@ -498,7 +533,7 @@ class InvoiceItemAdjustment(
             validate_entry_dates(_parties, self.date)
         elif self.pk and self.date is not None:
             original_date = (
-                type(self).all_objects.only("date").get(pk=self.pk).date
+                type(self).objects.only("date").get(pk=self.pk).date
             )
             if original_date != self.date:
                 validate_entry_dates(_parties, self.date, old_value=original_date)
@@ -789,28 +824,59 @@ class InvoiceItemAdjustmentLine(
     )
 
     @classmethod
-    def next_batch_number(cls, item_adjustment) -> int:
-        """Next free batch number for *item_adjustment* (1, 2, 3, ...).
+    def _live_next_batch_number(cls, item_adjustment) -> int:
+        from django.db.models import Max
 
-        Counts every row (soft-deleted included) so a deleted line's batch
-        number is never reused, and the sequence is replay-stable.
-        """
-        highest = (
-            cls.all_objects.filter(adjustment=item_adjustment)
-            .order_by("-batch_number")
-            .values_list("batch_number", flat=True)
-            .first()
-        )
+        highest = cls.objects.filter(adjustment=item_adjustment).aggregate(
+            value=Max("batch_number")
+        )["value"]
         return (highest or 0) + 1
+
+    @classmethod
+    def next_batch_number(cls, item_adjustment) -> int:
+        """Peek the next free batch number for *item_adjustment* (never consumes)."""
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        return counters.peek_number(
+            counters.concrete_ct_id(type(item_adjustment)),
+            item_adjustment.pk,
+            0,
+            NumberCounter.Kind.ITEM_ADJUSTMENT_LINE_BATCH,
+            live_next=cls._live_next_batch_number(item_adjustment),
+        )
+
+    def _prepare_batch_number(self) -> None:
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        if self.adjustment_id is None:
+            return
+        ct_id = counters.concrete_ct_id(type(self.adjustment))
+        if self.batch_number is None:
+            if self._state.adding:
+                self.batch_number = counters.allocate_number(
+                    ct_id,
+                    self.adjustment_id,
+                    0,
+                    NumberCounter.Kind.ITEM_ADJUSTMENT_LINE_BATCH,
+                    live_next=type(self)._live_next_batch_number(self.adjustment),
+                )
+        else:
+            counters.sync_number(
+                ct_id,
+                self.adjustment_id,
+                0,
+                NumberCounter.Kind.ITEM_ADJUSTMENT_LINE_BATCH,
+                self.batch_number,
+            )
 
     def full_clean(
         self, exclude=None, validate_unique=True, validate_constraints=True
     ):
-        """Default the origin/batch before validating."""
+        """Default the origin before validating (batch allocates at save)."""
         if not self.origin:
             self.origin = Origin.MANUAL
-        if self.batch_number is None and self.adjustment_id is not None:
-            self.batch_number = type(self).next_batch_number(self.adjustment)
         super().full_clean(
             exclude=exclude,
             validate_unique=validate_unique,

@@ -9,7 +9,7 @@ tabular inline.
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
-from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
+from apps.app_base.admin_guard import NoDeleteModelAdminMixin
 
 from .models import (
     InventoryMovementLine,
@@ -20,7 +20,7 @@ from .models import (
 )
 
 
-class InvoiceItemInline(admin.TabularInline):
+class InvoiceItemInline(NoDeleteModelAdminMixin, admin.TabularInline):
     """Tabular inline for editing an entity's invoice items."""
 
     model = InvoiceItem
@@ -29,7 +29,7 @@ class InvoiceItemInline(admin.TabularInline):
 
 
 @admin.register(InvoiceItem)
-class InvoiceItemAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class InvoiceItemAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`InvoiceItem` (priced invoice lines)."""
 
     list_display = (
@@ -52,7 +52,7 @@ class InvoiceItemAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
 
 @admin.register(ProductTemplate)
-class ProductTemplateAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class ProductTemplateAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`ProductTemplate`."""
 
     list_display = (
@@ -104,7 +104,7 @@ class ProductTemplateAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
 
 @admin.register(Product)
-class ProductAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class ProductAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`Product` (individual animals / commodities)."""
 
     list_display = (
@@ -123,7 +123,7 @@ class ProductAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
 
 @admin.register(ProductCapitalValuation)
-class ProductCapitalValuationAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class ProductCapitalValuationAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`ProductCapitalValuation`."""
 
     list_display = ("product", "amount", "date", "operation", "officer")
@@ -133,7 +133,7 @@ class ProductCapitalValuationAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
 
 @admin.register(InventoryMovementLine)
-class InventoryMovementLineAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class InventoryMovementLineAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`InventoryMovementLine` (receipts and dispatches)."""
 
     list_display = (

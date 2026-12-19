@@ -7,7 +7,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
 
-from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
+from apps.app_base.admin_guard import NoDeleteModelAdminMixin
 from apps.app_entity.models import EntityType
 
 from .models.attachments import OperationAttachment
@@ -17,7 +17,7 @@ from .models.proxies import PROXY_MAP
 
 
 @admin.register(Operation)
-class OperationAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class OperationAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin view of an :class:`Operation` with entity links."""
 
     list_display = (
@@ -109,7 +109,7 @@ _register_operation_proxies()
 
 
 @admin.register(OperationAttachment)
-class OperationAttachmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class OperationAttachmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`OperationAttachment`."""
 
     list_display = ("operation", "title", "date")
@@ -117,7 +117,7 @@ class OperationAttachmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
 
 @admin.register(ExpenseLine)
-class ExpenseLineAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class ExpenseLineAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`ExpenseLine` (read-only view; lines follow their operation)."""
 
     list_display = ("operation", "description", "category", "amount")

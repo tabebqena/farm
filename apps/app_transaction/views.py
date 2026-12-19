@@ -77,7 +77,7 @@ def _ultimate_obligation_keys(annotated_transactions):
         )
         if operation_field is None and not is_operation_model:
             continue
-        manager = getattr(model, "all_objects", model.objects)
+        manager = model.objects
         rows = manager.filter(pk__in=object_ids).values_list(
             "pk", operation_field or "pk"
         )
@@ -130,7 +130,6 @@ def _build_obligation_transactions(
                 target=entity,
                 type__in=increase_target_types + decrease_target_types,
             ),
-            deleted_at__isnull=True,
         )
         .select_related("source", "target", "officer")
         .order_by("date", "pk")
@@ -215,7 +214,6 @@ class EntityPaymentTransactionsView(View):
             Transaction.objects.filter(
                 Q(source=entity) | Q(target=entity),
                 type__in=TransactionType.payment_types(),
-                deleted_at__isnull=True,
             )
             .select_related("source", "target", "officer")
             .order_by("date", "pk")
@@ -493,7 +491,6 @@ class TransactionDetailView(View):
         transaction = get_object_or_404(
             Transaction,
             pk=transaction_pk,
-            deleted_at__isnull=True,
             error_message=_("Transaction not found or has been deleted."),
         )
         logger.debug(

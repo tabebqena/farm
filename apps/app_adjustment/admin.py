@@ -10,7 +10,7 @@ hidden).
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
-from apps.app_base.admin_guard import SoftDeleteAdminGuardMixin
+from apps.app_base.admin_guard import NoDeleteModelAdminMixin
 
 from .models import (
     Adjustment,
@@ -41,7 +41,7 @@ class FinancialAdjustmentTypeFilter(admin.SimpleListFilter):
 
 
 @admin.register(Adjustment)
-class AdjustmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class AdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`Adjustment` with a user-facing financial-type filter."""
 
     list_display = ["id", "operation", "type", "amount", "date", "officer"]
@@ -50,7 +50,7 @@ class AdjustmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
 
 @admin.register(InvoiceItemAdjustment)
-class InvoiceItemAdjustmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class InvoiceItemAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`InvoiceItemAdjustment`."""
 
     list_display = ("id", "operation", "type", "adjustment", "date", "officer")
@@ -61,7 +61,7 @@ class InvoiceItemAdjustmentAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
 
 
 @admin.register(InvoiceItemAdjustmentLine)
-class InvoiceItemAdjustmentLineAdmin(SoftDeleteAdminGuardMixin, admin.ModelAdmin):
+class InvoiceItemAdjustmentLineAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`InvoiceItemAdjustmentLine`."""
 
     list_display = (

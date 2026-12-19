@@ -70,7 +70,7 @@ class OperationHardDeleteTests(TestCase):
         """Rewrite ``created_at`` so the delete window has closed."""
         old = timezone.now() - timedelta(hours=25)
         DjangoQuerySet.update(
-            Operation.all_objects.filter(pk=op.pk), created_at=old
+            Operation.objects.filter(pk=op.pk), created_at=old
         )
         op.refresh_from_db()
 
@@ -81,13 +81,14 @@ class OperationHardDeleteTests(TestCase):
         op = self._correction()
         self.assertEqual(op.get_all_transactions().count(), 2)
 
+        op_pk = op.pk  # Collector nulls op.pk on delete
         result = op.hard_delete(officer=self.officer, reason="wrong amount")
 
         self.assertTrue(result)
-        self.assertFalse(Operation.all_objects.filter(pk=op.pk).exists())
+        self.assertFalse(Operation.objects.filter(pk=op_pk).exists())
         self.assertEqual(
-            Transaction.all_objects.filter(
-                content_type__model="operation", object_id=op.pk
+            Transaction.objects.filter(
+                content_type__model="operation", object_id=op_pk
             ).count(),
             0,
         )
@@ -272,13 +273,14 @@ class OperationHardDeleteTests(TestCase):
             date=TODAY,
         )
         line.save()
+        op_pk, item_pk, line_pk = op.pk, item.pk, line.pk
 
         op.hard_delete(officer=self.officer)
 
-        self.assertFalse(Operation.all_objects.filter(pk=op.pk).exists())
-        self.assertFalse(InvoiceItem.all_objects.filter(pk=item.pk).exists())
+        self.assertFalse(Operation.objects.filter(pk=op_pk).exists())
+        self.assertFalse(InvoiceItem.objects.filter(pk=item_pk).exists())
         self.assertFalse(
-            InventoryMovementLine.all_objects.filter(pk=line.pk).exists()
+            InventoryMovementLine.objects.filter(pk=line_pk).exists()
         )
 
     def test_world_purchase_creation_payment_does_not_block_delete(self):
@@ -297,8 +299,8 @@ class OperationHardDeleteTests(TestCase):
 
         op.hard_delete(officer=self.officer, reason="wrong world purchase")
 
-        self.assertFalse(Operation.all_objects.filter(pk=op_pk).exists())
-        self.assertFalse(Transaction.all_objects.filter(pk=payment_pk).exists())
+        self.assertFalse(Operation.objects.filter(pk=op_pk).exists())
+        self.assertFalse(Transaction.objects.filter(pk=payment_pk).exists())
 
     def test_world_purchase_with_received_stock_can_be_deleted(self):
         """Received movement lines are removed with the paid World purchase."""
@@ -308,9 +310,9 @@ class OperationHardDeleteTests(TestCase):
 
         op.hard_delete(officer=self.officer, reason="wrong world purchase")
 
-        self.assertFalse(Operation.all_objects.filter(pk=op_pk).exists())
+        self.assertFalse(Operation.objects.filter(pk=op_pk).exists())
         self.assertFalse(
-            InventoryMovementLine.all_objects.filter(operation_id=op_pk).exists()
+            InventoryMovementLine.objects.filter(operation_id=op_pk).exists()
         )
 
     # --- UI helper ---
@@ -364,7 +366,7 @@ class OperationHardDeleteViewTests(TestCase):
             reverse("entity_detail", kwargs={"pk": self.project.pk}),
         )
         self.assertFalse(
-            Operation.all_objects.filter(pk=self.operation.pk).exists()
+            Operation.objects.filter(pk=self.operation.pk).exists()
         )
 
     def test_other_officer_is_rejected_with_error(self):
@@ -376,14 +378,14 @@ class OperationHardDeleteViewTests(TestCase):
             response.url,
             reverse("operation_detail_view", kwargs={"pk": self.operation.pk}),
         )
-        self.assertTrue(Operation.all_objects.filter(pk=self.operation.pk).exists())
+        self.assertTrue(Operation.objects.filter(pk=self.operation.pk).exists())
 
     def test_expired_window_is_rejected_with_error(self):
         old = timezone.now() - timedelta(hours=25)
         DjangoQuerySet.update(
-            Operation.all_objects.filter(pk=self.operation.pk), created_at=old
+            Operation.objects.filter(pk=self.operation.pk), created_at=old
         )
         self.client.login(username="officer_hd_view", password="testpass")
         response = self.client.post(self.url, {"reason": "typo"})
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(Operation.all_objects.filter(pk=self.operation.pk).exists())
+        self.assertTrue(Operation.objects.filter(pk=self.operation.pk).exists())
