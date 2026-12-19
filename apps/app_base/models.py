@@ -586,6 +586,24 @@ def _build_hard_delete_plan(instances, using=None):
             pks.difference_update(internal)
             if pks:
                 live_by_model.setdefault(child, set()).update(pks)
+        # Forward one-to-one fields (e.g. ``Entity.user``) have their reverse
+        # accessor on the target model, so the reverse-relation scan above
+        # never sees them; query the other side explicitly so such dependents
+        # are named blockers instead of a late Collector refusal.
+        for field in node._meta.concrete_fields:
+            if not (field.is_relation and field.one_to_one and not field.auto_created):
+                continue
+            child = field.related_model
+            if child is node.__class__:
+                continue  # self-referential O2O (reversal_of) — handled elsewhere
+            accessor = field.remote_field.get_accessor_name()
+            pks = set(
+                child._default_manager.using(using)
+                .filter(**{accessor: node})
+                .values_list("pk", flat=True)
+            )
+            if pks:
+                live_by_model.setdefault(child, set()).update(pks)
 
     blockers = []
     for child in sorted(live_by_model, key=lambda m: m._meta.label_lower):

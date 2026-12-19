@@ -79,6 +79,20 @@ class EntityGuardTests(TestCase):
             child.delete()
         self.assertTrue(Product.objects.filter(pk=child.pk).exists())
 
+    def test_user_linked_entity_is_blocked_and_named(self):
+        """The user row behind Entity.user is a named blocker (forward O2O)."""
+        from apps.app_base.tests.general import make_officer
+
+        officer = make_officer(username="entity_owner")
+        entity = Entity(entity_type=EntityType.PERSON, name="Owned Entity", user=officer)
+        entity.save()
+
+        blockers = entity.get_delete_blockers()
+        self.assertTrue(any("user" in b for b in blockers), blockers)
+        with self.assertRaises(ValidationError):
+            entity.delete()
+        self.assertTrue(Entity.objects.filter(pk=entity.pk).exists())
+
     def test_get_delete_blockers_lists_dependents(self):
         child = self._live_child_product()
         blockers = self.parent.get_delete_blockers()
