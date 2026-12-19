@@ -11,11 +11,6 @@ from django.contrib.auth.models import Group
 from .admin_guard import NoDeleteModelAdminMixin
 from .models import NumberCounter, User
 
-# The admin index adds a "Database export" card with the NotebookLLM Markdown
-# download (see ``admin_export.py`` and ``templates/admin/farm_index.html``).
-admin.site.index_template = "admin/farm_index.html"
-
-
 # Django registers a deletable Group admin by default; replace it with the
 # delete-banned variant so the admin delete ban covers auth groups too.
 admin.site.unregister(Group)

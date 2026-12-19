@@ -22,6 +22,7 @@ from .edit_stakeholder import EditStakeholderView
 from .entity_detail import EntityDetailView
 from .entity_files import EntityFileDownloadView, EntityFileUploadView
 from .entity_list import EntityListView
+from .notebook_upload import EntityNotebookUploadView
 from .person_create import PersonCreateView
 from .person_edit import PersonEditView
 from .project_edit import ProjectEditView
@@ -32,6 +33,7 @@ __all__ = [
     "EntityDetailView",
     "EntityFileUploadView",
     "EntityFileDownloadView",
+    "EntityNotebookUploadView",
     "PersonCreateView",
     "PersonEditView",
     "ProjectEditView",

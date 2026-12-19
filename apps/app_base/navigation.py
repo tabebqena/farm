@@ -28,6 +28,7 @@ WRITE_VIEW_NAMES = frozenset(
         "category_relation_edit_view",
         "category_bulk_assign_view",
         "entity_file_upload",
+        "entity_notebook_upload",
         "evaluation_create_view",
         "death_create_view",
         "quick_consume",

@@ -9513,3 +9513,30 @@ msgstr "سيبقى:"
 
 msgid "links"
 msgstr "روابط"
+
+msgid "Enter a valid NotebookLM notebook id (letters, digits, dashes or underscores; a notebooks/<id> prefix or notebook URL is also accepted)."
+msgstr "أدخل معرّف دفتر NotebookLM صالحًا (أحرف وأرقام وشرطات؛ ويُقبل أيضًا بادئة notebooks/<id> أو رابط الدفتر)."
+
+
+msgid "NotebookLM notebook UID"
+msgstr "معرّف دفتر NotebookLM"
+
+
+msgid "NotebookLM notebook id for this entity's data export (a bare id, notebooks/<id>, or the notebook URL). Leave empty to disable the upload button and scheduled sync."
+msgstr "معرّف دفتر NotebookLM لتصدير بيانات هذا الكيان (المعرّف وحده أو notebooks/<id> أو رابط الدفتر). اتركه فارغًا لتعطيل زر الرفع والمزامنة المجدولة."
+
+
+msgid "NotebookLM upload failed: %(error)s"
+msgstr "فشل الرفع إلى NotebookLM: %(error)s"
+
+
+msgid "This entity has no NotebookLM notebook UID configured. Add one in the entity edit form first."
+msgstr "لم يتم إعداد معرّف دفتر NotebookLM لهذا الكيان. أضفه أولًا في نموذج تعديل الكيان."
+
+
+msgid "Upload to NotebookLM"
+msgstr "رفع إلى NotebookLM"
+
+
+msgid "Uploaded to NotebookLM as “%(title)s”. Processing may take a few minutes; delete any previous dated source in the NotebookLM UI (the API cannot delete sources yet)."
+msgstr "تم الرفع إلى NotebookLM باسم «%(title)s». قد تستغرق المعالجة بضع دقائق؛ احذف أي مصدر سابق مؤرّخ من واجهة NotebookLM (لا تدعم الواجهة البرمجية حذف المصادر بعد)."

@@ -15,6 +15,63 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-19 — Per-entity NotebookLM notebook UID, scoped export & upload button (2.14.0)
+
+### Added
+- **`Entity.notebook_uid`** (`apps/app_entity/models/__init__.py`,
+  migration `0015_entity_notebook_uid.py`): optional NotebookLM notebook id on
+  every entity type (not only projects). Inputs in `ProjectForm` /
+  `project_form.html` and `PersonForm` / `person_form.html`; the admin form
+  picks it up automatically. Accepts a bare id, `notebooks/<id>` or a
+  notebook URL and normalizes to the bare id; invalid values are rejected.
+- **Entity-scoped Markdown export**: `manage.py export_markdown --entity-id
+  <id>` and `build_markdown_document(entity_id=...)` now export one anchor
+  entity, every Operation where it is the source or destination, and the
+  related transactions, adjustments, settlements, invoice items, inventory
+  movements/valuations/products/templates, medical records, stakeholders,
+  contacts, files, categories, notes and referenced users. Other entities
+  are context rows only; their operations, products, notes and unrelated
+  data are excluded. Scope header, models-only-with-rows sections, anchor-only
+  financial snapshot, and relation cells that hide out-of-scope FK/M2M names.
+  Unscoped CLI/export behavior remains unchanged when `--entity-id` is omitted.
+- **Entity detail upload button**: visible for any entity with
+  `notebook_uid` when `can_write` (staff). POSTs to
+  `entity_notebook_upload` (`apps/app_entity/views/notebook_upload.py`), builds
+  the scoped export, validates it, and uploads a new dated source to
+  `notebooks/<notebook_uid>` through the official Gemini Notebook API; success
+  / failure flashes and audit logs. Read-only POSTs are rejected by the
+  existing middleware. Shared stdlib client extracted to
+  `apps/app_base/notebooklm_client.py`; Django helper in
+  `apps/app_base/notebooklm.py`.
+- **Web upload credentials** documented and wired: `.env.example` and the
+  `web` service in `docker-compose.yml` accept
+  `FARM_NOTEBOOKLM_CLIENT_ID`, `FARM_NOTEBOOKLM_CLIENT_SECRET`,
+  `FARM_NOTEBOOKLM_REFRESH_TOKEN` (and optional
+  `FARM_NOTEBOOKLM_PROJECT_ID`); missing credentials show a clear
+  configuration error on click.
+- **Host cron sync updated**: `scripts/notebooklm_sync.py` now requires
+  `ENTITY_ID` (or `--entity-id`), resolves the target `notebook_uid` from the
+  entity row via the new `manage.py entity_notebook_target` command, exports
+  with `--entity-id`, and keeps per-entity state/lock files. It adds a
+  scoped-export SHA-256 comparison so unrelated global changes (other
+  entities, audit/login rows) do not re-upload. Wrapper `notebooklm_sync.sh`
+  and guide `docs/guides/NOTEBOOKLM_SYNC.md` updated with one cron line per
+  entity and the entity field/button setup.
+- **Tests**: `apps/app_base/tests/test_export_scope.py` (scope graph, other
+  project leakage, non-project anchor, CLI error), entity field/form/target
+  command/upload view tests in `apps/app_entity/tests/test_notebook_upload.py`,
+  updated host-sync tests including `ENTITY_ID` resolution and digest skip,
+  and the Arabic catalog translations.
+
+### Removed
+- **Admin database export card/button**: `templates/admin/farm_index.html`,
+  `admin.site.index_template` override, `apps/app_base/admin_export.py`,
+  `admin/export-markdown/` URL and `apps/app_base/tests/test_admin_export.py`
+  removed. `manage.py export_markdown` stays for scripts and the entity
+  upload flow.
+
+---
+
 ## 2026-12-19 — Remove soft delete: guarded hard delete (2.13.0)
 
 ### Changed

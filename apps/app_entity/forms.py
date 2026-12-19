@@ -12,10 +12,21 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.form_logging import LoggingFormMixin
 from apps.app_base.logging_utils import logger
-from apps.app_entity.models import Entity, EntityType
+from apps.app_entity.models import Entity, EntityType, normalize_notebook_uid
 
 
-class PersonForm(LoggingFormMixin, forms.ModelForm):
+class _NotebookUidFormMixin:
+    """Normalize the NotebookLM notebook id entered on entity edit forms."""
+
+    def clean_notebook_uid(self):
+        value = self.cleaned_data.get("notebook_uid")
+        try:
+            return normalize_notebook_uid(value)
+        except ValueError as exc:
+            raise forms.ValidationError(exc) from exc
+
+
+class PersonForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
     """Form for editing a Person entity."""
 
     start_date = forms.DateField(
@@ -47,6 +58,7 @@ class PersonForm(LoggingFormMixin, forms.ModelForm):
         fields = (
             "name",
             "description",
+            "notebook_uid",
             "is_worker",
             "is_vendor",
             "is_client",
@@ -66,6 +78,13 @@ class PersonForm(LoggingFormMixin, forms.ModelForm):
                     "placeholder": _("Personal notes"),
                 }
             ),
+            "notebook_uid": forms.TextInput(
+                attrs={
+                    "class": "form-control",
+                    "placeholder": _("NotebookLM notebook UID"),
+                    "autocomplete": "off",
+                }
+            ),
             "is_worker": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "is_vendor": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "is_client": forms.CheckboxInput(attrs={"class": "form-check-input"}),
@@ -76,6 +95,7 @@ class PersonForm(LoggingFormMixin, forms.ModelForm):
         labels = {
             "name": _("Name"),
             "description": _("Private Description"),
+            "notebook_uid": _("NotebookLM notebook UID"),
             "is_worker": _("Worker"),
             "is_vendor": _("Vendor"),
             "is_client": _("Client"),
@@ -145,7 +165,7 @@ class PersonForm(LoggingFormMixin, forms.ModelForm):
         return name
 
 
-class ProjectForm(LoggingFormMixin, forms.ModelForm):
+class ProjectForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
     """Form for editing a Project entity."""
 
     locked_through = forms.DateField(
@@ -166,6 +186,7 @@ class ProjectForm(LoggingFormMixin, forms.ModelForm):
         fields = (
             "name",
             "description",
+            "notebook_uid",
             "is_client",
             "is_vendor",
             "is_internal",
@@ -183,6 +204,13 @@ class ProjectForm(LoggingFormMixin, forms.ModelForm):
                     "placeholder": _("Project scope and goals"),
                 }
             ),
+            "notebook_uid": forms.TextInput(
+                attrs={
+                    "class": "form-control",
+                    "placeholder": _("NotebookLM notebook UID"),
+                    "autocomplete": "off",
+                }
+            ),
             "is_client": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "is_vendor": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "is_internal": forms.CheckboxInput(attrs={"class": "form-check-input"}),
@@ -191,6 +219,7 @@ class ProjectForm(LoggingFormMixin, forms.ModelForm):
         labels = {
             "name": _("Project Name"),
             "description": _("Description / Scope"),
+            "notebook_uid": _("NotebookLM notebook UID"),
             "is_client": _("Act as Client (Can receive invoices)"),
             "is_vendor": _("Act as Vendor (Can charge expenses)"),
             "is_internal": _("Internal Project"),

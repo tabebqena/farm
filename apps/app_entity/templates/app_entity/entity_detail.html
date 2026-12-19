@@ -70,6 +70,14 @@
       {% if entity.is_project %}
         <span class="ms-2 gap-2"><a class="btn btn-outline-secondary" href="{% url 'stock_detail' entity.pk %}"><i class="bi bi-archive me-2"></i>{% trans 'Stock' %}</a></span>
       {% endif %}
+      {% if entity.notebook_uid and can_write %}
+        <form method="post" action="{% url 'entity_notebook_upload' entity.pk %}" class="d-inline ms-2">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline-primary">
+            <i class="bi bi-cloud-upload me-2"></i>{% trans 'Upload to NotebookLM' %}
+          </button>
+        </form>
+      {% endif %}
     </span>
   </div>
 

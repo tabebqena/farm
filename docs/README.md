@@ -8,7 +8,7 @@ Organized by topic for easy navigation.
   - [Access Control](guides/ACCESS_CONTROL.md) - Staff (writers) vs read-only accounts, enforcement and the self-service allowlist
   - [Arabic / i18n](guides/I18N.md) - Arabic workflow, code rules, RTL, formats and glossary
   - [Backup & Restore](guides/BACKUP_RESTORE.md) - Scheduled backups to Google Drive, restore runbook
-  - [NotebookLM Sync](guides/NOTEBOOKLM_SYNC.md) - Nightly automatic upload of the Markdown DB export to NotebookLM (official API; manual delete of the previous source)
+  - [NotebookLM Sync](guides/NOTEBOOKLM_SYNC.md) - Per-entity NotebookLM notebook UID with an entity-detail upload button and ENTITY_ID host cron (official API; manual delete of the previous source)
   - [Money & quantity precision](guides/MONEY_PRECISION.md) - Four-decimal storage, invoice rounding tolerance, backend notes
   - [Logging](guides/logging/) - Logging standards and implementation guides
   - [Testing](guides/testing/) - Test coverage and test suite documentation

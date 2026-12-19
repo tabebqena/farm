@@ -209,7 +209,7 @@ class ExportValidationTests(SimpleTestCase):
         text = "# Farm Financial Database\n## Financial snapshot\n" + " ".join(
             ["word"] * 20
         )
-        with mock.patch.object(sync, "MAX_WORDS", 5):
+        with mock.patch.dict(sync.validate_export.__globals__, {"MAX_WORDS": 5}):
             with self.assertRaises(sync.SyncError):
                 sync.validate_export(text.encode())
 
@@ -231,7 +231,8 @@ class FakeRunner:
             raise sync.SyncError("fingerprint boom")
         return dict(self._fingerprint)
 
-    def export_markdown_bytes(self):
+    def export_markdown_bytes(self, entity_id):
+        assert entity_id == 7
         return self._export
 
 
@@ -280,6 +281,8 @@ def _source(name, display, state="ACTIVE"):
 class RunSyncTests(SimpleTestCase):
     def _config(self, tmp, **overrides):
         kwargs = {
+            "entity_id": 7,
+            "entity_name": "Test Project",
             "notebook": NOTEBOOK,
             "state_file": Path(tmp) / "state.json",
             "poll_timeout_seconds": 60,
@@ -302,6 +305,7 @@ class RunSyncTests(SimpleTestCase):
     def _seed_state(self, config, **overrides):
         state = {
             "version": 1,
+            "entity_id": 7,
             "notebook": NOTEBOOK,
             "current_source_name": f"{NOTEBOOK}/sources/old",
             "current_display_name": f"{PREFIX} 2026-12-17 02:45",
@@ -315,6 +319,24 @@ class RunSyncTests(SimpleTestCase):
         state.update(overrides)
         sync.save_state(config.state_file, state)
         return state
+
+    def test_skip_when_scoped_export_digest_unchanged_after_global_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._config(tmp)
+            export_hash = sync.canonical_export_sha256(
+                VALID_EXPORT.decode("utf-8")
+            )
+            self._seed_state(config, export_sha256=export_hash)
+            client = FakeClient(sources=[
+                _source(f"{NOTEBOOK}/sources/old", f"{PREFIX} — Test Project (#7) — 2026-12-17 02:45"),
+            ])
+            # Global fingerprint changed (another entity / audit row), but the
+            # scoped document is byte-identical after ignoring Generated.
+            runner = FakeRunner({"algo": "1", "db": "db-other-entity", "media": "m"})
+            rc, logs = self._run(config, client, runner)
+            self.assertEqual(rc, 0)
+            self.assertEqual(client.uploads, [])
+            self.assertTrue(any("scoped export unchanged" in l for l in logs))
 
     def test_skip_when_fingerprint_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -521,10 +543,83 @@ class PollSourceTests(SimpleTestCase):
 
 
 class MainConfigTests(SimpleTestCase):
-    def test_missing_notebook_env_is_exit_2(self):
+    def test_missing_entity_id_is_exit_2(self):
         with mock.patch.dict(os.environ):
-            os.environ.pop("FARM_NOTEBOOKLM_NOTEBOOK", None)
+            os.environ.pop("ENTITY_ID", None)
             self.assertEqual(sync.main([]), 2)
+
+    def test_invalid_entity_id_is_exit_2(self):
+        with self.assertRaises(SystemExit) as caught:
+            sync.main(["--entity-id", "abc"])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(sync.main(["--entity-id", "0"]), 2)
+
+    def test_parse_target_json(self):
+        self.assertEqual(
+            sync.parse_target_json('noise\n{"entity_id": 7, "notebook_uid": "nb-1"}\n'),
+            {"entity_id": 7, "notebook_uid": "nb-1"},
+        )
+        with self.assertRaises(sync.ConfigError):
+            sync.parse_target_json("not json")
+
+    def test_main_resolves_notebook_uid_from_the_entity_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            token_file = Path(tmp) / "token.json"
+            token_file.write_text("{}", encoding="utf-8")
+            runner = mock.Mock()
+            runner.entity_target.return_value = {
+                "entity_id": 7,
+                "name": "Notebook Project",
+                "entity_type": "project",
+                "notebook_uid": "nb-77",
+            }
+            client_cls = mock.Mock()
+            with (
+                mock.patch.object(sync, "LocalRunner", return_value=runner),
+                mock.patch.object(
+                    sync,
+                    "load_token_file",
+                    return_value={
+                        "client_id": "cid",
+                        "client_secret": "cs",
+                        "refresh_token": "rt",
+                    },
+                ),
+                mock.patch.object(sync, "NotebookLMClient", client_cls),
+                mock.patch.object(sync, "run_sync", return_value=0) as run_sync,
+            ):
+                rc = sync.main([
+                    "--local",
+                    "--entity-id", "7",
+                    "--token-file", str(token_file),
+                    "--state-file", str(Path(tmp) / "state-7.json"),
+                    "--dry-run",
+                ])
+        self.assertEqual(rc, 0)
+        run_sync.assert_called_once()
+        config = run_sync.call_args.args[0]
+        self.assertEqual(config.entity_id, 7)
+        self.assertEqual(config.notebook, "notebooks/nb-77")
+        self.assertEqual(config.entity_name, "Notebook Project")
+        runner.entity_target.assert_called_once_with(7)
+        client_cls.assert_called_once()
+
+    def test_main_errors_when_entity_has_no_notebook_uid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = mock.Mock()
+            runner.entity_target.return_value = {
+                "entity_id": 7,
+                "name": "No Notebook",
+                "entity_type": "person",
+                "notebook_uid": "",
+            }
+            with mock.patch.object(sync, "LocalRunner", return_value=runner):
+                rc = sync.main([
+                    "--local",
+                    "--entity-id", "7",
+                    "--state-file", str(Path(tmp) / "state-7.json"),
+                ])
+        self.assertEqual(rc, 2)
 
 
 class AuthScriptTests(SimpleTestCase):

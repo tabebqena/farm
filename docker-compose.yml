@@ -18,6 +18,12 @@ services:
       # proxy forwards HTTPS (or when running behind a TLS-terminating LB).
       DJANGO_SECURE_SSL_REDIRECT: ${DJANGO_SECURE_SSL_REDIRECT:-0}
       DJANGO_ADMINS: ${DJANGO_ADMINS:-}
+      # NotebookLM upload credentials for the entity detail button (optional; the
+      # button reports a clear configuration error when these are empty).
+      FARM_NOTEBOOKLM_CLIENT_ID: ${FARM_NOTEBOOKLM_CLIENT_ID:-}
+      FARM_NOTEBOOKLM_CLIENT_SECRET: ${FARM_NOTEBOOKLM_CLIENT_SECRET:-}
+      FARM_NOTEBOOKLM_REFRESH_TOKEN: ${FARM_NOTEBOOKLM_REFRESH_TOKEN:-}
+      FARM_NOTEBOOKLM_PROJECT_ID: ${FARM_NOTEBOOKLM_PROJECT_ID:-}
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-2}
     volumes:

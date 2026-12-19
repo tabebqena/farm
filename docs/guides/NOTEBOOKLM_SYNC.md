@@ -1,123 +1,77 @@
 # NotebookLM sync
 
-A nightly, host-side job that uploads the farm Markdown database export
-(the same document as the admin "Database export" download,
-`manage.py export_markdown`) to a
-[Gemini Notebook](https://notebook.google.com) notebook through the
-official Gemini Notebook API, so the notebook always holds a current copy
-of the books for questions and summaries.
+Each entity can carry a **NotebookLM notebook UID** (`Entity.notebook_uid`) and
+send only its own data to that notebook, two ways:
 
-> **The one limitation:** the official API is in Public Preview and has
-> **no source-delete endpoint yet** — Google lists "Supporting deleting
-> notebooks and sources" on its roadmap. So the sync uploads the new
-> snapshot, waits until Google reports it `ACTIVE`, and then logs an
-> `ACTION REQUIRED` line naming the previous source to delete in the
-> NotebookLM web UI. Until you delete it, the notebook holds two snapshots
-> and answers can mix stale and current figures, so do it promptly (it
-> takes seconds). When Google ships deletion, `delete_source()` in
-> `scripts/notebooklm_sync.py` is the single place to wire it in.
+- **Entity detail button** — staff click **Upload to NotebookLM** on the
+  entity page; the app builds that entity's scoped Markdown export and uploads
+  it as a new source to the notebook registered on the entity. The button is
+  shown when `notebook_uid` is set (and hidden for read-only accounts).
+- **Nightly cron script** (`scripts/notebooklm_sync.sh`) — one cron line per
+  entity; requires `ENTITY_ID`, reads the entity row's `notebook_uid`, exports
+  only that entity and uploads to its notebook.
 
-## What a run does
+The scoped export is built by `manage.py export_markdown --entity-id <id>` (any
+`Entity` type works, not only projects). It contains the anchor entity, every
+Operation where it is the
+source or destination, and the related transactions, adjustments, settlements,
+invoice items, inventory movements/valuations/products/medical records,
+stakeholders, contacts, files, categories, notes and referenced users. Other
+entities appear only as referenced counterparties/stakeholders; their own
+operations, transactions, products, notes and unrelated data are excluded so
+the notebook cannot mix in another project's records (for example a finished
+project). Relation cells never show out-of-scope names, and the financial
+snapshot shows only the anchor entity.
 
-`scripts/notebooklm_sync.sh` (cron on the Docker host, after
-`backup.sh`) wraps `scripts/notebooklm_sync.py` with flock, logging to
-`~/.farm-notebooklm/logs/` and a one-line `last-run.txt` — the same
-conventions as `scripts/backup.sh`. Each run:
+> **The one limitation:** the official Gemini Notebook API is in Public
+> Preview and has **no source-delete endpoint yet** — Google lists "Supporting
+> deleting notebooks and sources" on its roadmap. So both the button and the
+> sync upload a new dated snapshot and log/remind you to delete the previous
+> source in the NotebookLM web UI. Until you delete it, the notebook holds two
+> snapshots and answers can mix stale and current figures. When Google ships
+> deletion, `delete_source()` in `apps/app_base/notebooklm_client.py` is the
+> single place to wire it in.
 
-1. **Preflights Google.** Refreshes the OAuth access token from the host
-   token file and calls `GetNotebook` + `ListSources`. A dead token fails
-   here, before any export, with the remedy in the log — the notebook
-   keeps yesterday's source untouched.
-2. **Reconciles an interrupted upload.** If the previous run died after
-   uploading but before finishing (state file holds a *pending* marker
-   with the intended display name), the run finds that source by name:
-   `ACTIVE` → adopted as current; still `PROCESSING` → waits for it
-   instead of duplicating; `FAILED`/missing → marker cleared, fresh
-   upload. The API has no idempotency keys, so this avoids blind retries
-   creating duplicates.
-3. **Skips unchanged data.** Runs `manage.py fingerprint` inside the
-   `web` container (the same logical hash `backup.sh` uses) and compares
-   it with the fingerprint of the last successful upload. Unchanged →
-   log `skip`, no export, no upload. (Hashing the `.md` file would never
-   match: the export header embeds a `Generated:` timestamp.) A full
-   upload is still forced when the last success is
-   `FARM_NOTEBOOKLM_FORCE_AFTER_DAYS` old (default 7), when `--force` is
-   given, or when the fingerprint itself fails — a failure never causes a
-   skip. The skip path still warns if stale auto-export sources linger.
-4. **Exports and validates.** `manage.py export_markdown` runs inside
-   the container; the document is copied out and checked (non-empty,
-   valid UTF-8, under Google's 200 MiB / 500,000-word per-source limits,
-   expected sections present). The current export is ~200 KB / ~35k
-   words, so there is large headroom.
-5. **Uploads the new source first**, as file upload
-   (`Content-Type: text/markdown`, multipart `UploadSource`) with a dated
-   display name such as `Farm database — auto-export 2026-12-18 02:45`.
-   File upload rather than inline text: the inline limit is 1 MB, which
-   the export will eventually cross.
-6. **Polls until `ACTIVE`** (backoff, default budget 900 s). On
-   `FAILED` the run exits non-zero, the old source remains current, and
-   nothing in the state file moves. On timeout the pending marker stays
-   for the next run's reconciliation (step 2).
-7. **Records state only after `ACTIVE`** — current source, the replaced
-   previous source, fingerprint, sizes — atomically in
-   `~/.farm-notebooklm/state.json` (mode 600), then logs the manual-delete
-   instruction and warns about any stale auto-export sources still in
-   the notebook.
-
-While a source is `PROCESSING` (typically minutes), answers in the
-notebook are based on the previous snapshot — expected, and the log line
-tells you when the new one landed.
+The admin "Database export / Download Markdown" card was removed. The
+management command remains for scripts and the entity upload flow.
 
 ## One-time setup
 
-### Reuse the farm-backup Google project
+### 1. Google Cloud project and OAuth client (same project as the farm backup)
 
-The backup's Google project and consent screen can — and should — be
-reused. What matters for token longevity is the consent screen being
-**Published ("In production")**, not verified: a *Testing* app's refresh
-tokens expire after 7 days (the incident documented in
-[BACKUP_RESTORE.md](BACKUP_RESTORE.md)), while a published-but-unverified
-app issues long-lived tokens, shows an "unverified app" warning you click
-through once, and is capped at 100 authorized users — irrelevant for
-single-operator use, and exactly how the Drive backup already runs.
+The backup's Google project and consent screen can be reused. What matters is
+that the consent screen is **Published ("In production")** — not whether it is
+verified: a *Testing* app's refresh tokens expire after 7 days (see
+[Backup & restore](BACKUP_RESTORE.md)), while a published-but-unverified app
+issues long-lived tokens, shows an "unverified app" warning you click through,
+and is capped at 100 authorized users (irrelevant for single-operator use).
 
 In that same project:
 
 1. **Enable the API:** Google Cloud Console → APIs & Services → Library →
    enable **Gemini Notebook API** (`notebook.googleapis.com`).
-2. **Add the scope:** Google Auth Platform → Audience / Data Access → add
-   `https://www.googleapis.com/auth/notebook` *alongside* the existing
-   Drive scope (do not remove or alter the Drive scope — `rclone` keeps
-   using it untouched). If the scope does not appear in the picker, enable
-   the API first (step 1), then use "Manually add scopes".
-   The console may prompt you to submit the app for verification
-   (justification video etc.) — for personal use, skip it and stay
-   published + unverified, as today. Confirm the publishing status still
-   reads **In production** after saving.
-3. **Create a new Desktop OAuth client** in the same project (Clients →
-   Create client → Desktop app), separate from rclone's client. Reusing
-   rclone's client would also work, but a separate client means each
-   automation has its own token file and refresh-token pool: revoking or
-   rotating one cannot break the other.
-4. **Do not use the `gcloud` built-in client** (Application Default
-   Credentials) for the permanent setup: that shared client is not
-   authorized for the sensitive `auth/notebook` scope and gets blocked.
-   Fresh ADC is fine for a one-off API poke, not for cron.
+2. **Add the scope:** Google Auth Platform → Data Access → add
+   `https://www.googleapis.com/auth/notebook` alongside the existing Drive
+   scope (do not remove or alter the Drive scope — `rclone` keeps using it).
+   If the scope is unavailable, enable the API first, then use "Manually add
+   scopes". You can skip the verification request for personal use; stay
+   published + unverified. Confirm the publishing status still reads
+   **In production** after saving.
+3. **Create a new Desktop OAuth client** in that project (separate from
+   rclone's client so each automation has its own token pool). Do **not** use
+   the built-in `gcloud` client (Application Default Credentials) for the
+   permanent setup: that shared client is not authorized for the sensitive
+   `auth/notebook` scope and gets blocked.
+4. Sign in at [notebook.google.com](https://notebook.google.com) once with a
+   **personal Google Account** (Workspace accounts are rejected during
+   preview). Create the notebook in the UI and copy its `<uuid>` from the URL:
+   the API resource name is `notebooks/<uuid>`. Keep the notebook **private** —
+   do not share it; it contains the full books for that entity.
 
-### The notebook and the account
+### 2. Mint the OAuth token (host sync credential)
 
-- Use a **personal Google Account**. During Public Preview the API
-  rejects Workspace accounts (`403 WORKSPACE_ACCOUNT_NOT_SUPPORTED`).
-- Sign in at [notebook.google.com](https://notebook.google.com) once —
-  accounts that never have get `404 Account not found for user`.
-- Create the notebook in the UI (e.g. "Farm Database") and copy the
-  `<uuid>` from its URL: the resource name is `notebooks/<uuid>`. Keep
-  the notebook **private** — do not share it; it contains the full books.
-
-### Mint the token
-
-`scripts/notebooklm_auth.py` runs the OAuth loopback flow (PKCE,
-stdlib-only) for the new desktop client and writes the token file:
+`scripts/notebooklm_auth.py` runs the OAuth loopback flow (PKCE, stdlib-only)
+and writes the token file:
 
 ```bash
 # On the machine whose browser approves the consent (usually your laptop):
@@ -128,96 +82,147 @@ scp ~/.config/farm/notebooklm-token.json <host>:~/.config/farm/
 ssh <host> 'chmod 600 ~/.config/farm/notebooklm-token.json'
 ```
 
-It requests only the `auth/notebook` scope and stores
-`{client_id, client_secret, refresh_token, project_id}` with mode 600.
-The token file never enters the repo, the Docker image, or the app
-environment — it lives on the host next to (but separate from) the
-rclone config. Nightly use keeps the refresh token exercised (tokens die
-after ~6 months unused, on password change, or on revocation).
+The token file (`{client_id, client_secret, refresh_token, project_id}`, mode
+600) stays on the host outside the repo and the image. It is used by the host
+cron script.
 
-### Cron
+### 3. Web-upload credentials for the entity detail button
+
+The Django container (`web`) needs the same OAuth client credentials to upload
+from the button. Add them to the host's `.env` (read by `docker compose` and
+Django — see `.env.example`):
+
+```dotenv
+FARM_NOTEBOOKLM_CLIENT_ID=...
+FARM_NOTEBOOKLM_CLIENT_SECRET=...
+FARM_NOTEBOOKLM_REFRESH_TOKEN=...
+# Optional GCP quota project id (the token file's project_id).
+FARM_NOTEBOOKLM_PROJECT_ID=...
+```
+
+Copy the three values from `~/.config/farm/notebooklm-token.json`. Restart the
+stack (`docker compose up -d`) after editing `.env`. If these are empty,
+clicking the button still shows a clear "NotebookLM uploads are not configured
+on this server" error; nothing is uploaded.
+
+### 4. Set the entity's notebook UID
+
+Edit the entity (project or person — any entity type) in the UI, paste the
+notebook UID into **NotebookLM notebook UID** (a bare id, `notebooks/<id>`, or
+the notebook URL all normalize to the bare id), and save. The entity detail
+page then shows **Upload to NotebookLM** for staff accounts.
+
+### 5. Cron for periodic sync (one line per entity)
 
 On the host, as the deploy user:
 
 ```cron
 PATH=/usr/local/bin:/usr/bin:/bin
 MAILTO=you@example.com
-FARM_NOTEBOOKLM_NOTEBOOK=notebooks/<uuid>
 30 2 * * *  /home/<deploy-user>/farm-hisab/scripts/backup.sh
-45 2 * * *  /home/<deploy-user>/farm-hisab/scripts/notebooklm_sync.sh
+45 2 * * *  ENTITY_ID=7 /home/<deploy-user>/farm-hisab/scripts/notebooklm_sync.sh
 ```
 
+`ENTITY_ID` is **required** for the sync script; it reads the target
+`notebook_uid` from that entity's row (there is no notebook environment
+variable). Add one cron line per entity you want synced. If a row's
+`notebook_uid` is later changed, the next run targets the new notebook.
+
 `FARM_NOTEBOOKLM_HEALTHCHECK_URL` (optional) makes the sync ping
-healthchecks.io on success and `/fail` on failure, separately from the
-backup's ping. A separate cron line (rather than hooking into
-`backup.sh`) keeps the two jobs' failures independent: a NotebookLM
-outage never fails the backup and vice versa.
+healthchecks.io on success and `/fail` on failure. A separate cron line (rather
+than hooking into `backup.sh`) keeps failures independent.
+
+## What a cron run does
+
+`scripts/notebooklm_sync.sh` wraps `scripts/notebooklm_sync.py` with flock,
+logging under `~/.farm-notebooklm/logs/`, and a one-line `last-run.txt`.
+
+1. **Resolves the entity** via `manage.py entity_notebook_target --entity-id
+   $ENTITY_ID` inside the `web` container: entity must exist and have a
+   non-empty `notebook_uid`; otherwise it fails with a clear configuration
+   error and uploads nothing.
+2. **Preflights Google:** refreshes the access token and calls
+   `GetNotebook` + `ListSources` on the entity's notebook before exporting.
+3. **Reconciles an interrupted upload** from the per-entity pending marker by
+   display name (adopt / wait / clear) instead of blindly creating duplicates.
+4. **Skips unchanged data:** the whole-DB `manage.py fingerprint` is the fast
+   precheck, then the canonical SHA-256 of the entity-scoped export (ignoring
+   the `Generated:` header) is compared with the last successful upload.
+   Changes outside this entity (other projects, audit rows, logins) therefore
+   do not re-upload. Force a re-upload with `--force` or after
+   `FARM_NOTEBOOKLM_FORCE_AFTER_DAYS` (default 7).
+5. **Exports and validates** with `manage.py export_markdown --entity-id
+   $ENTITY_ID -o /tmp/...` inside the container (limit/format checks against
+   Google's 200 MiB / 500,000-word per-source limits).
+6. **Uploads a new dated source** (`text/markdown`, multipart `UploadSource`)
+   named `<prefix> — <Entity Name> (#id) — YYYY-MM-DD HH:MM` and polls until
+   `ACTIVE`. `FAILED`/timeout leaves the old source current authoritative;
+   a timeout keeps the pending marker for the next run's reconciliation.
+7. **Records state only after `ACTIVE`** in a per-entity state file
+   `~/.farm-notebooklm/state-<ENTITY_ID>.json` (mode 600), then logs the
+   manual-delete instruction and warns about stale auto-export sources.
 
 ## Day-to-day commands
 
 ```bash
 cd ~/farm-hisab
-./scripts/notebooklm_sync.sh                    # run now (skips if unchanged)
-./scripts/notebooklm_sync.sh --force            # upload even if unchanged
-./scripts/notebooklm_sync.sh --dry-run          # fingerprint + export + validate, send nothing
-./scripts/notebooklm_sync.sh --list-sources     # show notebook sources; * = auto-export
-cat ~/.farm-notebooklm/last-run.txt             # one-line status of the last run
-tail -f ~/.farm-notebooklm/logs/notebooklm-$(date +%Y%m%dT)*.log
+
+# Entity detail button: use the UI (staff).
+
+# Periodic host sync for one entity:
+ENTITY_ID=7 ./scripts/notebooklm_sync.sh                # run now (skips if unchanged)
+ENTITY_ID=7 ./scripts/notebooklm_sync.sh --force        # upload even if unchanged
+ENTITY_ID=7 ./scripts/notebooklm_sync.sh --dry-run      # export + validate, send nothing
+ENTITY_ID=7 ./scripts/notebooklm_sync.sh --list-sources # show that entity's notebook sources
+cat ~/.farm-notebooklm/last-run.txt                     # one-line status
+tail -f ~/.farm-notebooklm/logs/notebooklm-7-*.log
 ```
 
-From a dev checkout without Docker, add `--local` (runs `manage.py` with
-the current interpreter instead of `docker compose exec`).
+From a dev checkout without Docker, add `--local` and
+`--state-file <path>` (runs `manage.py` with the current interpreter).
 
 ## The manual-delete routine
 
-After a successful upload the log ends with:
-
-```
-ACTION REQUIRED: delete the previous source in the NotebookLM UI: notebooks/<id>/sources/<id>
-```
-
-Open the notebook, delete that (previous, dated) source, done. The sync
-also lists stale auto-export sources on every run (`WARNING: ... stale
-auto-export source(s)`) and `--list-sources` shows them marked `*`.
-Free-tier notebooks hold 50 sources, so a nightly upload with no cleanup
-fills the notebook in ~50 days — the warnings exist so that never
-surprises you. Manual (non-auto) sources are never touched: matching is
-by the `Farm database — auto-export` display-name prefix only.
+After an upload, the UI message / cron log names the new source and reminds
+you to delete any previous dated source in the NotebookLM UI. The sync also
+warns on any stale auto-export sources in that notebook and
+`--list-sources` marks them with `*`. Free-tier notebooks hold 50 sources, so
+cleanup matters. Manual (non-auto) sources are never touched — matching is by
+the `Farm database — auto-export` display-name prefix only.
 
 ## Failure modes
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `invalid_grant` at preflight | Consent app left in *Testing* status (7-day token expiry), grant revoked, or password change | Publish the app (Audience → Publish app), then re-mint with `scripts/notebooklm_auth.py` and copy the new token to the host |
-| `403 WORKSPACE_ACCOUNT_NOT_SUPPORTED` | Authorized with a Workspace account | Re-run `notebooklm_auth.py` signed in with the personal account |
-| `404 ... Account not found for user` | Account never opened notebook.google.com | Sign in once in the browser, then re-run |
-| `notebooklm-sync: no notebook configured` | `FARM_NOTEBOOKLM_NOTEBOOK` unset in the cron environment | Set it in the crontab (see above) — cron does not inherit your shell env |
-| Log ends with `still PROCESSING after 900s` | Google still ingesting; pending marker retained | Nothing to fix: the next run reconciles by display name instead of re-uploading. Raise `FARM_NOTEBOOKLM_POLL_TIMEOUT_SECONDS` if processing routinely outlasts the budget |
-| `source ... failed processing: code=3` | Export exceeded a source limit or was rejected | The old source remains current and authoritative. Check the export size/words in the log; shrink with `export_markdown --max-rows/--max-text` only as a last resort |
-| `WARNING: ... stale auto-export source(s)` | Previous source not yet deleted in the UI | Delete the named source(s) in the NotebookLM UI; `--list-sources` shows the full picture |
-| Uploads stop but `last-run.txt` says `ok` | Business data genuinely unchanged (skip path) | Expected. `--force` uploads regardless; a forced upload also happens after `FARM_NOTEBOOKLM_FORCE_AFTER_DAYS` (default 7) |
+| Button click: `NotebookLM uploads are not configured on this server` | Web `.env` credentials missing | Copy the three values from `~/.config/farm/notebooklm-token.json` into `.env`, recreate the `web` service |
+| `invalid_grant` | Consent app left in *Testing* (7-day token expiry), grant revoked, or password change | Publish the app (Audience → Publish app), re-mint with `scripts/notebooklm_auth.py`, update both host token and web `.env` values |
+| `403 WORKSPACE_ACCOUNT_NOT_SUPPORTED` | Authorized with a Workspace account | Re-run with the personal Google Account |
+| `404 ... Account not found for user` | Account never opened notebook.google.com | Sign in once in the browser |
+| `ENTITY_ID is required` | Missing env in crontab | Add `ENTITY_ID=<id>` to the cron line (one line per entity) |
+| `entity #N has no notebook_uid configured` | Entity row has no notebook UID | Fill **NotebookLM notebook UID** in the entity edit form |
+| `entity #N does not exist` | Wrong `ENTITY_ID` | Check the id in the entity URL |
+| `still PROCESSING after 900s` | Google still ingesting; pending marker retained | Next run reconciles automatically; raise `FARM_NOTEBOOKLM_POLL_TIMEOUT_SECONDS` if needed |
+| `source failed processing: code=3` | Export exceeded a source limit or was rejected | Old source remains authoritative; inspect export size/words |
+| Stale auto-export warning | Previous source not yet deleted | Delete the named source(s) in the NotebookLM UI |
+| Uploads stop while `last-run.txt` says `ok` | Scoped data genuinely unchanged (skip) | Expected; `--force` uploads regardless; stale re-upload after 7 days |
 
 ## Security notes
 
-- The export excludes password hashes, sessions, audit rows, and
-  deleted rows by definition (hard delete; the `export_markdown` defaults), but it
-  does contain entity names, balances/payables, and free-text notes —
-  treat the notebook like the Drive backup folder: private notebook,
-  2FA on the Google account, no sharing links.
-- The token file is a refresh token for the `auth/notebook` scope only,
-  stored mode 600 on the host, outside the repo and the image. Rotating
-  it is: revoke at myaccount.google.com/permissions → re-run
-  `notebooklm_auth.py` → copy → one `--force` run to verify.
-- A leaked NotebookLM token lets someone read/write that one notebook's
-  sources; it grants nothing over Drive or the farm host.
+- The scoped export excludes other entities' operations/ledger/inventory and
+  leaves out audit rows and password hashes, but contains the entity's names,
+  balances, notes and contacts. Treat each notebook as private: no sharing,
+  2FA on the Google account.
+- The refresh token grants only the `auth/notebook` scope. It lives on the host
+  (`~/.config/farm/notebooklm-token.json`, mode 600) and in the host `.env` for
+  the web container; it never enters the repo or image.
+- The web button is staff-only (`can_write`); read-only accounts get 403 on the
+  POST and never see the button.
 
 ## Notes
 
-- The Gemini Notebook API is a free Public Preview; endpoints and quotas
-  may change. The client is isolated in `scripts/notebooklm_sync.py`
-  (stdlib `urllib` only, no new dependencies) to absorb that.
-- Rate limits are generous for this job (20 uploads/minute/user); the
-  sync uploads at most one source per run.
-- When Google ships source deletion, implement it in `delete_source()`
-  and call it after the replacement reaches `ACTIVE`; everything else
-  (ordering, state, warnings) already assumes that sequence.
+- The Gemini Notebook API is a free Public Preview; endpoints and quotas may
+  change. The client is isolated in
+  `apps/app_base/notebooklm_client.py` (stdlib `urllib`, no new pip
+  dependency).
+- Rate limits are generous for this job (20 uploads/minute/user); each upload
+  is one source per action/run.

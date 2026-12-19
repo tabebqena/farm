@@ -67,3 +67,29 @@ Notebook API + add the scope in the existing farm-backup project (keep
 Drive scope, stay Published), create the desktop client, run
 `notebooklm_auth.py`, copy the token to the host, create the notebook,
 set `FARM_NOTEBOOKLM_NOTEBOOK` in crontab — all in the guide.
+
+## Follow-up (2026-12-19, v2.14.0): per-entity notebook UID + button; cron ENTITY_ID
+
+Implemented:
+
+- Removed admin export card/endpoint (`farm_index.html`, `admin_export.py`,
+  `admin/export-markdown/`, `test_admin_export.py`); `export_markdown` stays.
+- `Entity.notebook_uid` (all entity types; optional, normalized, migration
+  0015), inputs on `ProjectForm` + `PersonForm` templates and the admin form.
+- `apps/app_base/entity_scope.py`: anchor-entity closure for
+  `export_markdown --entity-id` / `build_markdown_document(entity_id=…)`;
+  includes anchor, its operations (source/destination), ledger/adjustments/
+  settlements/inventory/stakeholders/contacts/files/categories/notes/users;
+  excludes unrelated entities' data and masks out-of-scope FK/M2M labels;
+  snapshot only for the anchor.
+- Entity detail button + `EntityNotebookUploadView` (`entity_notebook_upload`):
+  shown for `notebook_uid` + `can_write`; builds/validates scoped export and
+  uploads via shared stdlib client (`apps/app_base/notebooklm_client.py`,
+  Django helper `apps/app_base/notebooklm.py`); credentials from `.env` /
+  `docker-compose.yml` web env.
+- Host sync now requires `ENTITY_ID`, resolves `notebook_uid` through
+  `manage.py entity_notebook_target`, exports `--entity-id`, uses per-entity
+  state/lock files, and skips via scoped-export SHA-256 after the fingerprint
+  precheck. Wrapper/guide updated.
+- Tests: `test_export_scope.py`, `test_notebook_upload.py`, updated host sync
+  tests, Arabic translations; `VERSION` 2.14.0.

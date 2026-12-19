@@ -84,6 +84,11 @@ urlpatterns = [
         name="entity_file_upload",
     ),
     path(
+        "<int:pk>/notebook/upload/",
+        views.EntityNotebookUploadView.as_view(),
+        name="entity_notebook_upload",
+    ),
+    path(
         "files/<int:pk>/download/",
         views.EntityFileDownloadView.as_view(),
         name="entity_file_download",

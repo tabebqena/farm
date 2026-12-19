@@ -1,68 +1,61 @@
 #!/usr/bin/env python3
-"""Sync the farm Markdown export to a Gemini Notebook (NotebookLM) notebook.
+"""Sync one entity's Markdown export to its Gemini Notebook (NotebookLM).
 
-Host-side nightly companion to ``scripts/backup.sh``: generates the same
-single-file Markdown database export the admin download serves
-(``manage.py export_markdown``), uploads it as a new source to one notebook
-through the official Gemini Notebook API, and waits until Google reports the
-source ``ACTIVE``. The previous source is *not* deleted automatically: the
-official API (Public Preview) has no delete endpoint yet — deletion is on
-Google's roadmap — so each successful run logs an explicit "delete the
-previous source in the NotebookLM UI" instruction and warns while stale
-auto-export sources accumulate. ``delete_source`` below is the single place
-to wire the real ``DELETE`` call in when Google ships it.
+Host-side companion to ``scripts/backup.sh``: requires an **ENTITY_ID**, looks
+up that entity's registered ``notebook_uid`` (managed in the entity edit form),
+exports only that entity's records with ``manage.py export_markdown
+--entity-id <id>``, uploads the document as a new dated source through the
+official Gemini Notebook API, and waits until Google reports the source
+``ACTIVE``. The previous source is *not* deleted automatically: the official
+API has no delete endpoint yet — deletion is on Google's roadmap — so each
+successful run logs an explicit "delete the previous source in the NotebookLM
+UI" instruction and warns while stale auto-export sources accumulate.
+``delete_source`` in ``notebooklm_client.py`` is the single place to wire the
+real ``DELETE`` call in when Google ships it.
 
 Runs on the Docker host (like the rclone upload in ``backup.sh``), never in
 the app container: the OAuth refresh token lives on the host at
 ``~/.config/farm/notebooklm-token.json`` (mode 600, outside the repo).
-Standard library only — token refresh and the multipart upload are plain
-``urllib`` calls, so nothing needs pip-installing on the host.
+Standard library only — the HTTP/OAuth client is shared with the Django view
+from ``apps/app_base/notebooklm_client.py``.
 
-Change detection reuses ``manage.py fingerprint`` (the same logical hash
-``backup.sh`` skips on): an unchanged business database uploads nothing.
-Hashing the ``.md`` file instead would never match, because the export
-header embeds a ``Generated:`` timestamp. State (current source, pending
-upload, fingerprint of the last successful upload) lives in a JSON file on
-the host, written atomically and only after a source reaches ``ACTIVE`` —
-with one exception: a *pending* marker is written before each upload so a
-timeout or crash mid-upload is reconciled (by display name) on the next run
-instead of blindly creating a duplicate.
+Change detection: the whole-database ``fingerprint`` is the cheap precheck; a
+second check compares the canonical SHA-256 of the entity-scoped export (the
+``Generated:`` header ignored) with the last successful upload. Changes outside
+this entity (other projects, audit rows, logins) therefore do not trigger an
+upload, while a scoped change does. State is written atomically only after the
+new source reaches ``ACTIVE`` — except a *pending* marker written before each
+upload so a timeout/crash is reconciled by display name on the next run instead
+of creating duplicates.
 
 Usage (normally from cron via ``scripts/notebooklm_sync.sh``)::
 
-    notebooklm_sync.py [--dry-run] [--force] [--list-sources]
-                       [--notebook notebooks/<id>] [--local]
+    ENTITY_ID=7 notebooklm_sync.py [--dry-run] [--force] [--list-sources]
+                                   [--entity-id 7] [--local]
 
 Environment:
-    FARM_NOTEBOOKLM_NOTEBOOK     required notebook resource name
-                                 (``notebooks/<uuid>``)
-    FARM_NOTEBOOKLM_TOKEN_FILE   OAuth token JSON (default
-                                 ``~/.config/farm/notebooklm-token.json``)
-    FARM_NOTEBOOKLM_PROJECT_ID   quota project id (default: the token
-                                 file's ``project_id``)
-    FARM_NOTEBOOKLM_STATE_FILE   state JSON (default
-                                 ``$FARM_NOTEBOOKLM_DIR/state.json`` or
-                                 ``~/.farm-notebooklm/state.json``)
-    FARM_NOTEBOOKLM_DIR          state/log directory (default
-                                 ``~/.farm-notebooklm``)
+    ENTITY_ID                     required farm Entity id to export (also
+                                  accepted as ``--entity-id``)
+    FARM_NOTEBOOKLM_TOKEN_FILE    OAuth token JSON (default
+                                  ``~/.config/farm/notebooklm-token.json``)
+    FARM_NOTEBOOKLM_PROJECT_ID    GCP quota project id (default: token file's
+                                  ``project_id``)
+    FARM_NOTEBOOKLM_DIR           state/log directory (default
+                                  ``~/.farm-notebooklm``)
+    FARM_NOTEBOOKLM_STATE_FILE    state JSON override (default
+                                  ``$FARM_NOTEBOOKLM_DIR/state-<ENTITY_ID>.json``)
     FARM_NOTEBOOKLM_DISPLAY_PREFIX  source display-name prefix (default
-                                 ``Farm database — auto-export``)
+                                  ``Farm database — auto-export``)
     FARM_NOTEBOOKLM_FORCE_AFTER_DAYS  re-upload at least this often even
-                                 when unchanged (default 7; 0 disables)
-    FARM_NOTEBOOKLM_POLL_TIMEOUT_SECONDS  processing wait budget
-                                 (default 900)
+                                  when unchanged (default 7; 0 disables)
+    FARM_NOTEBOOKLM_POLL_TIMEOUT_SECONDS  processing wait budget (default 900)
     FARM_NOTEBOOKLM_HEALTHCHECK_URL  optional healthchecks.io ping URL
-                                 (``/fail`` suffix on failure)
-    FARM_NOTEBOOKLM_LOCAL        ``1`` = run Django commands with the host
-                                 venv instead of ``docker compose exec``
-    FARM_APP_DIR                 compose project directory (default: the
-                                 repo root containing this script)
-    FARM_COMPOSE_CMD             compose command (default
-                                 ``docker compose``)
-
-One-time setup (GCP project, consent screen, client, token) is documented
-in ``docs/guides/NOTEBOOKLM_SYNC.md``. The token itself is minted by
-``scripts/notebooklm_auth.py``.
+                                  (``/fail`` suffix on failure)
+    FARM_NOTEBOOKLM_LOCAL         ``1`` = run Django commands with the host
+                                  venv instead of ``docker compose exec``
+    FARM_APP_DIR                  compose project directory (default: the
+                                  repo root containing this script)
+    FARM_COMPOSE_CMD              compose command (default ``docker compose``)
 
 Exit codes: 0 ok/skipped, 2 configuration, 3 authentication, 4 upload or
 source processing failure, 1 other.
@@ -71,343 +64,75 @@ source processing failure, 1 other.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shlex
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.parse
 import urllib.request
-import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-API_BASE = "https://notebook.googleapis.com/v1"
-UPLOAD_BASE = "https://notebook.googleapis.com/upload/v1"
-TOKEN_URL = "https://oauth2.googleapis.com/token"
-NOTEBOOK_SCOPE = "https://www.googleapis.com/auth/notebook"
+# Make the shared stdlib client importable when this script is run directly
+# from a checkout or from cron.
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
-#: Official per-source limits for uploaded files (rate-limits doc).
-MAX_UPLOAD_BYTES = 200 * 1024 * 1024
-MAX_WORDS = 500_000
+from apps.app_base.notebooklm_client import (  # noqa: E402
+    API_BASE,
+    MAX_UPLOAD_BYTES,
+    MAX_WORDS,
+    NOTEBOOK_SCOPE,
+    TOKEN_URL,
+    UPLOAD_BASE,
+    ApiError,
+    AuthError,
+    ConfigError,
+    NotebookLMClient,
+    PollTimeout,
+    SyncError,
+    TokenManager,
+    UploadError,
+    UrllibTransport,
+    build_multipart_body,
+    canonical_export_sha256,
+    load_token_file,
+    notebook_resource,
+    validate_export,
+)
 
 DEFAULT_DISPLAY_PREFIX = "Farm database — auto-export"
 STATE_VERSION = 1
 
 
-# --------------------------------------------------------------------------- #
-# Errors
-# --------------------------------------------------------------------------- #
-class SyncError(Exception):
-    """A sync step failed; the message is shown to the operator."""
-
-    def __init__(self, message: str, exit_code: int = 1) -> None:
-        super().__init__(message)
-        self.exit_code = exit_code
-
-
-class ConfigError(SyncError):
-    def __init__(self, message: str) -> None:
-        super().__init__(message, exit_code=2)
+def parse_fingerprint(text: str) -> dict:
+    """Parse ``key=value`` lines from ``manage.py fingerprint``."""
+    parsed: dict[str, str] = {}
+    for line in text.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            parsed[key.strip()] = value.strip()
+    return parsed
 
 
-class AuthError(SyncError):
-    def __init__(self, message: str) -> None:
-        super().__init__(message, exit_code=3)
-
-
-class UploadError(SyncError):
-    """The upload request failed, or the source failed processing."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(message, exit_code=4)
-
-
-class PollTimeout(UploadError):
-    """The source is still PROCESSING; the pending marker is retained."""
-
-
-class ApiError(SyncError):
-    def __init__(self, status: int, detail: str) -> None:
-        super().__init__(f"NotebookLM API HTTP {status}: {detail}", exit_code=4)
-        self.status = status
-        self.detail = detail
-
-
-def _snippet(body: bytes, limit: int = 400) -> str:
-    text = body.decode("utf-8", errors="replace").strip()
-    return text[:limit] + ("…" if len(text) > limit else "")
-
-
-# --------------------------------------------------------------------------- #
-# HTTP transport (injectable for tests)
-# --------------------------------------------------------------------------- #
-class UrllibTransport:
-    """Default transport: one ``urllib`` request, errors returned as data."""
-
-    def request(
-        self,
-        method: str,
-        url: str,
-        headers: dict | None = None,
-        body: bytes | None = None,
-        timeout: float = 120,
-    ) -> tuple[int, dict, bytes]:
-        request = urllib.request.Request(
-            url, data=body, headers=headers or {}, method=method
-        )
+def parse_target_json(text: str) -> dict:
+    """Parse the JSON line printed by ``manage.py entity_notebook_target``."""
+    for line in reversed(text.splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return (
-                    response.status,
-                    {k.lower(): v for k, v in response.headers.items()},
-                    response.read(),
-                )
-        except urllib.error.HTTPError as exc:
-            return (
-                exc.code,
-                {k.lower(): v for k, v in (exc.headers or {}).items()},
-                exc.read(),
-            )
-        except urllib.error.URLError as exc:
-            raise SyncError(f"network error calling {url}: {exc.reason}") from exc
-
-
-# --------------------------------------------------------------------------- #
-# OAuth token handling
-# --------------------------------------------------------------------------- #
-def load_token_file(path: Path) -> dict:
-    """Load and normalize the host token file.
-
-    Canonical shape (written by ``scripts/notebooklm_auth.py``)::
-
-        {"client_id": ..., "client_secret": ..., "refresh_token": ...,
-         "project_id": ...}
-
-    A raw Google ``client_secret.json`` (with the credentials nested under
-    ``installed``/``web``) plus a ``refresh_token`` key is also accepted.
-    """
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise ConfigError(
-            f"token file not found: {path} (mint one with "
-            "scripts/notebooklm_auth.py; see docs/guides/NOTEBOOKLM_SYNC.md)"
-        ) from exc
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ConfigError(f"cannot read token file {path}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise ConfigError(f"token file {path} must contain a JSON object")
-
-    nested = data.get("installed") or data.get("web") or {}
-    normalized = {
-        "client_id": data.get("client_id") or nested.get("client_id"),
-        "client_secret": data.get("client_secret") or nested.get("client_secret"),
-        "refresh_token": data.get("refresh_token"),
-        "project_id": data.get("project_id") or nested.get("project_id"),
-    }
-    missing = [key for key in ("client_id", "client_secret", "refresh_token")
-               if not normalized[key]]
-    if missing:
-        raise ConfigError(
-            f"token file {path} is missing: {', '.join(missing)} "
-            "(re-run scripts/notebooklm_auth.py)"
-        )
-    return normalized
-
-
-class TokenManager:
-    """Holds a refresh token and mints short-lived access tokens."""
-
-    def __init__(self, token_data: dict, transport, clock=time.time) -> None:
-        self._data = token_data
-        self._transport = transport
-        self._clock = clock
-        self._access_token: str | None = None
-        self._expires_at = 0.0
-
-    def get_access_token(self, force_refresh: bool = False) -> str:
-        if (
-            not force_refresh
-            and self._access_token
-            and self._expires_at > self._clock() + 60
-        ):
-            return self._access_token
-
-        body = urllib.parse.urlencode(
-            {
-                "client_id": self._data["client_id"],
-                "client_secret": self._data["client_secret"],
-                "refresh_token": self._data["refresh_token"],
-                "grant_type": "refresh_token",
-            }
-        ).encode("utf-8")
-        status, _headers, payload = self._transport.request(
-            "POST",
-            TOKEN_URL,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            body=body,
-        )
-        try:
-            parsed = json.loads(payload.decode("utf-8", errors="replace"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            parsed = {}
-        if status != 200 or not parsed.get("access_token"):
-            detail = _snippet(payload)
-            if "invalid_grant" in detail:
-                raise AuthError(
-                    "OAuth refresh token rejected (invalid_grant). Usual "
-                    "causes: the consent app is still in 'Testing' publishing "
-                    "status (refresh tokens then expire after 7 days), the "
-                    "grant was revoked, or the account password changed. "
-                    "Remedy: publish the app in Google Auth Platform, then "
-                    "re-mint the token with scripts/notebooklm_auth.py. "
-                    f"Token endpoint said: {detail}"
-                )
-            raise AuthError(
-                f"token refresh failed (HTTP {status}): {detail}"
-            )
-        self._access_token = parsed["access_token"]
-        self._expires_at = self._clock() + float(parsed.get("expires_in", 3600))
-        return self._access_token
-
-
-# --------------------------------------------------------------------------- #
-# Gemini Notebook API client
-# --------------------------------------------------------------------------- #
-def build_multipart_body(display_name: str, data: bytes, boundary: str) -> bytes:
-    """Build the ``multipart/related`` UploadSource request body."""
-    meta = json.dumps({"source": {"displayName": display_name}}).encode("utf-8")
-    head = (
-        f"--{boundary}\r\n"
-        "Content-Type: application/json; charset=UTF-8\r\n\r\n"
-    ).encode("utf-8") + meta + b"\r\n"
-    tail = (
-        f"\r\n--{boundary}\r\n"
-        "Content-Type: text/markdown\r\n\r\n"
-    ).encode("utf-8") + data + f"\r\n--{boundary}--\r\n".encode("utf-8")
-    return head + tail
-
-
-class NotebookLMClient:
-    """Thin client for the subset of the Notebook API the sync uses."""
-
-    def __init__(self, token_manager: TokenManager, transport,
-                 project_id: str | None = None) -> None:
-        self._tokens = token_manager
-        self._transport = transport
-        self._project_id = project_id
-
-    # -- low level -------------------------------------------------------- #
-    def _request(self, method, url, headers=None, body=None):
-        """One API call; a 401 forces one token refresh and one retry."""
-        last: tuple[int, dict, bytes] | None = None
-        for attempt in range(2):
-            request_headers = dict(headers or {})
-            request_headers["Authorization"] = (
-                f"Bearer {self._tokens.get_access_token(force_refresh=attempt == 1)}"
-            )
-            if self._project_id:
-                request_headers["x-goog-user-project"] = self._project_id
-            last = self._transport.request(
-                method, url, headers=request_headers, body=body
-            )
-            if last[0] != 401 or attempt == 1:
-                return last
-        assert last is not None  # pragma: no cover - loop always returns
-        return last  # pragma: no cover
-
-    def _request_json(self, method, url, json_body=None, extra_headers=None):
-        body = None
-        headers = dict(extra_headers or {})
-        if json_body is not None:
-            body = json.dumps(json_body).encode("utf-8")
-            headers["Content-Type"] = "application/json"
-        status, _resp_headers, payload = self._request(method, url, headers, body)
-        if status >= 400:
-            raise ApiError(status, _snippet(payload))
-        if not payload.strip():
-            return {}
-        try:
-            parsed = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise SyncError(
-                f"unparseable JSON from {method} {url}: {exc}", exit_code=4
-            ) from exc
-        return parsed if isinstance(parsed, dict) else {"value": parsed}
-
-    # -- notebooks & sources ---------------------------------------------- #
-    def get_notebook(self, notebook: str) -> dict:
-        return self._request_json("GET", f"{API_BASE}/{notebook}")
-
-    def list_sources(self, notebook: str) -> list[dict]:
-        sources: list[dict] = []
-        page_token: str | None = None
-        for _page in range(100):  # hard cap: 100 pages x 100 = 10k sources
-            params = {"pageSize": 100}
-            if page_token:
-                params["pageToken"] = page_token
-            url = f"{API_BASE}/{notebook}/sources?" + urllib.parse.urlencode(params)
-            page = self._request_json("GET", url)
-            sources.extend(page.get("sources") or [])
-            page_token = page.get("nextPageToken") or None
-            if not page_token:
-                break
-        return sources
-
-    def get_source(self, source_name: str) -> dict:
-        return self._request_json("GET", f"{API_BASE}/{source_name}")
-
-    def upload_file(self, notebook: str, display_name: str, data: bytes) -> dict:
-        """Upload one Markdown file as a new source (multipart UploadSource)."""
-        boundary = "farm-notebooklm-" + uuid.uuid4().hex
-        body = build_multipart_body(display_name, data, boundary)
-        url = f"{UPLOAD_BASE}/{notebook}/sources:upload?uploadType=multipart"
-        parsed = self._upload_multipart(url, body, boundary)
-        source = parsed.get("source", parsed)
-        if not isinstance(source, dict) or not source.get("name"):
-            raise UploadError(
-                "upload response contained no source name; the next run "
-                f"will reconcile by display name {display_name!r}: {parsed!r}"
-            )
-        return source
-
-    def _upload_multipart(self, url, body, boundary):
-        status, _headers, payload = self._request(
-            "POST",
-            url,
-            headers={"Content-Type": f"multipart/related; boundary={boundary}"},
-            body=body,
-        )
-        if status >= 400:
-            raise ApiError(status, _snippet(payload))
-        try:
-            parsed = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise UploadError(
-                f"unparseable upload response: {exc}"
-            ) from exc
-        return parsed if isinstance(parsed, dict) else {}
-
-    def delete_source(self, source_name: str) -> None:
-        """Delete a source — not yet possible via the official API.
-
-        Google's Gemini Notebook API roadmap lists "Supporting deleting
-        notebooks and sources" as upcoming; until a ``DELETE`` endpoint
-        exists, the operator deletes the previous auto-export source in the
-        NotebookLM web UI (the sync logs exactly which one). When the
-        endpoint lands, implement it here with ``self._request_json(
-        "DELETE", f"{API_BASE}/{source_name}")`` and call it from
-        ``run_sync`` after the replacement source reaches ``ACTIVE``.
-        """
-        raise UploadError(
-            "the official Gemini Notebook API has no source-delete endpoint "
-            f"yet; delete {source_name} manually in the NotebookLM UI"
-        )
+            data = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict):
+            return data
+    raise ConfigError(
+        "entity_notebook_target returned no JSON object; is the app up to date?"
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -434,18 +159,8 @@ class _SubprocessMixin:
         )
 
 
-def parse_fingerprint(text: str) -> dict:
-    """Parse ``key=value`` lines from ``manage.py fingerprint``."""
-    parsed: dict[str, str] = {}
-    for line in text.splitlines():
-        if "=" in line:
-            key, value = line.split("=", 1)
-            parsed[key.strip()] = value.strip()
-    return parsed
-
-
 class DockerRunner(_SubprocessMixin):
-    """Run fingerprint/export inside the ``web`` container."""
+    """Run Django commands inside the running ``web`` container."""
 
     CONTAINER_EXPORT = "/tmp/farm-database-notebooklm.md"
 
@@ -455,6 +170,20 @@ class DockerRunner(_SubprocessMixin):
 
     def _exec(self, *args: str) -> list[str]:
         return [*self._compose, "exec", "-T", "web", *args]
+
+    def entity_target(self, entity_id: int) -> dict:
+        rc, stdout, stderr = self._run_text(
+            self._exec(
+                "python", "manage.py", "entity_notebook_target",
+                "--entity-id", str(entity_id),
+            )
+        )
+        if rc != 0:
+            raise ConfigError(
+                f"could not resolve entity #{entity_id} (exit {rc}): "
+                f"{stderr.strip()[-400:]}"
+            )
+        return parse_target_json(stdout)
 
     def fingerprint(self) -> dict:
         rc, stdout, stderr = self._run_text(
@@ -469,10 +198,11 @@ class DockerRunner(_SubprocessMixin):
             raise SyncError("fingerprint output had no db= line")
         return parsed
 
-    def export_markdown_bytes(self) -> bytes:
+    def export_markdown_bytes(self, entity_id: int) -> bytes:
         rc, _stdout, stderr = self._run_text(
             self._exec(
                 "python", "manage.py", "export_markdown",
+                "--entity-id", str(entity_id),
                 "-o", self.CONTAINER_EXPORT,
             )
         )
@@ -505,6 +235,19 @@ class LocalRunner(_SubprocessMixin):
     def _manage(self, *args: str) -> list[str]:
         return [sys.executable, "manage.py", *args]
 
+    def entity_target(self, entity_id: int) -> dict:
+        rc, stdout, stderr = self._run_text(
+            self._manage(
+                "entity_notebook_target", "--entity-id", str(entity_id)
+            )
+        )
+        if rc != 0:
+            raise ConfigError(
+                f"could not resolve entity #{entity_id} (exit {rc}): "
+                f"{stderr.strip()[-400:]}"
+            )
+        return parse_target_json(stdout)
+
     def fingerprint(self) -> dict:
         rc, stdout, stderr = self._run_text(self._manage("fingerprint"))
         if rc != 0:
@@ -514,60 +257,17 @@ class LocalRunner(_SubprocessMixin):
             raise SyncError("fingerprint output had no db= line")
         return parsed
 
-    def export_markdown_bytes(self) -> bytes:
+    def export_markdown_bytes(self, entity_id: int) -> bytes:
         rc, stdout, stderr = self._run_text(
-            self._manage("export_markdown", "--stdout")
+            self._manage(
+                "export_markdown", "--entity-id", str(entity_id), "--stdout"
+            )
         )
         if rc != 0:
             raise SyncError(
                 f"export_markdown failed (exit {rc}): {stderr.strip()[-400:]}"
             )
         return stdout.encode("utf-8")
-
-
-# --------------------------------------------------------------------------- #
-# Export validation
-# --------------------------------------------------------------------------- #
-def canonical_export_sha256(text: str) -> str:
-    """SHA-256 of the export ignoring the ``Generated:`` header line.
-
-    For logging/diagnostics only — the skip decision uses the database
-    fingerprint, never this hash.
-    """
-    kept = [
-        line for line in text.splitlines()
-        if not line.startswith("- **Generated:**")
-    ]
-    return hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()
-
-
-def validate_export(data: bytes) -> dict:
-    """Check an exported document against the NotebookLM source limits."""
-    if not data:
-        raise SyncError("export is empty")
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise SyncError(
-            f"export is {len(data):,} bytes, over the {MAX_UPLOAD_BYTES:,} "
-            "byte NotebookLM upload limit"
-        )
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise SyncError(f"export is not valid UTF-8: {exc}") from exc
-    words = len(text.split())
-    if words > MAX_WORDS:
-        raise SyncError(
-            f"export has {words:,} words, over the {MAX_WORDS:,} "
-            "NotebookLM per-source limit"
-        )
-    for sentinel in ("# Farm Financial Database", "## Financial snapshot"):
-        if sentinel not in text:
-            raise SyncError(f"export is missing its {sentinel!r} section")
-    return {
-        "bytes": len(data),
-        "words": words,
-        "sha256": canonical_export_sha256(text),
-    }
 
 
 # --------------------------------------------------------------------------- #
@@ -596,14 +296,6 @@ def save_state(path: Path, state: dict) -> None:
     except OSError:
         pass
     os.replace(tmp, path)
-
-
-def fingerprint_of(state: dict) -> dict:
-    return {
-        "algo": state.get("fingerprint_algo"),
-        "db": state.get("fingerprint_db"),
-        "media": state.get("fingerprint_media"),
-    }
 
 
 def fingerprint_matches(state: dict, fingerprint: dict | None) -> bool:
@@ -636,8 +328,18 @@ def state_age_days(state: dict, now: datetime) -> float:
     return max(0.0, (now - uploaded).total_seconds()) / 86400.0
 
 
-def make_display_name(prefix: str, now: datetime) -> str:
-    return f"{prefix} {now.strftime('%Y-%m-%d %H:%M')}"
+def make_display_name(
+    prefix: str,
+    now: datetime,
+    entity_name: str = "",
+    entity_id: int | None = None,
+) -> str:
+    stamp = now.strftime("%Y-%m-%d %H:%M")
+    if entity_name or entity_id is not None:
+        label = (entity_name or "Entity").strip()
+        ident = f" (#{entity_id})" if entity_id is not None else ""
+        return f"{prefix} — {label}{ident} — {stamp}"
+    return f"{prefix} {stamp}"
 
 
 def auto_sources(sources: list[dict], prefix: str) -> list[dict]:
@@ -738,8 +440,11 @@ def poll_source(client, source_name, timeout_seconds, sleep, monotonic,
 # --------------------------------------------------------------------------- #
 @dataclass
 class SyncConfig:
-    notebook: str
+    entity_id: int
     state_file: Path
+    notebook: str = ""
+    entity_name: str = ""
+    entity_type: str = ""
     app_dir: Path = field(default_factory=Path.cwd)
     display_prefix: str = DEFAULT_DISPLAY_PREFIX
     force_after_days: int = 7
@@ -749,6 +454,39 @@ class SyncConfig:
     dry_run: bool = False
 
 
+def _skip_or_upload_unscoped_change(
+    config,
+    state,
+    sources,
+    info,
+    now,
+    log,
+):
+    """Return True when the scoped export equals the current uploaded one."""
+    if config.force or not state.get("current_source_name"):
+        return False
+    if state.get("notebook") != config.notebook:
+        return False
+    if state.get("export_sha256") != info.get("sha256"):
+        return False
+    age = state_age_days(state, now)
+    if config.force_after_days > 0 and age >= config.force_after_days:
+        log(
+            f"export unchanged but last upload is {age:.1f} days old "
+            f"(>= {config.force_after_days}); re-uploading"
+        )
+        return False
+    log(
+        "skip: scoped export unchanged since the current notebook source "
+        f"({state.get('current_display_name')})"
+    )
+    warn_stale_auto_sources(
+        sources, config.display_prefix, state.get("current_source_name"), log
+    )
+    ping_healthcheck(config.healthcheck_url, "", log)
+    return True
+
+
 def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
              sleep=time.sleep, monotonic=time.monotonic, log=print) -> int:
     """Run one sync. Returns the process exit code for handled failures."""
@@ -756,13 +494,21 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
     now = now_fn()
 
     state = load_state(config.state_file)
-    if state.get("notebook") and state["notebook"] != config.notebook:
+    if (
+        (state.get("notebook") and state["notebook"] != config.notebook)
+        or (
+            state.get("entity_id") is not None
+            and state["entity_id"] != config.entity_id
+        )
+    ):
         log(
-            f"note: state file described {state['notebook']}, not "
-            f"{config.notebook}; starting fresh state for this notebook"
+            "note: state file described "
+            f"{state.get('notebook') or 'another entity'}; starting fresh "
+            f"state for entity #{config.entity_id} in {config.notebook}"
         )
         state = {"version": STATE_VERSION}
     state["notebook"] = config.notebook
+    state["entity_id"] = config.entity_id
 
     # 1. Preflight: token + notebook must work before we export anything.
     try:
@@ -812,7 +558,18 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
                 else:
                     log(f"adopted pending source {active['name']} "
                         f"({active.get('displayName')}) from the previous run")
-                    promote_source(state, active, pending_fp, None, now)
+                    pending_export = (
+                        {
+                            "sha256": pending.get("export_sha256"),
+                            "bytes": pending.get("export_bytes"),
+                            "words": pending.get("export_words"),
+                        }
+                        if pending.get("export_sha256")
+                        else None
+                    )
+                    promote_source(
+                        state, active, pending_fp, pending_export, now
+                    )
                     save_state(config.state_file, state)
         else:
             log("note: pending upload never landed in the notebook; "
@@ -820,7 +577,7 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
             state["pending"] = None
             save_state(config.state_file, state)
 
-    # 3. Change detection via the database fingerprint.
+    # 3. Change detection via the database fingerprint (fast precheck).
     try:
         fingerprint = runner.fingerprint()
     except SyncError as exc:
@@ -849,20 +606,30 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
     elif config.force:
         log("force: uploading regardless of fingerprint")
     elif not state.get("current_source_name"):
-        log("first upload to this notebook")
+        log(f"first upload for entity #{config.entity_id}")
     elif fingerprint is None:
         log("uploading (no fingerprint to compare against)")
     else:
-        log("business data changed; uploading a fresh export")
+        log("exporting and comparing the scoped document")
 
-    # 4. Export and validate.
-    data = runner.export_markdown_bytes()
+    # 4. Export the entity-scoped document and validate it.
+    data = runner.export_markdown_bytes(config.entity_id)
     info = validate_export(data)
-    display_name = make_display_name(config.display_prefix, now_fn())
+    display_name = make_display_name(
+        config.display_prefix, now_fn(), config.entity_name, config.entity_id
+    )
     log(
         f"export ready: {info['bytes']:,} bytes, {info['words']:,} words, "
         f"sha256={info['sha256'][:16]}…"
     )
+
+    # Global changes outside this entity still leave the scoped export equal;
+    # skip without re-uploading unless forced or stale.
+    if _skip_or_upload_unscoped_change(
+        config, state, sources, info, now, log
+    ):
+        return 0
+
     if config.dry_run:
         log(
             f"dry-run: would upload {display_name!r} to {config.notebook} "
@@ -879,6 +646,9 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
         "fingerprint_algo": (fingerprint or {}).get("algo"),
         "fingerprint_db": (fingerprint or {}).get("db"),
         "fingerprint_media": (fingerprint or {}).get("media"),
+        "export_sha256": info.get("sha256"),
+        "export_bytes": info.get("bytes"),
+        "export_words": info.get("words"),
         "previous_source_name": state.get("current_source_name"),
     }
     save_state(config.state_file, state)
@@ -916,6 +686,7 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
         previous = state.get("previous_source_name")
     promote_source(state, active, fingerprint, info, now_fn())
     state["notebook"] = config.notebook
+    state["entity_id"] = config.entity_id
     save_state(config.state_file, state)
     log(f"uploaded {active.get('displayName')} ({active['name']}) — ACTIVE")
 
@@ -942,13 +713,13 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
 # --------------------------------------------------------------------------- #
 # Entry point
 # --------------------------------------------------------------------------- #
-def _default_state_file() -> Path:
+def _default_state_file(entity_id: int) -> Path:
     override = os.environ.get("FARM_NOTEBOOKLM_STATE_FILE")
     if override:
         return Path(override)
     base = os.environ.get("FARM_NOTEBOOKLM_DIR")
     directory = Path(base) if base else Path.home() / ".farm-notebooklm"
-    return directory / "state.json"
+    return directory / f"state-{entity_id}.json"
 
 
 def _default_token_file() -> Path:
@@ -958,18 +729,28 @@ def _default_token_file() -> Path:
     return Path.home() / ".config" / "farm" / "notebooklm-token.json"
 
 
+def _parse_entity_id(raw) -> int:
+    if raw is None or str(raw).strip() == "":
+        raise ConfigError(
+            "ENTITY_ID is required: set ENTITY_ID=<entity id> (or pass "
+            "--entity-id <id>) so the script can read the entity's "
+            "notebook_uid from the database"
+        )
+    try:
+        entity_id = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"ENTITY_ID must be an integer, got {raw!r}") from exc
+    if entity_id <= 0:
+        raise ConfigError(f"ENTITY_ID must be a positive integer, got {raw!r}")
+    return entity_id
+
+
 def build_config(args: argparse.Namespace) -> tuple[SyncConfig, Path, list[str]]:
-    notebook = args.notebook or os.environ.get("FARM_NOTEBOOKLM_NOTEBOOK", "")
-    if not notebook:
-        raise ConfigError(
-            "no notebook configured: set FARM_NOTEBOOKLM_NOTEBOOK="
-            "notebooks/<uuid> (create the notebook in the NotebookLM UI "
-            "and copy its id from the URL; see docs/guides/NOTEBOOKLM_SYNC.md)"
-        )
-    if not notebook.startswith("notebooks/") or " " in notebook:
-        raise ConfigError(
-            f"notebook must look like notebooks/<uuid>, got {notebook!r}"
-        )
+    entity_id = _parse_entity_id(
+        args.entity_id
+        if args.entity_id is not None
+        else os.environ.get("ENTITY_ID")
+    )
 
     if args.local or os.environ.get("FARM_NOTEBOOKLM_LOCAL") == "1":
         compose_cmd: list[str] = []
@@ -993,8 +774,12 @@ def build_config(args: argparse.Namespace) -> tuple[SyncConfig, Path, list[str]]
         or Path(__file__).resolve().parent.parent
     )
     config = SyncConfig(
-        notebook=notebook,
-        state_file=Path(args.state_file) if args.state_file else _default_state_file(),
+        entity_id=entity_id,
+        state_file=(
+            Path(args.state_file)
+            if args.state_file
+            else _default_state_file(entity_id)
+        ),
         app_dir=app_dir,
         display_prefix=args.display_prefix
         or os.environ.get("FARM_NOTEBOOKLM_DISPLAY_PREFIX")
@@ -1021,12 +806,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="notebooklm_sync.py",
         description=(
-            "Upload the farm Markdown export to a Gemini Notebook notebook "
+            "Upload one entity's scoped Markdown export to the Gemini "
+            "Notebook notebook registered on that entity's notebook_uid "
             "(official API; the previous source is flagged for manual "
             "deletion until Google ships source deletion)."
         ),
     )
-    parser.add_argument("--notebook", help="notebooks/<uuid> (or env FARM_NOTEBOOKLM_NOTEBOOK)")
+    parser.add_argument(
+        "--entity-id",
+        type=int,
+        default=None,
+        help="farm Entity id (or env ENTITY_ID); its notebook_uid is used",
+    )
     parser.add_argument("--token-file", type=Path, help="OAuth token JSON path")
     parser.add_argument("--state-file", type=Path, help="state JSON path")
     parser.add_argument("--project-id", help="GCP quota project id (overrides token file)")
@@ -1042,11 +833,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="fingerprint + export + validate, but send nothing")
     parser.add_argument("--list-sources", action="store_true",
-                        help="list the notebook's sources and exit")
+                        help="list the entity's notebook sources and exit")
     args = parser.parse_args(argv)
 
     try:
         config, token_file, compose_cmd = build_config(args)
+        use_local = args.local or os.environ.get("FARM_NOTEBOOKLM_LOCAL") == "1"
+        runner = (
+            LocalRunner(config.app_dir)
+            if use_local
+            else DockerRunner(config.app_dir, compose_cmd)
+        )
+        target = runner.entity_target(config.entity_id)
+        config.entity_name = str(target.get("name") or "")
+        config.entity_type = str(target.get("entity_type") or "")
+        uid = str(target.get("notebook_uid") or "").strip()
+        if not uid:
+            raise ConfigError(
+                f"entity #{config.entity_id} ({config.entity_name or 'unnamed'}) "
+                "has no notebook_uid configured; set it in the entity edit "
+                "form first"
+            )
+        config.notebook = notebook_resource(uid)
+
         token_data = load_token_file(token_file)
         project_id = args.project_id or os.environ.get(
             "FARM_NOTEBOOKLM_PROJECT_ID"
@@ -1078,11 +887,6 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
-        runner = (
-            LocalRunner(config.app_dir)
-            if args.local or os.environ.get("FARM_NOTEBOOKLM_LOCAL") == "1"
-            else DockerRunner(config.app_dir, compose_cmd)
-        )
         return run_sync(config, client, runner)
     except SyncError as exc:
         print(f"notebooklm-sync: {exc}", file=sys.stderr)

@@ -7,6 +7,7 @@ balance, payables, receivables and profit/loss computations that derive from the
 entity's financial transactions.
 """
 
+import re
 import typing
 from datetime import date as date_type
 from datetime import datetime, time, timedelta
@@ -133,6 +134,40 @@ class EntityType(models.TextChoices):
     PROJECT = "project", _("Project")
     SYSTEM = "system", _("System")
     WORLD = "world", _("World")
+
+
+# NotebookLM notebook identifiers: the Gemini Notebook API addresses a notebook
+# as ``notebooks/<id>``. The stored value is the bare id; users may paste the
+# API resource form or a notebook URL instead.
+NOTEBOOK_UID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def normalize_notebook_uid(value: str | None) -> str:
+    """Normalize a user-entered NotebookLM notebook id.
+
+    Accepts a bare id, the API resource form ``notebooks/<id>``, or a
+    notebook URL containing ``/notebook/<id>``. Returns the bare id or an
+    empty string; raises ``ValueError`` with a user-facing message when the
+    value is malformed.
+    """
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    raw = raw.rstrip("/")
+    if raw.startswith("notebooks/"):
+        raw = raw[len("notebooks/"):]
+    elif "/notebook/" in raw:
+        raw = raw.split("/notebook/", 1)[1].split("?", 1)[0].strip("/")
+        raw = raw.split("/", 1)[0]
+    if not NOTEBOOK_UID_RE.match(raw):
+        raise ValueError(
+            _(
+                "Enter a valid NotebookLM notebook id (letters, digits, "
+                "dashes or underscores; a notebooks/<id> prefix or notebook "
+                "URL is also accepted)."
+            )
+        )
+    return raw
 
 
 class EntityFile(BaseModel):
@@ -386,6 +421,20 @@ class Entity(ImmutableMixin, BaseModel):
         ),
     )
 
+    #: Optional Gemini Notebook (NotebookLM) notebook id for this entity's
+    #: scoped data export. Blank = no upload button / cron target.
+    notebook_uid = models.CharField(
+        _("NotebookLM notebook UID"),
+        max_length=64,
+        blank=True,
+        default="",
+        help_text=_(
+            "NotebookLM notebook id for this entity's data export (a bare "
+            "id, notebooks/<id>, or the notebook URL). Leave empty to disable "
+            "the upload button and scheduled sync."
+        ),
+    )
+
     user = models.OneToOneField(
         to=User,
         on_delete=models.PROTECT,
@@ -482,6 +531,14 @@ class Entity(ImmutableMixin, BaseModel):
             logger.error("Locked-through date cannot be in the future")
             raise ValidationError(_("Locked-through date cannot be in the future."))
 
+        try:
+            self.notebook_uid = normalize_notebook_uid(self.notebook_uid)
+        except ValueError as exc:
+            logger.warning(
+                f"Entity notebook_uid invalid | entity_id={self.pk} | error={exc}"
+            )
+            raise ValidationError({"notebook_uid": str(exc)}) from exc
+
         logger.debug(
             f"Entity validation passed | entity_type={self.entity_type} | "
             f"name={self.name[:50] if self.name else ''}"
@@ -506,6 +563,7 @@ class Entity(ImmutableMixin, BaseModel):
         feasibility_study=None,
         start_date=None,
         end_date=None,
+        notebook_uid="",
     ):
         """Create an entity (person/project/system/world) with proper defaults."""
         with db_transaction.atomic():
@@ -527,6 +585,7 @@ class Entity(ImmutableMixin, BaseModel):
             e.is_worker = is_worker
             e.is_shareholder = is_shareholder
             e.is_internal = is_internal
+            e.notebook_uid = notebook_uid or ""
             e.active = False
 
             if feasibility_study is not None:

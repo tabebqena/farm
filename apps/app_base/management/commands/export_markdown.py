@@ -30,10 +30,16 @@ from typing import Any, Iterable
 import django
 from django.apps import apps as django_apps
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.db.models import Model
 from django.utils import timezone
+
+from apps.app_base.entity_scope import (
+    SCOPED_MODEL_LABELS,
+    EntityScopeError,
+    build_entity_scope,
+)
 
 # Apps that belong to the project itself. Everything else (admin, auth,
 # contenttypes, sessions, staticfiles) is framework bookkeeping.
@@ -160,8 +166,15 @@ def _object_label(obj: Any) -> str:
     return label
 
 
-def _field_value(instance: Model, field, text_limit: int, max_m2m: int) -> str:
-    """Render one field of *instance* as a table cell."""
+def _field_value(
+    instance: Model, field, text_limit: int, max_m2m: int, scope=None
+) -> str:
+    """Render one field of *instance* as a table cell.
+
+    With *scope* set (entity-scoped export), relation cells only show rows
+    inside the scope; references to out-of-scope rows render as ``—`` so an
+    unrelated entity name can never leak through a label or M2M list.
+    """
     model = instance._meta.model
     hidden = HIDDEN_FIELDS.get((model._meta.app_label, model.__name__, field.name))
     if hidden:
@@ -170,7 +183,13 @@ def _field_value(instance: Model, field, text_limit: int, max_m2m: int) -> str:
     # Many-to-many (forward declared): "A (#1), B (#2)".
     if field.many_to_many:
         try:
-            related = list(getattr(instance, field.name).all()[: max_m2m + 1])
+            related_qs = getattr(instance, field.name).all()
+            if scope is not None:
+                allowed = scope.ids_for(field.related_model._meta.label)
+                if not allowed:
+                    return EMPTY
+                related_qs = related_qs.filter(pk__in=allowed)
+            related = list(related_qs[: max_m2m + 1])
         except Exception:  # pragma: no cover - defensive, table may be absent
             return EMPTY
         if not related:
@@ -192,6 +211,10 @@ def _field_value(instance: Model, field, text_limit: int, max_m2m: int) -> str:
         except Exception:  # pragma: no cover - defensive
             return EMPTY
         if related is None:
+            return EMPTY
+        if scope is not None and not scope.allows(
+            related._meta.label, related.pk
+        ):
             return EMPTY
         return _short(f"{_object_label(related)} (#{related.pk})", text_limit)
 
@@ -319,6 +342,16 @@ class Command(BaseCommand):
             help="Include app_audit ActionTrace/SaveLog rows (excluded by default).",
         )
         parser.add_argument(
+            "--entity-id",
+            type=int,
+            default=None,
+            metavar="ID",
+            help=(
+                "Scope the export to one Entity (#ID): that entity, its "
+                "operations (source or destination), and related rows only."
+            ),
+        )
+        parser.add_argument(
             "--max-rows",
             type=int,
             default=0,
@@ -341,6 +374,13 @@ class Command(BaseCommand):
         self.include_audit = options["include_audit"]
         self.max_rows = max(0, options["max_rows"])
         self.max_text = max(0, options["max_text"])
+        self.scope = None
+        entity_id = options.get("entity_id")
+        if entity_id is not None:
+            try:
+                self.scope = build_entity_scope(entity_id)
+            except EntityScopeError as exc:
+                raise CommandError(str(exc)) from exc
 
         document = self.build_document()
 
@@ -380,9 +420,25 @@ class Command(BaseCommand):
 
     def collect_sections(self) -> list[tuple[Any, list[Model]]]:
         """Group the models to export by app, in ``INSTALLED_APPS`` order."""
+        scope = getattr(self, "scope", None)
         sections = []
+        scoped_labels = set(SCOPED_MODEL_LABELS)
         for app_config in django_apps.get_app_configs():
             label = app_config.label
+            if scope is not None:
+                # A scoped export lists only models that have rows inside the
+                # entity's graph; framework/audit tables never participate.
+                if label in SYSTEM_APPS or label in AUDIT_APPS:
+                    continue
+                models = [
+                    m
+                    for m in _app_models(app_config)
+                    if m._meta.label in scoped_labels
+                    and scope.has_rows(m._meta.label)
+                ]
+                if models:
+                    sections.append((app_config, models))
+                continue
             if label in SYSTEM_APPS and not self.include_system:
                 continue
             if label in AUDIT_APPS and not self.include_audit:
@@ -405,9 +461,15 @@ class Command(BaseCommand):
         db = connection.settings_dict
         db_name = Path(str(db.get("NAME", ""))).name or "(unknown)"
         currency = getattr(settings, "CURRENCY_SYMBOL", "")
+        scope = getattr(self, "scope", None)
+        title = (
+            "# Farm Financial Database — Entity Export"
+            if scope is not None
+            else "# Farm Financial Database — Complete Data Export"
+        )
 
         lines = [
-            "# Farm Financial Database — Complete Data Export",
+            title,
             "",
             f"- **Generated:** {now} (UTC)",
             f"- **Project version:** {version}",
@@ -457,6 +519,38 @@ class Command(BaseCommand):
                 "is provenance metadata, not business data. Add `--include-audit` "
                 "to include it."
             )
+        if scope is not None:
+            anchor = scope.entity
+            entity_line = (
+                f"- **Entity:** {_clean_text(anchor.name or EMPTY)} "
+                f"(#{anchor.pk}) · `{anchor.entity_type}`"
+            )
+            insert_at = next(
+                (i + 1 for i, line in enumerate(lines) if line.startswith("- **Currency:**")),
+                None,
+            )
+            if insert_at is not None:
+                lines.insert(insert_at, entity_line)
+            else:  # pragma: no cover - header always has the currency bullet
+                lines.append(entity_line)
+            scope_at = lines.index("## How to read the tables")
+            lines[scope_at:scope_at] = [
+                "## Scope of this export",
+                "",
+                f"This document is scoped to **{_clean_text(anchor.name or EMPTY)} "
+                f"(#{anchor.pk})**. Only **Operations** where this entity is the "
+                "source or destination are included, together with their related "
+                "ledger transactions, adjustments, settlements, invoice items, "
+                "inventory movements, valuations, products, medical records, "
+                "stakeholders, contacts, files, categories, notes and referenced "
+                "users.",
+                "",
+                "Other entities appear only as referenced counterparties or "
+                "stakeholders for context. Their other operations, transactions, "
+                "products, notes and unrelated project data are intentionally "
+                "excluded — do not infer or assume records outside this scope.",
+                "",
+            ]
         lines.append("")
         return lines
 
@@ -495,7 +589,7 @@ class Command(BaseCommand):
         lines.append(f"| **Total** | | **{total_models}** | **{total_rows:,}** |")
         lines.append("")
 
-        if not self.include_audit:
+        if not self.include_audit and getattr(self, "scope", None) is None:
             audit_rows = 0
             for label in AUDIT_APPS:
                 try:
@@ -516,7 +610,7 @@ class Command(BaseCommand):
     def model_counts(self, model) -> tuple[int, int]:
         """``(rows that will be exported, live rows)`` — 0s if the table is absent."""
         try:
-            live = _manager(model).count()
+            live = self._base_queryset(model).count()
         except Exception:
             return 0, 0
         shown = live
@@ -729,6 +823,16 @@ class Command(BaseCommand):
             "  multi-currency columns.",
             "",
         ]
+        scope = getattr(self, "scope", None)
+        if scope is not None:
+            anchor = scope.entity
+            lines += [
+                f"- This export is scoped to {_clean_text(anchor.name or EMPTY)} "
+                f"(#{anchor.pk}). Absence of another entity's operations, "
+                "transactions or products does not mean they do not exist; "
+                "they are intentionally outside this document.",
+                "",
+            ]
         return lines
 
     def render_financial_snapshot(self) -> list[str]:
@@ -736,16 +840,27 @@ class Command(BaseCommand):
         from apps.app_entity.models import Entity
 
         currency = getattr(settings, "CURRENCY_SYMBOL", "")
+        scope = getattr(self, "scope", None)
         lines = [
             "## Financial snapshot",
             "",
-            "Derived figures computed from the ledger at export time (not stored",
-            "columns). Amounts are in the export currency stated at the top.",
+            (
+                "Derived figures for the scoped entity computed from the ledger "
+                "at export time (not stored columns). Amounts are in the export "
+                "currency stated at the top."
+                if scope is not None
+                else "Derived figures computed from the ledger at export time "
+                "(not stored\ncolumns). Amounts are in the export currency "
+                "stated at the top."
+            ),
             "",
         ]
 
         try:
-            entities = list(Entity.objects.order_by("id"))
+            if scope is not None:
+                entities = [scope.entity]
+            else:
+                entities = list(Entity.objects.order_by("id"))
         except Exception:  # pragma: no cover - table absent on a bare database
             entities = []
 
@@ -837,6 +952,7 @@ class Command(BaseCommand):
         """
         columns: list[tuple[str, Any]] = []
         transaction = model._meta.label == "app_transaction.Transaction"
+        scope = getattr(self, "scope", None)
         fields = list(model._meta.concrete_fields) + list(model._meta.local_many_to_many)
         for field in fields:
             if transaction and field.name in {"content_type", "object_id"}:
@@ -845,7 +961,7 @@ class Command(BaseCommand):
                 (
                     field.name,
                     lambda obj, f=field: _field_value(
-                        obj, f, self.max_text, DEFAULT_MAX_M2M
+                        obj, f, self.max_text, DEFAULT_MAX_M2M, scope
                     ),
                 )
             )
@@ -903,9 +1019,20 @@ class Command(BaseCommand):
         lines += ["", " ".join(notes), ""]
         return lines
 
+    def _base_queryset(self, model):
+        """Rows for *model* before prefetch/slicing, filtered by the scope."""
+        queryset = _manager(model)
+        scope = getattr(self, "scope", None)
+        if scope is not None:
+            label = model._meta.label
+            if label not in scope.ids:
+                return queryset.none()
+            queryset = queryset.filter(pk__in=scope.ids_for(label))
+        return queryset
+
     def model_queryset(self, model):
         """Rows for *model*, with FK/M2M prefetching to keep rendering cheap."""
-        queryset = _manager(model).order_by("pk")
+        queryset = self._base_queryset(model).order_by("pk")
         fk_names = [f.name for f in model._meta.concrete_fields if f.is_relation]
         if fk_names:
             queryset = queryset.select_related(*fk_names)
@@ -960,14 +1087,20 @@ def build_markdown_document(
     include_audit: bool = False,
     max_rows: int = 0,
     max_text: int = 0,
+    entity_id: int | None = None,
 ) -> str:
-    """Build the export in memory (used by the admin download view).
+    """Build the export in memory (used by the entity notebook upload view).
 
-    Arguments mirror the management-command switches.
+    Arguments mirror the management-command switches. ``entity_id`` scopes the
+    document to one Entity and its related rows; raises
+    :class:`~apps.app_base.entity_scope.EntityScopeError` when it is invalid.
     """
     command = Command()
     command.include_system = include_system
     command.include_audit = include_audit
     command.max_rows = max(0, max_rows)
     command.max_text = max(0, max_text)
+    command.scope = (
+        build_entity_scope(entity_id) if entity_id is not None else None
+    )
     return command.build_document()

@@ -293,8 +293,9 @@ def main(argv: list[str] | None = None) -> int:
         return exc.exit_code
     print(
         f"Wrote {args.token_file} (mode 600). Copy it to the host's "
-        "~/.config/farm/notebooklm-token.json if you ran this elsewhere, "
-        "then set FARM_NOTEBOOKLM_NOTEBOOK in the cron environment."
+        "~/.config/farm/notebooklm-token.json if you ran this elsewhere; "
+        "for the entity detail button, copy the client id/secret/refresh "
+        "token into the host's .env (see docs/guides/NOTEBOOKLM_SYNC.md)."
     )
     return 0
 
