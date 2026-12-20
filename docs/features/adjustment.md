@@ -50,7 +50,10 @@ removal). Each row links 1:1 to an accounting `Adjustment`
   non-mirror rows.
 - Reversing the linked `Adjustment` delegates to
   `InvoiceItemAdjustment.reverse()` (and vice versa), restoring the previous
-  effective values.
+  effective values. Only the newest active row for an item may be reversed: if a
+  later active row exists, reversal raises a `ValidationError` ("not the latest
+  adjustment for this item") before any linked adjustment/transaction is written.
+  Reverse the later rows first; rows on different items remain independent.
 - Inventory treats `adjusted_quantity` as the effective contract quantity:
   movement caps, movement-form `max_allowed`, deferred-movement remaining and
   `pending_items` all follow it. An adjustment itself is purely financial — it
@@ -76,7 +79,11 @@ row records exactly one line change (`ADDED`, `EDITED`, `REMOVED`) on an
 - `ExpenseLineAdjustment.apply_changes()` applies several changes atomically
   with one shared `batch_number`, creating one `Adjustment` per changed line.
 - Reversing the linked `Adjustment` delegates to `ExpenseLineAdjustment.reverse()`
-  (and vice versa), restoring the previous effective state.
+  (and vice versa), restoring the previous effective state. Only the newest active
+  row for a line may be reversed: if a later active row exists, reversal raises a
+  `ValidationError` ("not the latest adjustment for this expense line") before any
+  linked adjustment/transaction is written. Reverse the later rows first; rows on
+  different lines remain independent.
 
 ---
 
@@ -162,6 +169,7 @@ row records exactly one line change (`ADDED`, `EDITED`, `REMOVED`) on an
 - [x] Counter-transaction flips source and target funds
 - [x] Cannot reverse an already-reversed adjustment
 - [x] Cannot reverse a reversal
+- [x] Cannot reverse a non-latest item/line adjustment while a later active row exists for the same item/line
 
 **Expense line adjustments**
 - [x] Add a line to an existing expense (new `ExpenseLine` + increase adjustment)

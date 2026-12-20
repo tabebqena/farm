@@ -6,7 +6,7 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from apps.app_adjustment.models import InvoiceItemAdjustmentType
+from apps.app_adjustment.models import Adjustment, InvoiceItemAdjustmentType
 
 from .item_adjustment_helpers import (
     link_vendor,
@@ -85,6 +85,102 @@ class ReversalTest(TestCase):
         self.assertEqual(item.adjusted_total_price, Decimal("1000.00"))
         self.assertFalse(item.has_adjustments)
 
+    def _chain(self):
+        op = make_purchase_op(
+            self.project, self.vendor, self.officer, Decimal("1000.00")
+        )
+        item = make_invoice_with_item(
+            op, self.template, Decimal("10"), Decimal("100.00")
+        )
+        make_product_for_item(self.template, item, Decimal("100.00"))
+        first = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=Decimal("90.00"),
+        )
+        first.finalize()
+        second = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=Decimal("80.00"),
+        )
+        second.finalize()
+        return op, item, first, second
+
+    def test_reversing_earlier_adjustment_blocked_until_later_reversed(self):
+        op, item, first, second = self._chain()
+        self.assertEqual(op.effective_amount, Decimal("800.00"))
+        self.assertEqual(item.adjusted_total_price, Decimal("800.00"))
+
+        with self.assertRaisesMessage(
+            ValidationError, "not the latest adjustment for this item"
+        ):
+            first.reverse(officer=self.officer, date=date.today(), reason="undo")
+
+        first.refresh_from_db()
+        first.adjustment.refresh_from_db()
+        self.assertFalse(first.is_reversed)
+        self.assertFalse(first.adjustment.is_reversed)
+        self.assertEqual(Adjustment.objects.filter(operation=op).count(), 2)
+        op.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(op.effective_amount, Decimal("800.00"))
+        self.assertEqual(item.adjusted_total_price, Decimal("800.00"))
+
+        second.reverse(officer=self.officer, date=date.today(), reason="undo latest")
+        op.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(op.effective_amount, Decimal("900.00"))
+        self.assertEqual(item.adjusted_total_price, Decimal("900.00"))
+
+        first.reverse(officer=self.officer, date=date.today(), reason="undo first")
+        op.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(op.effective_amount, Decimal("1000.00"))
+        self.assertEqual(item.adjusted_total_price, Decimal("1000.00"))
+
+    def test_later_active_adjustment_on_other_item_does_not_block(self):
+        op = make_purchase_op(
+            self.project, self.vendor, self.officer, Decimal("1500.00")
+        )
+        item1 = make_invoice_with_item(
+            op, self.template, Decimal("10"), Decimal("100.00")
+        )
+        item2 = make_invoice_with_item(
+            op, self.template, Decimal("5"), Decimal("100.00")
+        )
+        make_product_for_item(self.template, item1, Decimal("100.00"))
+        first = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item1,
+            new_unit_price=Decimal("90.00"),
+        )
+        first.finalize()
+        second = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item2,
+            new_unit_price=Decimal("80.00"),
+        )
+        second.finalize()
+
+        first.reverse(officer=self.officer, date=date.today(), reason="undo item1")
+        first.refresh_from_db()
+        self.assertTrue(first.is_reversed)
+        op.refresh_from_db()
+        item1.refresh_from_db()
+        item2.refresh_from_db()
+        self.assertEqual(item1.adjusted_total_price, Decimal("1000.00"))
+        self.assertEqual(item2.adjusted_total_price, Decimal("400.00"))
+        self.assertEqual(op.effective_amount, Decimal("1400.00"))
+
 
 class DirectAdjustmentReversalDelegationTest(TestCase):
     """Reversing the linked Adjustment directly also reverses the row."""
@@ -148,6 +244,47 @@ class DirectAdjustmentReversalDelegationTest(TestCase):
         adj.reverse(officer=self.officer, date=date.today(), reason="direct")
         all_txs = adj.get_all_transactions()
         self.assertEqual(all_txs.count(), original_tx_count + 1)
+
+    def test_direct_reversal_of_earlier_linked_adjustment_is_blocked(self):
+        op = make_purchase_op(
+            self.project, self.vendor, self.officer, Decimal("1000.00")
+        )
+        item = make_invoice_with_item(
+            op, self.template, Decimal("10"), Decimal("100.00")
+        )
+        make_product_for_item(self.template, item, Decimal("100.00"))
+        first = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=Decimal("90.00"),
+        )
+        first.finalize()
+        second = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=Decimal("80.00"),
+        )
+        second.finalize()
+
+        with self.assertRaisesMessage(
+            ValidationError, "not the latest adjustment for this item"
+        ):
+            first.adjustment.reverse(
+                officer=self.officer, date=date.today(), reason="direct"
+            )
+
+        first.refresh_from_db()
+        first.adjustment.refresh_from_db()
+        self.assertFalse(first.is_reversed)
+        self.assertFalse(first.adjustment.is_reversed)
+        op.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(op.effective_amount, Decimal("800.00"))
+        self.assertEqual(item.adjusted_total_price, Decimal("800.00"))
 
     def test_unfinalized_item_adjustment_cannot_be_reversed(self):
         op = make_purchase_op(

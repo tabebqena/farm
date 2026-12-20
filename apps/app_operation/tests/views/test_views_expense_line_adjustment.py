@@ -229,6 +229,49 @@ class ExpenseLineAdjustmentViewTests(TestCase):
             content,
         )
 
+    def test_reverse_earlier_expense_adjustment_blocked(self):
+        edit_url = reverse(
+            "expense_line_edit",
+            kwargs={"pk": self.op.pk, "line_pk": self.line.pk},
+        )
+        self.client.post(
+            edit_url,
+            {
+                "amount": "120.00",
+                "date": date.today().isoformat(),
+                "reason": "First correction",
+            },
+        )
+        self.client.post(
+            edit_url,
+            {
+                "amount": "90.00",
+                "date": date.today().isoformat(),
+                "reason": "Second correction",
+            },
+        )
+        rows = list(
+            ExpenseLineAdjustment.objects.filter(
+                operation=self.op, expense_line=self.line
+            ).order_by("pk")
+        )
+        self.assertEqual(len(rows), 2)
+
+        response = self.client.post(
+            reverse("reverse_adjustment", kwargs={"adjustment_id": rows[0].adjustment_id}),
+            {"reversal_reason": "Undo older"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response, "not the latest adjustment for this expense line"
+        )
+        rows[0].refresh_from_db()
+        self.assertFalse(rows[0].is_reversed)
+        self.line.refresh_from_db()
+        self.op.refresh_from_db()
+        self.assertEqual(self.line.effective_amount, Decimal("90.00"))
+        self.assertEqual(self.op.effective_amount, Decimal("90.00"))
+
     def test_items_fragment_uses_effective_amounts(self):
         ExpenseLineAdjustment.remove_line(
             self.op,

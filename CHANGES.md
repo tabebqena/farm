@@ -15,6 +15,24 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — Block reversing non-latest item/line adjustments (2.22.1)
+
+### Fixed
+- **Reversing an older item or expense-line adjustment no longer desynchronizes
+  the parent operation.** `InvoiceItemAdjustment.reverse()` and
+  `ExpenseLineAdjustment.reverse()` now reject reversing a row while a later
+  active adjustment exists for the same item/line, before any linked
+  `Adjustment` or transaction is written. Previously, later active rows kept
+  absolute values computed from the reversed row's baseline while the parent
+  only lost that row's delta, making `operation.effective_amount` disagree with
+  the sum of item/line effective amounts (and potentially go negative after an
+  edit-then-remove chain). Reverse the later rows first; rows on different
+  items/lines remain independently reversible.
+- Specs updated: `docs/features/adjustment.md`, `op_8_expense.md`,
+  `op_9_purchase.md` and `op_10_sale.md`.
+
+---
+
 ## 2026-12-20 — Inventory follows effective item quantity (2.22.0)
 
 ### Changed

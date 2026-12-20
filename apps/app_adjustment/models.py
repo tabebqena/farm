@@ -842,6 +842,22 @@ class InvoiceItemAdjustment(
         """Reversal mirrors have no accounting Adjustment of their own."""
         return None
 
+    def _validate_no_later_active_for_item(self):
+        """Only the newest active adjustment for an item may be reversed."""
+        later_exists = type(self).objects.filter(
+            invoice_item_id=self.invoice_item_id,
+            pk__gt=self.pk,
+            reversed_by__isnull=True,
+            reversal_of__isnull=True,
+        ).exists()
+        if later_exists:
+            raise ValidationError(
+                _(
+                    "This is not the latest adjustment for this item. "
+                    "Reverse the later adjustments for this item first."
+                )
+            )
+
     def reverse(self, officer, date=None, reason=""):
         """Reverse the linked accounting adjustment then this row."""
         logger.debug(
@@ -853,6 +869,8 @@ class InvoiceItemAdjustment(
                 f"Cannot reverse un-finalized item adjustment | item_adjustment_pk={self.pk}"
             )
             raise ValidationError(_("Cannot reverse an un-finalized item adjustment."))
+        if not self.is_reversal and not self.is_reversed:
+            self._validate_no_later_active_for_item()
         date = date or timezone.now().date()
         with db_transaction.atomic():
             self.adjustment.reverse(
@@ -1133,12 +1151,30 @@ class ExpenseLineAdjustment(
         """Reversal mirrors have no accounting Adjustment of their own."""
         return None
 
+    def _validate_no_later_active_for_line(self):
+        """Only the newest active adjustment for a line may be reversed."""
+        later_exists = type(self).objects.filter(
+            expense_line_id=self.expense_line_id,
+            pk__gt=self.pk,
+            reversed_by__isnull=True,
+            reversal_of__isnull=True,
+        ).exists()
+        if later_exists:
+            raise ValidationError(
+                _(
+                    "This is not the latest adjustment for this expense line. "
+                    "Reverse the later adjustments for this expense line first."
+                )
+            )
+
     def reverse(self, officer, date=None, reason=""):
         """Reverse the linked accounting adjustment then this document."""
         if self.adjustment_id is None:
             raise ValidationError(
                 _("Cannot reverse an un-finalized expense line adjustment.")
             )
+        if not self.is_reversal and not self.is_reversed:
+            self._validate_no_later_active_for_line()
         date = date or timezone.now().date()
         with db_transaction.atomic():
             self.adjustment.reverse(
