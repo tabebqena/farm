@@ -9544,3 +9544,165 @@ msgstr "رفع إلى NotebookLM"
 
 msgid "Uploaded to NotebookLM as “%(title)s”. Processing may take a few minutes; delete any previous dated source in the NotebookLM UI (the API cannot delete sources yet)."
 msgstr "تم الرفع إلى NotebookLM باسم «%(title)s». قد تستغرق المعالجة بضع دقائق؛ احذف أي مصدر سابق مؤرّخ من واجهة NotebookLM (لا تدعم الواجهة البرمجية حذف المصادر بعد)."
+
+msgid "A removed line must end at zero with a positive previous amount."
+msgstr "يجب أن ينتهي البند المحذوف عند صفر بمبلغ سابق موجب."
+
+msgid "A removed line's delta must negate its previous amount."
+msgstr "يجب أن يساوي فرق البند المحذوف سالب مبلغه السابق."
+
+msgid "Add Expense Line"
+msgstr "إضافة بند مصروف"
+
+msgid "Adjustment and its linked line adjustment reversed successfully."
+msgstr "تم عكس التسوية وتسوية البند المرتبطة بها بنجاح."
+
+msgid "An added line must start at zero and have a positive new amount."
+msgstr "يجب أن يبدأ البند المضاف من صفر وأن يكون مبلغه الجديد موجبًا."
+
+msgid "An added line's delta must equal its new amount."
+msgstr "يجب أن يساوي فرق البند المضاف مبلغه الجديد."
+
+msgid "An edited line must have positive previous and new amounts."
+msgstr "يجب أن يكون للبند المعدّل مبلغان سابق وجديد موجبان."
+
+msgid "An edited line's delta must be non-zero."
+msgstr "يجب ألا يساوي فرق البند المعدّل صفرًا."
+
+msgid "An edited line's delta must equal new minus previous amount."
+msgstr "يجب أن يساوي فرق البند المعدّل المبلغ الجديد ناقص المبلغ السابق."
+
+msgid "At least one expense line change is required."
+msgstr "مطلوب تغيير واحد على الأقل في بند مصروف."
+
+msgid "Cannot adjust the lines of a reversed or reversal operation."
+msgstr "لا يمكن تعديل بنود عملية معكوسة أو عملية عكسية."
+
+msgid "Cannot change the amount of a removed expense line."
+msgstr "لا يمكن تغيير مبلغ بند مصروف محذوف."
+
+msgid "Cannot change the lines of a reversed or reversal operation."
+msgstr "لا يمكن تغيير بنود عملية معكوسة أو عملية عكسية."
+
+msgid "Cannot delete: the operation has expense line adjustments."
+msgstr "لا يمكن الحذف: العملية تحتوي على تسويات لبنود مصروف."
+
+msgid "Cannot reverse an un-finalized expense line adjustment."
+msgstr "لا يمكن عكس تسوية بند مصروف غير مكتملة."
+
+msgid "Current effective amount"
+msgstr "المبلغ الفعّال الحالي"
+
+msgid "Edit Expense Line Amount"
+msgstr "تعديل مبلغ بند المصروف"
+
+msgid "Edit amount"
+msgstr "تعديل المبلغ"
+
+msgid "Expense line added successfully."
+msgstr "تمت إضافة بند المصروف بنجاح."
+
+msgid "Expense line adjustments are only allowed on Expense operations."
+msgstr "تسويات بنود المصروف مسموحة فقط على عمليات المصروف."
+
+msgid "Expense line amount updated successfully."
+msgstr "تم تحديث مبلغ بند المصروف بنجاح."
+
+msgid "Expense line category is required."
+msgstr "تصنيف بند المصروف مطلوب."
+
+msgid "Expense line changes are only allowed on Expense operations."
+msgstr "تغييرات بنود المصروف مسموحة فقط على عمليات المصروف."
+
+msgid "Expense line description is required."
+msgstr "وصف بند المصروف مطلوب."
+
+msgid "Expense line removed successfully."
+msgstr "تمت إزالة بند المصروف بنجاح."
+
+msgid "Expense: Expense Line Correction (Decrease)"
+msgstr "مصروف: تصحيح بند مصروف (تخفيض)"
+
+msgid "Expense: Expense Line Correction (Increase)"
+msgstr "مصروف: تصحيح بند مصروف (زيادة)"
+
+msgid "Line added"
+msgstr "تمت إضافة البند"
+
+msgid "Line amount changed"
+msgstr "تم تغيير مبلغ البند"
+
+msgid "Line removed"
+msgstr "تمت إزالة البند"
+
+msgid "New amount"
+msgstr "المبلغ الجديد"
+
+msgid "Optional explanation for the change"
+msgstr "شرح اختياري للتغيير"
+
+msgid "Original"
+msgstr "الأصلي"
+
+msgid "REMOVED"
+msgstr "محذوف"
+
+msgid "Remove Expense Line"
+msgstr "إزالة بند المصروف"
+
+msgid "Remove Line"
+msgstr "إزالة البند"
+
+msgid "Remove line"
+msgstr "إزالة البند"
+
+msgid "Removing this line records a decrease adjustment. The line stays in the history and can be restored by reversing the adjustment."
+msgstr "تؤدي إزالة هذا البند إلى تسجيل تسوية تخفيض. يبقى البند في السجل ويمكن استعادته بعكس التسوية."
+
+msgid "Select a category linked to the expense project."
+msgstr "اختر تصنيفًا مرتبطًا بمشروع المصروف."
+
+msgid "Sequential batch number within the operation (1, 2, 3, ...). Changes created in one action share the number; one created on its own is a batch of one."
+msgstr "رقم الدفعة التسلسلي داخل العملية (1، 2، 3، ...). التغييرات المنشأة في إجراء واحد تشترك في الرقم، والتغيير المنشأ منفردًا دفعة واحدة."
+
+msgid "The expense line does not belong to this operation."
+msgstr "بند المصروف لا ينتمي إلى هذه العملية."
+
+msgid "The expense line is already removed."
+msgstr "بند المصروف محذوف بالفعل."
+
+msgid "The new amount must differ from the current amount."
+msgstr "يجب أن يختلف المبلغ الجديد عن المبلغ الحالي."
+
+msgid "This change records an adjustment; the original operation amount is unchanged."
+msgstr "يسجّل هذا التغيير تسوية؛ مبلغ العملية الأصلي لا يتغير."
+
+msgid "This expense line adjustment has already been finalized."
+msgstr "تم إنهاء تسوية بند المصروف هذه بالفعل."
+
+msgid "This expense line has been removed."
+msgstr "تمت إزالة بند المصروف هذا."
+
+msgid "Unknown expense line change action: %(action)s."
+msgstr "إجراء تغيير بند مصروف غير معروف: %(action)s."
+
+msgid "Update Amount"
+msgstr "تحديث المبلغ"
+
+msgid "delta"
+msgstr "الفرق"
+
+msgid "expense line"
+msgstr "بند مصروف"
+
+msgid "expense line adjustment"
+msgstr "تسوية بند مصروف"
+
+msgid "expense line adjustments"
+msgstr "تسويات بنود المصروف"
+
+msgid "new amount"
+msgstr "المبلغ الجديد"
+
+msgid "previous amount"
+msgstr "المبلغ السابق"

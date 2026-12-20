@@ -4,16 +4,38 @@
   <div class="card shadow-sm mb-3">
     <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
       <span class="fw-bold"><i class="bi bi-list-ul me-1"></i>{% trans 'Expense Lines' %}</span>
-      <span class="fw-bold font-monospace">{{ operation.amount|money }}</span>
+      <div class="d-flex align-items-center gap-2">
+        <span class="fw-bold font-monospace">{{ operation.effective_amount|money }}</span>
+        {% if can_write and not operation.is_reversed and not operation.is_reversal %}
+          <a href="{% url 'expense_line_add' operation.pk %}" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-plus-lg me-1"></i>{% trans 'Add Line' %}
+          </a>
+        {% endif %}
+      </div>
     </div>
     <div class="list-group list-group-flush">
       {% for line in expense_lines %}
-        <div class="list-group-item d-flex justify-content-between align-items-start gap-2">
+        <div class="list-group-item d-flex justify-content-between align-items-start gap-2 {% if line.effective_amount == 0 %}bg-light opacity-75{% endif %}">
           <div class="min-w-0">
-            <div class="fw-semibold text-break">{{ line.description }}</div>
+            <div class="fw-semibold text-break {% if line.effective_amount == 0 %}text-decoration-line-through text-muted{% endif %}">{{ line.description }}</div>
             <span class="badge bg-secondary bg-opacity-10 text-secondary small">{{ line.category.name }}</span>
+            {% if line.effective_amount != line.amount %}
+              <small class="text-muted d-block">{% trans 'Original' %}: {{ line.amount|money }}</small>
+            {% endif %}
           </div>
-          <span class="fw-bold font-monospace text-danger">-{{ line.amount|money }}</span>
+          <div class="text-end flex-shrink-0">
+            {% if line.effective_amount == 0 %}
+              <span class="badge bg-danger bg-opacity-10 text-danger small">{% trans 'REMOVED' %}</span>
+            {% else %}
+              <span class="fw-bold font-monospace text-danger d-block">-{{ line.effective_amount|money }}</span>
+              {% if can_write and not operation.is_reversed and not operation.is_reversal %}
+                <div class="btn-group btn-group-sm mt-1" role="group">
+                  <a href="{% url 'expense_line_edit' operation.pk line.pk %}" class="btn btn-outline-secondary" title="{% trans 'Edit amount' %}"><i class="bi bi-pencil"></i></a>
+                  <a href="{% url 'expense_line_remove' operation.pk line.pk %}" class="btn btn-outline-danger" title="{% trans 'Remove line' %}"><i class="bi bi-trash"></i></a>
+                </div>
+              {% endif %}
+            {% endif %}
+          </div>
         </div>
       {% endfor %}
     </div>

@@ -26,6 +26,28 @@ Adjustments are typed and the type implicitly determines the effect (INCREASE or
 - `SALE_UNDERCHARGE`, `SALE_TAX_ADDITION`, `SALE_LATE_FEE`, `SALE_GENERAL_INCREASE`
 
 **Expense adjustments** (mapped to `EXPENSE_ADJUSTMENT_INCREASE` / `EXPENSE_ADJUSTMENT_DECREASE` transactions)
+- General types: `EXPENSE_GENERAL_INCREASE`, `EXPENSE_GENERAL_REDUCTION` (reason required)
+- Line-correction types: `EXPENSE_ITEM_CORRECTION_INCREASE`, `EXPENSE_ITEM_CORRECTION_DECREASE` (created by `ExpenseLineAdjustment` when an expense line is added, its effective amount changed, or the line removed — see below)
+
+---
+
+## Expense line adjustments
+
+`ExpenseLineAdjustment` is the expense counterpart of `InvoiceItemAdjustment`: one
+row records exactly one line change (`ADDED`, `EDITED`, `REMOVED`) on an
+`ExpenseLine` and links 1:1 to an accounting `Adjustment`
+(`related_name="expense_line_adjustment"`) that carries the signed delta into
+`operation.effective_amount` and the ledger (`EXPENSE_ADJUSTMENT_INCREASE` /
+`EXPENSE_ADJUSTMENT_DECREASE`).
+
+- The line's base `amount` stays immutable; `ExpenseLine.effective_amount`
+  applies the newest active row (a reversed `ADDED` leaves an added line at 0).
+- Remove zeroes the effective amount via a decrease adjustment; the row is never
+  deleted.
+- `ExpenseLineAdjustment.apply_changes()` applies several changes atomically
+  with one shared `batch_number`, creating one `Adjustment` per changed line.
+- Reversing the linked `Adjustment` delegates to `ExpenseLineAdjustment.reverse()`
+  (and vice versa), restoring the previous effective state.
 
 ---
 
@@ -112,7 +134,16 @@ Adjustments are typed and the type implicitly determines the effect (INCREASE or
 - [x] Cannot reverse an already-reversed adjustment
 - [x] Cannot reverse a reversal
 
+**Expense line adjustments**
+- [x] Add a line to an existing expense (new `ExpenseLine` + increase adjustment)
+- [x] Edit an expense line's effective amount (delta adjustment, base amount immutable)
+- [x] Remove an expense line (decrease adjustment, row kept)
+- [x] Multi-change batch is atomic and shares a `batch_number`
+- [x] Reversing the linked accounting adjustment reverses the line-change row and restores effective amounts
+- [x] Reports by category use effective line amounts
+
 **UI**
 - [ ] UI: add adjustment form on Purchase/Sale/Expense operation detail
 - [ ] UI: list adjustments with type, amount, effect, and reversal button on operation detail
 - [ ] UI: show effective amount on operation detail (base ± adjustments)
+- [x] UI: add / edit amount / remove expense-line actions on the expense detail page

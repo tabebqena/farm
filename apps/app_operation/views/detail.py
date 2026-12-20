@@ -5,11 +5,13 @@ overrides (edit / reverse links etc.).
 """
 
 from django.conf import settings
+from django.db.models import Prefetch
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views import View
 
+from apps.app_adjustment.models import ExpenseLineAdjustment
 from apps.app_base.logging_utils import logger
 from apps.app_operation.models import Operation
 from apps.app_operation.models.operation_type import OperationType
@@ -172,7 +174,15 @@ class OperationDetailView(View):
         adjustments, item_adjustments = self._adjustments(operation)
 
         expense_lines = (
-            operation.expense_lines.select_related("category")
+            operation.expense_lines.select_related("category").prefetch_related(
+                Prefetch(
+                    "line_adjustments",
+                    queryset=ExpenseLineAdjustment.objects.select_related(
+                        "reversed_by", "reversal_of"
+                    ).order_by("-pk"),
+                    to_attr="line_adjustment_history",
+                )
+            )
             if operation.operation_type == OperationType.EXPENSE
             else None
         )

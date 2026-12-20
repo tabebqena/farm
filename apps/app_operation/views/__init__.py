@@ -40,6 +40,11 @@ from .create_operation import (
 from .delete import OperationHardDeleteView
 from .detail import OperationDetailView
 from .edit import OperationUpdateView
+from .expense_lines import (
+    ExpenseLineAddView,
+    ExpenseLineEditView,
+    ExpenseLineRemoveView,
+)
 from .export import (
     AllOperationsExportCsvView,
     AllOperationsExportPdfView,
@@ -70,6 +75,9 @@ __all__ = [
     "AllOperationsExportPdfView",
     "OperationUpdateView",
     "OperationCreateView",
+    "ExpenseLineAddView",
+    "ExpenseLineEditView",
+    "ExpenseLineRemoveView",
     "BirthCreateView",
     "DeathCreateView",
     "ExpenseCreateView",

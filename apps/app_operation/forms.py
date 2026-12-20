@@ -564,3 +564,101 @@ ExpenseLineFormSet = modelformset_factory(
     extra=1,
     can_delete=True,
 )
+
+
+class _ExpenseLineMetaForm(LoggingFormMixin, forms.Form):
+    """Shared date/reason fields for the expense-line change forms."""
+
+    date = forms.DateField(
+        label=_("Date"),
+        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
+    )
+    reason = forms.CharField(
+        label=_("Reason"),
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 3,
+                "placeholder": _("Optional explanation for the change"),
+            }
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.is_bound and not self.initial.get("date"):
+            self.fields["date"].initial = timezone.now().date()
+
+
+class ExpenseLineAddForm(_ExpenseLineMetaForm):
+    """Add a new line to an existing expense."""
+
+    description = forms.CharField(
+        label=_("Description"),
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control form-control-sm",
+                "placeholder": _("What was this expense?"),
+                "autocomplete": "off",
+            }
+        ),
+    )
+    category = forms.ModelChoiceField(
+        label=_("Category"),
+        queryset=FinancialCategory.objects.none(),
+        empty_label="— select —",
+        widget=forms.Select(
+            attrs={
+                "class": "form-select form-select-sm",
+                "autocomplete": "off",
+                "data-searchable": "true",
+                "data-no-results": _("No matches"),
+                "data-required-message": _("Please select a category from the list."),
+            }
+        ),
+    )
+    amount = forms.DecimalField(
+        label=_("Amount"),
+        decimal_places=4,
+        max_digits=22,
+        widget=forms.NumberInput(
+            attrs={
+                "class": "form-control form-control-sm amount-input",
+                "step": "0.0001",
+                "placeholder": "0.00",
+                "inputmode": "decimal",
+            }
+        ),
+    )
+
+    def __init__(self, *args, project=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if project is not None:
+            self.fields["category"].queryset = FinancialCategory.objects.filter(
+                entities_relations__entity=project,
+                entities_relations__is_active=True,
+            ).order_by("name")
+
+
+class ExpenseLineEditAmountForm(_ExpenseLineMetaForm):
+    """Change the effective amount of an existing expense line."""
+
+    amount = forms.DecimalField(
+        label=_("New amount"),
+        decimal_places=4,
+        max_digits=22,
+        widget=forms.NumberInput(
+            attrs={
+                "class": "form-control form-control-sm amount-input",
+                "step": "0.0001",
+                "placeholder": "0.00",
+                "inputmode": "decimal",
+            }
+        ),
+    )
+
+
+class ExpenseLineRemoveForm(_ExpenseLineMetaForm):
+    """Remove an expense line (records a decrease adjustment)."""

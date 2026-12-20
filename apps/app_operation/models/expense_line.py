@@ -5,6 +5,8 @@ description, a financial category and an amount. Expense operations are created
 with one or more lines; the operation amount is the sum of its lines.
 """
 
+from decimal import Decimal
+
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -131,3 +133,31 @@ class ExpenseLine(ImmutableMixin, AmountCleanMixin, BaseModel):
         if self.amount is None:
             return None
         return super().clean()
+
+    @property
+    def effective_amount(self):
+        """The line amount after active line adjustments.
+
+        The newest active (non-reversed, non-mirror) :class:`ExpenseLineAdjustment`
+        supplies ``new_amount``. With no active row the line falls back to its
+        immutable base ``amount``, except for a line that was *added* through a
+        line adjustment: its base amount was never part of the original
+        operation, so a reversed ADD leaves it at zero. Prefetch the relation
+        with ``to_attr="line_adjustment_history"`` (newest first) to avoid one
+        query per line.
+        """
+        from apps.app_adjustment.models import ExpenseLineAdjustmentKind
+
+        rows = getattr(self, "line_adjustment_history", None)
+        if rows is None:
+            rows = list(
+                self.line_adjustments.select_related(
+                    "reversed_by", "reversal_of"
+                ).order_by("-pk")
+            )
+        active = [row for row in rows if not row.is_reversed and not row.is_reversal]
+        if active:
+            return active[0].new_amount
+        if any(row.kind == ExpenseLineAdjustmentKind.ADDED for row in rows):
+            return Decimal("0.0000")
+        return self.amount

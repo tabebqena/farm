@@ -9,13 +9,14 @@ items (quantity / unit price). Includes immutability, reversal and
 ledger-entry behaviour.
 """
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import List
 
 from django.conf import settings
 from django.db import models
 from django.db import transaction as db_transaction
 from django.forms import ValidationError
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
@@ -31,6 +32,7 @@ from apps.app_base.money import (
     MONEY_PLACES,
     MONEY_QUANTUM,
     QUANTITY_PLACES,
+    quantize_money,
     quantize_quantity,
 )
 from apps.app_operation.models.operation_type import OperationType
@@ -122,6 +124,16 @@ class AdjustmentType(models.TextChoices):
     )
 
     # ==========================
+    # EXPENSE LINE CORRECTIONS
+    # ==========================
+    EXPENSE_ITEM_CORRECTION_INCREASE = "EXP_ITEM_INC", _(
+        "Expense: Expense Line Correction (Increase)"
+    )
+    EXPENSE_ITEM_CORRECTION_DECREASE = "EXP_ITEM_DEC", _(
+        "Expense: Expense Line Correction (Decrease)"
+    )
+
+    # ==========================
     # PROPERTIES
     # ==========================
     @classmethod
@@ -132,6 +144,8 @@ class AdjustmentType(models.TextChoices):
             AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE,
             AdjustmentType.SALE_ITEM_CORRECTION_INCREASE,
             AdjustmentType.SALE_ITEM_CORRECTION_DECREASE,
+            AdjustmentType.EXPENSE_ITEM_CORRECTION_INCREASE,
+            AdjustmentType.EXPENSE_ITEM_CORRECTION_DECREASE,
         )
 
     @classmethod
@@ -171,6 +185,7 @@ class AdjustmentType(models.TextChoices):
             AdjustmentType.EXPENSE_GENERAL_REDUCTION,
             AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE,
             AdjustmentType.SALE_ITEM_CORRECTION_DECREASE,
+            AdjustmentType.EXPENSE_ITEM_CORRECTION_DECREASE,
         )
 
 
@@ -360,13 +375,21 @@ class Adjustment(
         """The adjustment transaction reverses implicitly."""
         return [self._issuance_transaction_type]  # type: ignore
 
-    def reverse(self, officer, date=None, reason=None, _from_item_adjustment=False):
+    def reverse(
+        self,
+        officer,
+        date=None,
+        reason=None,
+        _from_item_adjustment=False,
+        _from_expense_line_adjustment=False,
+    ):
         """
-        Delegate reversal to the parent InvoiceItemAdjustment if one exists,
-        ensuring both financial and inventory sides are properly reversed.
+        Delegate reversal to the parent InvoiceItemAdjustment or
+        ExpenseLineAdjustment if one exists, ensuring the line-level record
+        is reversed together with the accounting side.
 
-        The ``_from_item_adjustment`` flag prevents infinite recursion when
-        InvoiceItemAdjustment.reverse() calls this method internally.
+        The ``_from_*`` flags prevent infinite recursion when the linked
+        line-adjustment document calls this method internally.
         """
         item_adj = getattr(self, "item_adjustment", None)
         if (
@@ -375,6 +398,15 @@ class Adjustment(
             and not _from_item_adjustment
         ):
             return item_adj.reverse(
+                officer=officer, date=date or self.date, reason=reason or ""
+            )
+        expense_line_adj = getattr(self, "expense_line_adjustment", None)
+        if (
+            expense_line_adj is not None
+            and not expense_line_adj.is_reversed
+            and not _from_expense_line_adjustment
+        ):
+            return expense_line_adj.reverse(
                 officer=officer, date=date or self.date, reason=reason or ""
             )
         return super().reverse(officer=officer, date=date, reason=reason)
@@ -1006,3 +1038,580 @@ class InvoiceItemAdjustmentLine(
     class Meta:
         verbose_name = _("invoice item adjustment line")
         verbose_name_plural = _("invoice item adjustment lines")
+
+
+# ---------------------------------------------------------------------------
+# Expense-line-basis adjustment
+# ---------------------------------------------------------------------------
+
+
+class ExpenseLineAdjustmentKind(models.TextChoices):
+    """What happened to the expense line in one line adjustment row."""
+
+    ADDED = "ADDED", _("Line added")
+    EDITED = "EDITED", _("Line amount changed")
+    REMOVED = "REMOVED", _("Line removed")
+
+
+class ExpenseLineAdjustment(
+    ImmutableMixin,
+    OfficerMixin,
+    ReversableModel,
+    BaseModel,
+):
+    """One line-level change to an Expense operation with its accounting side.
+
+    A single row records exactly one change to an :class:`ExpenseLine` — the
+    line was added, its amount changed, or it was removed — and is linked 1:1
+    to the accounting :class:`Adjustment` that carries the net delta into the
+    operation's ``effective_amount`` and the ledger. ``ExpenseLine.amount``
+    stays immutable; the line's ``effective_amount`` applies the newest active
+    row on top of it (a reversed ADD zeroes the line because its base amount
+    was never part of the original operation).
+
+    Several changes submitted together (a future multi-line form) each get
+    their own row and linked :class:`Adjustment`, share one ``batch_number``,
+    and are applied atomically by :meth:`apply_changes`.
+    """
+
+    _immutable_fields = {
+        "operation": {},
+        "expense_line": {},
+        "kind": {},
+        "previous_amount": {},
+        "new_amount": {},
+        "delta": {},
+    }
+
+    kind = models.CharField(
+        _("kind"), max_length=10, choices=ExpenseLineAdjustmentKind.choices
+    )
+    operation = models.ForeignKey(
+        "app_operation.Operation",
+        on_delete=models.PROTECT,
+        related_name="expense_line_adjustments",
+        verbose_name=_("operation"),
+    )
+    expense_line = models.ForeignKey(
+        "app_operation.ExpenseLine",
+        on_delete=models.PROTECT,
+        related_name="line_adjustments",
+        verbose_name=_("expense line"),
+    )
+    # Populated by finalize() after the row is saved.
+    adjustment = models.OneToOneField(
+        Adjustment,
+        # PROTECT, not SET_NULL: the link stays a protected dependency.
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="expense_line_adjustment",
+        verbose_name=_("accounting adjustment"),
+    )
+    previous_amount = models.DecimalField(
+        _("previous amount"), max_digits=22, decimal_places=MONEY_PLACES
+    )
+    new_amount = models.DecimalField(
+        _("new amount"), max_digits=22, decimal_places=MONEY_PLACES
+    )
+    delta = models.DecimalField(
+        _("delta"), max_digits=22, decimal_places=MONEY_PLACES
+    )
+    reason = models.TextField(_("reason"), blank=True)
+    date = models.DateField(_("date"))
+    officer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="expense_line_adjustments_supervised",
+        verbose_name=_("officer"),
+    )
+    #: Batch number within the operation: rows created in one action share
+    #: the number (1, 2, 3, ...).
+    batch_number = models.PositiveIntegerField(
+        _("batch number"),
+        blank=True,
+        editable=False,
+        help_text=_(
+            "Sequential batch number within the operation (1, 2, 3, ...). "
+            "Changes created in one action share the number; one created on "
+            "its own is a batch of one."
+        ),
+    )
+    #: AUTO = written with the operation, MANUAL = a later action.
+    origin = models.CharField(
+        _("origin"),
+        max_length=8,
+        choices=Origin.choices,
+        blank=True,
+        editable=False,
+        help_text=_("AUTO when written with the operation, MANUAL for later actions."),
+    )
+
+    @classmethod
+    def _live_next_batch_number(cls, operation) -> int:
+        from django.db.models import Max
+
+        highest = cls.objects.filter(operation=operation).aggregate(
+            value=Max("batch_number")
+        )["value"]
+        return (highest or 0) + 1
+
+    @classmethod
+    def next_batch_number(cls, operation) -> int:
+        """Peek the next free batch number for *operation* (never consumes)."""
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        return counters.peek_number(
+            counters.operation_scope_ct(),
+            operation.pk,
+            0,
+            NumberCounter.Kind.ADJUSTMENT_BATCH,
+            live_next=cls._live_next_batch_number(operation),
+        )
+
+    def _prepare_batch_number(self) -> None:
+        from apps.app_base import counters
+        from apps.app_base.models import NumberCounter
+
+        if self.operation_id is None:
+            return
+        if self.batch_number is None:
+            if self._state.adding:
+                self.batch_number = counters.allocate_number(
+                    counters.operation_scope_ct(),
+                    self.operation_id,
+                    0,
+                    NumberCounter.Kind.ADJUSTMENT_BATCH,
+                    live_next=type(self)._live_next_batch_number(self.operation),
+                )
+        else:
+            counters.sync_number(
+                counters.operation_scope_ct(),
+                self.operation_id,
+                0,
+                NumberCounter.Kind.ADJUSTMENT_BATCH,
+                self.batch_number,
+            )
+
+    def full_clean(
+        self, exclude=None, validate_unique=True, validate_constraints=True
+    ):
+        """Default the origin before validating (batch allocates at save)."""
+        if not self.origin:
+            self.origin = Origin.MANUAL
+        super().full_clean(
+            exclude=exclude,
+            validate_unique=validate_unique,
+            validate_constraints=validate_constraints,
+        )
+
+    def clean(self):
+        """Validate operation, line ownership, entry date and amount shape."""
+        from apps.app_entity.models import validate_entry_dates
+
+        if self.operation_id and self.operation.operation_type != OperationType.EXPENSE:
+            raise ValidationError(
+                _("Expense line adjustments are only allowed on Expense operations.")
+            )
+        if self.date is not None and self.operation_id:
+            op = self.operation
+            validate_entry_dates((op.source, op.destination), self.date)
+        if (
+            self.expense_line_id
+            and self.operation_id
+            and self.expense_line.operation_id != self.operation_id
+        ):
+            raise ValidationError(
+                _("The expense line does not belong to this operation.")
+            )
+        if (
+            self.kind is None
+            or self.previous_amount is None
+            or self.new_amount is None
+            or self.delta is None
+        ):
+            return super().clean()
+
+        if self.kind == ExpenseLineAdjustmentKind.ADDED:
+            if self.previous_amount != 0 or self.new_amount <= 0:
+                raise ValidationError(
+                    _("An added line must start at zero and have a positive new amount.")
+                )
+            if self.delta != self.new_amount:
+                raise ValidationError(
+                    _("An added line's delta must equal its new amount.")
+                )
+        elif self.kind == ExpenseLineAdjustmentKind.EDITED:
+            if self.previous_amount <= 0 or self.new_amount <= 0:
+                raise ValidationError(
+                    _("An edited line must have positive previous and new amounts.")
+                )
+            if self.delta != self.new_amount - self.previous_amount:
+                raise ValidationError(
+                    _("An edited line's delta must equal new minus previous amount.")
+                )
+            if self.delta == 0:
+                raise ValidationError(
+                    _("An edited line's delta must be non-zero.")
+                )
+        elif self.kind == ExpenseLineAdjustmentKind.REMOVED:
+            if self.previous_amount <= 0 or self.new_amount != 0:
+                raise ValidationError(
+                    _("A removed line must end at zero with a positive previous amount.")
+                )
+            if self.delta != -self.previous_amount:
+                raise ValidationError(
+                    _("A removed line's delta must negate its previous amount.")
+                )
+        return super().clean()
+
+    def finalize(self):
+        """Create the linked accounting :class:`Adjustment` and link it back.
+
+        Must be called inside the atomic block that created the row.
+        """
+        if self.adjustment_id is not None:
+            raise ValidationError(
+                _("This expense line adjustment has already been finalized.")
+            )
+        if self.delta == 0:
+            raise ValidationError(_("Net adjustment is zero — nothing to record."))
+
+        if self.delta > 0:
+            adj_type = AdjustmentType.EXPENSE_ITEM_CORRECTION_INCREASE
+        else:
+            adj_type = AdjustmentType.EXPENSE_ITEM_CORRECTION_DECREASE
+
+        adj = Adjustment(
+            operation=self.operation,
+            type=adj_type,
+            amount=abs(self.delta),
+            reason=self.reason,
+            date=self.date,
+            officer=self.officer,
+        )
+        adj.full_clean()
+        adj.save()
+        self.adjustment = adj
+        self.save(update_fields=["adjustment"])
+
+    def _reverse_adjustment(self):
+        """Reversal mirrors have no accounting Adjustment of their own."""
+        return None
+
+    def reverse(self, officer, date=None, reason=""):
+        """Reverse the linked accounting adjustment then this document."""
+        if self.adjustment_id is None:
+            raise ValidationError(
+                _("Cannot reverse an un-finalized expense line adjustment.")
+            )
+        date = date or timezone.now().date()
+        with db_transaction.atomic():
+            self.adjustment.reverse(
+                officer=officer,
+                date=date,
+                reason=reason or "",
+                _from_expense_line_adjustment=True,
+            )
+            return super().reverse(officer=officer, date=date, reason=reason)
+
+    @classmethod
+    def _validate_operation(cls, operation):
+        if operation.operation_type != OperationType.EXPENSE:
+            raise ValidationError(
+                _("Expense line adjustments are only allowed on Expense operations.")
+            )
+        if operation.is_reversed or operation.is_reversal:
+            raise ValidationError(
+                _("Cannot adjust the lines of a reversed or reversal operation.")
+            )
+
+    @classmethod
+    def _validate_expense_line(cls, operation, expense_line):
+        if expense_line is None or expense_line.operation_id != operation.pk:
+            raise ValidationError(
+                _("The expense line does not belong to this operation.")
+            )
+
+    @staticmethod
+    def _clean_amount(amount) -> Decimal:
+        try:
+            value = quantize_money(Decimal(str(amount)))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValidationError(
+                _("Amount should be positive, got %(amount)s") % {"amount": amount}
+            )
+        if value is None or value <= 0:
+            raise ValidationError(
+                _("Amount should be positive, got %(amount)s") % {"amount": amount}
+            )
+        return value
+
+    @classmethod
+    def _add_line(
+        cls,
+        operation,
+        *,
+        description,
+        category,
+        amount,
+        officer,
+        reason,
+        date,
+        batch_number,
+    ):
+        from apps.app_entity.models.category import FinancialCategory
+        from apps.app_operation.models.expense_line import ExpenseLine
+
+        description = (description or "").strip()
+        if not description:
+            raise ValidationError(_("Expense line description is required."))
+        if category is None:
+            raise ValidationError(_("Expense line category is required."))
+        linked = FinancialCategory.objects.filter(
+            pk=category.pk,
+            entities_relations__entity=operation.source,
+            entities_relations__is_active=True,
+        ).exists()
+        if not linked:
+            raise ValidationError(
+                _("Select a category linked to the expense project.")
+            )
+        amount = cls._clean_amount(amount)
+
+        line = ExpenseLine(
+            operation=operation,
+            description=description,
+            category=category,
+            amount=amount,
+            batch_number=ExpenseLine.next_batch_number(operation),
+            origin=Origin.MANUAL,
+        )
+        line.save()
+
+        row = cls(
+            operation=operation,
+            expense_line=line,
+            kind=ExpenseLineAdjustmentKind.ADDED,
+            previous_amount=Decimal("0.0000"),
+            new_amount=amount,
+            delta=amount,
+            reason=reason,
+            date=date,
+            officer=officer,
+            batch_number=batch_number,
+        )
+        row.save()
+        row.finalize()
+        return row
+
+    @classmethod
+    def _edit_amount(
+        cls,
+        operation,
+        expense_line,
+        new_amount,
+        *,
+        officer,
+        reason,
+        date,
+        batch_number,
+    ):
+        cls._validate_expense_line(operation, expense_line)
+        current = expense_line.effective_amount
+        if current <= 0:
+            raise ValidationError(
+                _("Cannot change the amount of a removed expense line.")
+            )
+        new_amount = cls._clean_amount(new_amount)
+        if new_amount == current:
+            raise ValidationError(
+                _("The new amount must differ from the current amount.")
+            )
+        row = cls(
+            operation=operation,
+            expense_line=expense_line,
+            kind=ExpenseLineAdjustmentKind.EDITED,
+            previous_amount=current,
+            new_amount=new_amount,
+            delta=quantize_money(new_amount - current),
+            reason=reason,
+            date=date,
+            officer=officer,
+            batch_number=batch_number,
+        )
+        row.save()
+        row.finalize()
+        return row
+
+    @classmethod
+    def _remove_line(
+        cls,
+        operation,
+        expense_line,
+        *,
+        officer,
+        reason,
+        date,
+        batch_number,
+    ):
+        cls._validate_expense_line(operation, expense_line)
+        current = expense_line.effective_amount
+        if current <= 0:
+            raise ValidationError(_("The expense line is already removed."))
+        row = cls(
+            operation=operation,
+            expense_line=expense_line,
+            kind=ExpenseLineAdjustmentKind.REMOVED,
+            previous_amount=current,
+            new_amount=Decimal("0.0000"),
+            delta=quantize_money(-current),
+            reason=reason,
+            date=date,
+            officer=officer,
+            batch_number=batch_number,
+        )
+        row.save()
+        row.finalize()
+        return row
+
+    @classmethod
+    def apply_changes(cls, operation, changes, *, officer, reason="", date=None):
+        """Apply one or more line changes atomically.
+
+        *changes* is an iterable of dicts:
+
+        - ``{"action": "add", "description": ..., "category": ..., "amount": ...}``
+        - ``{"action": "edit", "expense_line": ..., "amount": ...}``
+        - ``{"action": "remove", "expense_line": ...}``
+
+        Each change creates its own ``ExpenseLineAdjustment`` and linked
+        accounting ``Adjustment``; all rows share one ``batch_number``. Any
+        failure rolls the whole batch back.
+        """
+        cls._validate_operation(operation)
+        changes = list(changes)
+        if not changes:
+            raise ValidationError(_("At least one expense line change is required."))
+        date = date or timezone.now().date()
+
+        with db_transaction.atomic():
+            batch_number = cls.next_batch_number(operation)
+            rows = []
+            for change in changes:
+                action = change.get("action")
+                if action == "add":
+                    rows.append(
+                        cls._add_line(
+                            operation,
+                            description=change.get("description"),
+                            category=change.get("category"),
+                            amount=change.get("amount"),
+                            officer=officer,
+                            reason=reason,
+                            date=date,
+                            batch_number=batch_number,
+                        )
+                    )
+                elif action == "edit":
+                    rows.append(
+                        cls._edit_amount(
+                            operation,
+                            change.get("expense_line"),
+                            change.get("amount"),
+                            officer=officer,
+                            reason=reason,
+                            date=date,
+                            batch_number=batch_number,
+                        )
+                    )
+                elif action == "remove":
+                    rows.append(
+                        cls._remove_line(
+                            operation,
+                            change.get("expense_line"),
+                            officer=officer,
+                            reason=reason,
+                            date=date,
+                            batch_number=batch_number,
+                        )
+                    )
+                else:
+                    raise ValidationError(
+                        _("Unknown expense line change action: %(action)s.")
+                        % {"action": action}
+                    )
+            return rows
+
+    @classmethod
+    def add_line(
+        cls,
+        operation,
+        *,
+        description,
+        category,
+        amount,
+        officer,
+        reason="",
+        date=None,
+    ):
+        """Add a new expense line and record its matching increase adjustment."""
+        return cls.apply_changes(
+            operation,
+            [
+                {
+                    "action": "add",
+                    "description": description,
+                    "category": category,
+                    "amount": amount,
+                }
+            ],
+            officer=officer,
+            reason=reason,
+            date=date,
+        )[0]
+
+    @classmethod
+    def edit_amount(
+        cls,
+        operation,
+        expense_line,
+        new_amount,
+        *,
+        officer,
+        reason="",
+        date=None,
+    ):
+        """Change an expense line's effective amount via a delta adjustment."""
+        return cls.apply_changes(
+            operation,
+            [
+                {
+                    "action": "edit",
+                    "expense_line": expense_line,
+                    "amount": new_amount,
+                }
+            ],
+            officer=officer,
+            reason=reason,
+            date=date,
+        )[0]
+
+    @classmethod
+    def remove_line(cls, operation, expense_line, *, officer, reason="", date=None):
+        """Remove an expense line (effective amount 0) via a decrease adjustment."""
+        return cls.apply_changes(
+            operation,
+            [{"action": "remove", "expense_line": expense_line}],
+            officer=officer,
+            reason=reason,
+            date=date,
+        )[0]
+
+    def __str__(self):
+        return f"Expense line adjustment #{self.pk} ({self.kind})"
+
+    class Meta:
+        verbose_name = _("expense line adjustment")
+        verbose_name_plural = _("expense line adjustments")

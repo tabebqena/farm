@@ -15,6 +15,7 @@ from apps.app_base.admin_guard import NoDeleteModelAdminMixin
 from .models import (
     Adjustment,
     AdjustmentType,
+    ExpenseLineAdjustment,
     InvoiceItemAdjustment,
     InvoiceItemAdjustmentLine,
 )
@@ -76,3 +77,25 @@ class InvoiceItemAdjustmentLineAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     list_filter = ("origin", "batch_number")
     search_fields = ("adjustment__reason", "invoice_item__description")
     raw_id_fields = ("adjustment", "invoice_item")
+
+
+@admin.register(ExpenseLineAdjustment)
+class ExpenseLineAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
+    """Admin for :class:`ExpenseLineAdjustment`."""
+
+    list_display = (
+        "id",
+        "operation",
+        "expense_line",
+        "kind",
+        "previous_amount",
+        "new_amount",
+        "delta",
+        "adjustment",
+        "date",
+        "officer",
+    )
+    list_filter = ("kind", "origin", "date")
+    search_fields = ("operation__description", "reason", "expense_line__description")
+    raw_id_fields = ("operation", "expense_line", "adjustment", "officer")
+    date_hierarchy = "date"

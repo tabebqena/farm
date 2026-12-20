@@ -149,6 +149,21 @@ urlpatterns = [
         views.ExpenseCreateView.as_view(),
         name="expense_create_view",
     ),
+    path(
+        "<int:pk>/expense/lines/add/",
+        views.ExpenseLineAddView.as_view(),
+        name="expense_line_add",
+    ),
+    path(
+        "<int:pk>/expense/lines/<int:line_pk>/edit/",
+        views.ExpenseLineEditView.as_view(),
+        name="expense_line_edit",
+    ),
+    path(
+        "<int:pk>/expense/lines/<int:line_pk>/remove/",
+        views.ExpenseLineRemoveView.as_view(),
+        name="expense_line_remove",
+    ),
     # Bad-debt write-off: must stay above the generic `<pk>/<op_type>/create`
     # route, otherwise "write-off" is parsed as an operation-type slug.
     path(

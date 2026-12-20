@@ -835,6 +835,9 @@ def _purchases_by_nature(entity, start, end):
 
 def _expenses_by_category(entity, start, end):
     """Expense-line totals in range, grouped by financial category."""
+    from django.db.models import Prefetch
+
+    from apps.app_adjustment.models import ExpenseLineAdjustment
     from apps.app_operation.models.expense_line import ExpenseLine
     from apps.app_operation.models.operation_type import OperationType
 
@@ -845,6 +848,15 @@ def _expenses_by_category(entity, start, end):
         )
         .filter(active_records_q(prefix="operation__"))
         .select_related("category")
+        .prefetch_related(
+            Prefetch(
+                "line_adjustments",
+                queryset=ExpenseLineAdjustment.objects.select_related(
+                    "reversed_by", "reversal_of"
+                ).order_by("-pk"),
+                to_attr="line_adjustment_history",
+            )
+        )
         .order_by("pk")
     )
     if start is not None:
@@ -853,11 +865,14 @@ def _expenses_by_category(entity, start, end):
         lines = lines.filter(operation__date__lte=end)
     grouped = {}
     for line in lines:
+        amount = line.effective_amount
+        if amount == 0:
+            continue
         row = grouped.setdefault(
             line.category_id,
             {"label": line.category.name, "value": Decimal("0.00")},
         )
-        row["value"] += _money(line.amount)
+        row["value"] += _money(amount)
     return sorted(grouped.values(), key=lambda row: row["value"], reverse=True)
 
 

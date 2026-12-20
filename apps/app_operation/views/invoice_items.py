@@ -8,10 +8,15 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.conf import settings
+from django.db.models import Prefetch
 from django.shortcuts import render
 from django.views import View
 
-from apps.app_adjustment.models import InvoiceItemAdjustment, InvoiceItemAdjustmentLine
+from apps.app_adjustment.models import (
+    ExpenseLineAdjustment,
+    InvoiceItemAdjustment,
+    InvoiceItemAdjustmentLine,
+)
 from apps.app_base.logging_utils import logger
 from apps.app_operation.models import Operation
 from apps.app_operation.models.operation_type import OperationType
@@ -195,7 +200,17 @@ class OperationItemsFragmentView(View):
         if type(operation).has_invoice:
             items = operation.items.select_related("product_template")
         elif operation.operation_type == OperationType.EXPENSE:
-            expense_lines = operation.expense_lines.select_related("category")
+            expense_lines = (
+                operation.expense_lines.select_related("category").prefetch_related(
+                    Prefetch(
+                        "line_adjustments",
+                        queryset=ExpenseLineAdjustment.objects.select_related(
+                            "reversed_by", "reversal_of"
+                        ).order_by("-pk"),
+                        to_attr="line_adjustment_history",
+                    )
+                )
+            )
         logger.debug(
             f"Line rows fetched | items={len(items) if items else 0} | "
             f"expense_lines={len(expense_lines) if expense_lines else 0} | "

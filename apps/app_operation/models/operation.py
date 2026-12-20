@@ -1363,6 +1363,13 @@ class Operation(
         blockers = []
         if self.adjustments.exists():
             blockers.append(_("Cannot delete: the operation has accounting adjustments."))
+        if (
+            hasattr(self, "expense_line_adjustments")
+            and self.expense_line_adjustments.exists()
+        ):
+            blockers.append(
+                _("Cannot delete: the operation has expense line adjustments.")
+            )
         if self.item_adjustments.exists():
             blockers.append(
                 _("Cannot delete: the operation has invoice item adjustments.")

@@ -122,6 +122,7 @@ MODEL_ORDER = {
     ],
     "app_adjustment": [
         "Adjustment",
+        "ExpenseLineAdjustment",
         "InvoiceItemAdjustment",
         "InvoiceItemAdjustmentLine",
     ],

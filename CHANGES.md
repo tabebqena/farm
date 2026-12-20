@@ -15,6 +15,41 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — Expense line adjustments (`ExpenseLineAdjustment`) (2.18.0)
+
+### Added
+- **`ExpenseLineAdjustment`** (one row = one line change = one linked accounting
+  `Adjustment`) with `ADDED` / `EDITED` / `REMOVED` kinds:
+  - Add a line to an existing expense: creates a manual `ExpenseLine` and an
+    `EXPENSE_ITEM_CORRECTION_INCREASE` adjustment for its amount.
+  - Edit a line's effective amount: records the signed delta as an increase or
+    decrease adjustment; the line's base `amount` stays immutable.
+  - Remove a line: records a decrease adjustment to zero; the line row is kept
+    for history and restored on reversal.
+- **`ExpenseLine.effective_amount`** property (newest active line adjustment on
+  top of the immutable base amount; a reversed ADD leaves an added line at 0)
+  and `ExpenseLineAdjustment.apply_changes()` — an atomic multi-change service
+  sharing one `batch_number` (one adjustment per changed line) ready for a
+  future multi-line edit form.
+- **`AdjustmentType.EXPENSE_ITEM_CORRECTION_INCREASE/DECREASE`** (`EXP_ITEM_INC`
+  / `EXP_ITEM_DEC`), hidden from the manual adjustment form and treated as
+  reduction types for direction; reversal of the linked `Adjustment` delegates
+  to `ExpenseLineAdjustment.reverse()` and vice versa.
+- **Views + templates**: `expense_line_add`, `expense_line_edit`,
+  `expense_line_remove` (`ExpenseLineAddView` / `ExpenseLineEditView` /
+  `ExpenseLineRemoveView`), with forms in `app_operation/forms.py`; the expense
+  detail page shows effective line amounts and add/edit/remove actions.
+- **Reports**: expenses-by-category sums `effective_amount` and skips removed
+  lines. New model is registered in the admin, entity export scope, ledger
+  cache invalidation, and marked as an operation hard-delete veto.
+- **Spec**: `docs/operations/op_8_expense.md` v4 (§5.6 `adjust-lines` branches
+  VLA1–VLA14 / ELA1–ELA10, UI contract, branch catalog, coverage matrix, party
+  effect matrix) and `docs/features/adjustment.md`.
+- **Tests**: `apps/app_adjustment/tests/test_expense_line_adjustment.py` and
+  `apps/app_operation/tests/views/test_views_expense_line_adjustment.py`.
+
+---
+
 ## 2026-12-20 — Operation specs: §11 party effect matrix for every operation (2.17.0)
 
 ### Added

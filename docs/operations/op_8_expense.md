@@ -2,8 +2,8 @@
 
 **Epic:** 11.3 — Payable Operations
 **Type:** Multi-stage, partially payable, category-required
-**Actions:** `create`, `pay`, `adjust`, `reverse`
-**Contract status:** v3 (line-itemized) — the expense is created from one or more line items (a description, category and amount each); the operation amount is the sum of its lines and each line carries its own category. All branches recorded, business logic registered, test coverage mapped.
+**Actions:** `create`, `pay`, `adjust`, `adjust-lines`, `reverse`
+**Contract status:** v4 (line-itemized + line changes) — the expense is created from one or more line items (a description, category and amount each); the operation amount is the sum of its lines and each line carries its own category. After creation, lines can be added, have their effective amount changed, or be removed through `ExpenseLineAdjustment` (one line change → one linked `Adjustment`). All branches recorded, business logic registered, test coverage mapped.
 
 > **Primary source of contract.** This document is the authoritative contract for the **Expense** operation.
 > Every clause below names its implementing code (model → mixin → transaction → view) and its pinning test — as plain names, never links, so renames do not break the spec.
@@ -11,7 +11,7 @@
 > Other operations follow the same structure — see [`_OPERATION_SPEC_TEMPLATE.md`](_OPERATION_SPEC_TEMPLATE.md) and
 > [`op_1_cash_injection.md`](op_1_cash_injection.md) for a fully worked example.
 
-**Concept:** Records an obligation to pay for a service or product purchased from an unregistered (world) vendor. The expense is created from one or more **line items** (`ExpenseLine` — a description, a `FinancialCategory` and an amount each); the operation amount is the sum of its lines, so related low-amount expenses are recorded and paid as a single obligation. The destination is always the **World** entity and the issuance is **unguarded** — the project payables increase by the issuance amount, and only the individual payments are balance-guarded.
+**Concept:** Records an obligation to pay for a service or product purchased from an unregistered (world) vendor. The expense is created from one or more **line items** (`ExpenseLine` — a description, a `FinancialCategory` and an amount each); the operation amount is the sum of its lines, so related low-amount expenses are recorded and paid as a single obligation. After creation the line set can still change through **`ExpenseLineAdjustment`** (add a line, change a line's effective amount, remove a line): each change records its own line-level row linked 1:1 to an accounting `Adjustment`, so the immutable operation `amount` and the line's base `amount` stay untouched while `effective_amount`, payables and reports move through the adjustment. The destination is always the **World** entity and the issuance is **unguarded** — the project payables increase by the issuance amount, and only the individual payments are balance-guarded.
 
 ---
 
@@ -55,8 +55,10 @@ The tables below **register every file that implements this operation**. The spe
 | Concern | Implementing code |
 |---------|-------------------|
 | Proxy class + type-specific config + `clean_source`/`clean_destination` | |
-| Expense line model (`ExpenseLine`: description, category, amount; immutability; positivity) | `apps/app_operation/models/expense_line.py` |
-| Line formset (`ExpenseLineForm` / `ExpenseLineFormSet`) | `apps/app_operation/forms.py` |
+| Expense line model (`ExpenseLine`: description, category, amount; immutability; positivity; `effective_amount`) | `apps/app_operation/models/expense_line.py` |
+| Line formset (`ExpenseLineForm` / `ExpenseLineFormSet`) and line-change forms | `apps/app_operation/forms.py` |
+| Line-change document (`ExpenseLineAdjustment` / `ExpenseLineAdjustmentKind`; add / edit / remove; atomic batches) | `apps/app_adjustment/models.py` |
+| Expense line correction account types (`EXPENSE_ITEM_CORRECTION_INCREASE` / `EXPENSE_ITEM_CORRECTION_DECREASE`) | `apps/app_adjustment/models.py` |
 | Proxy registry / URL→class resolution | |
 | Shared `Operation` engine (`clean`, `save`, `create`, `reverse`, `resolve_request`, period assignment, category FK enforcement, reversable tx types) | |
 | Operation type enum | |
@@ -104,9 +106,13 @@ The tables below **register every file that implements this operation**. The spe
 | Category passed into `Operation.create()` | |
 | Standalone pay view | `record_transaction_payment` |
 | Adjust view (accounting adjustment for PURCHASE/SALE/EXPENSE) | `record_accounting_adjustment` |
+| Add/edit/remove line views (expense line adjustments) | `ExpenseLineAddView`, `ExpenseLineEditView`, `ExpenseLineRemoveView`, `expense_line_add`, `expense_line_edit`, `expense_line_remove` |
 | Reverse view (reason required) | `operation_reverse_view` |
-| Detail view (transactions + settlement + reversal button) | `operation_detail_view` |
+| Detail view (transactions + settlement + effective line amounts + reversal button) | `operation_detail_view` |
 | URL: `/<pk>/<op_type>/create` | |
+| URL: `/<pk>/expense/lines/add/` | |
+| URL: `/<pk>/expense/lines/<line_pk>/edit/` | |
+| URL: `/<pk>/expense/lines/<line_pk>/remove/` | |
 | URL: `payment/<pk>/create` (pay) | |
 | URL: `/<pk>/adjustment-create` (adjust) | |
 | URL: `/<pk>/detail/` | |
@@ -184,7 +190,7 @@ Entry points: model `ExpenseOperation.save()` (tests/admin — plain amount, no 
 | VC13a | Line amount positive | each line `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `ExpenseLine.clean()` (`AmountCleanMixin`) | `ExpenseLinesTest.test_line_amount_must_be_positive` · `test_line_model_amount_must_be_positive` |
 | VC13b | Line category required | each line has a category | form error | `"This field is required."` | `ExpenseLineForm.category` | `ExpenseLinesTest.test_line_category_required` |
 | VC13c | Line description required | each line has a description | form error | `"This field is required."` | `ExpenseLineForm.description` | `ExpenseLinesTest.test_line_description_required` |
-| VC13d | Line total == operation amount | `Σ line.amount == op.amount` | `ValidationError` | `"Expense lines total … does not match …"` | `ExpenseOperation._save_lines` | `ExpenseLinesTest.test_lines_total_must_match_operation_amount` |
+| VC13d | Line total == operation amount | `Σ line.amount == op.amount` at creation (afterwards `Σ line.effective_amount == op.effective_amount`) | `ValidationError` | `"Expense lines total … does not match …"` | `ExpenseOperation._save_lines` | `ExpenseLinesTest.test_lines_total_must_match_operation_amount` |
 | VC14 | Tx entity-type contract | `source.is_project` and `target.is_world` | `ValidationError` | `"Transaction type '…' has invalid entity types: …"` | `Transaction.create()` | implied by VC1/VC2 (model clean blocks first) |
 | VC15 | Tx operation-type allowed | document is `EXPENSE` | `ValidationError` | `"Transaction type '…' is not allowed for operation '…'."` | `Transaction.create()` | implied by VC1/VC2 |
 | VC16 | Source ≠ target | project ≠ world | always true | `"Source and target funds must be different."` | `Transaction.clean()` | structural (project ≠ world) |
@@ -289,7 +295,7 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 
 ### 5.5 Immutability
 
-`source`, `destination`, `amount` (and `period`) **cannot be changed after save** — enforced by `ImmutableMixin` via `_immutable_fields`. Each `ExpenseLine`'s `operation` and `amount` are likewise immutable (its `amount` feeds the operation's immutable `amount`); the line `description` and `category` remain editable.
+`source`, `destination`, `amount` **cannot be changed after save** — enforced by `ImmutableMixin` via `_immutable_fields`. Each `ExpenseLine`'s `operation` and `amount` are likewise immutable (its `amount` feeds the operation's immutable `amount`); the line `description` and `category` remain editable. The line's *effective* amount changes only through an `ExpenseLineAdjustment` (see §5.6); the base `amount` never changes.
 
 | Branch | Enforced by | Pinned by test |
 |--------|-------------|----------------|
@@ -298,6 +304,45 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | `amount` changed after save | `ImmutableMixin.save()` | `ExpenseCreateTest.test_amount_is_immutable_after_save` |
 | line `amount` changed after save | `ExpenseLine._immutable_fields` | `ExpenseLinesTest.test_line_amount_is_immutable_after_save` |
 | line `operation` changed after save | `ExpenseLine._immutable_fields` | `ExpenseLinesTest.test_line_operation_is_immutable_after_save` |
+| line-change row fields changed after save | `ExpenseLineAdjustment._immutable_fields` | `ExpenseLineAdjustmentModelTests.test_adjustment_row_is_immutable` |
+
+### 5.6 `adjust-lines` (add / edit amount / remove line)
+
+Entry points: model `ExpenseLineAdjustment.add_line()`, `.edit_amount()`, `.remove_line()`, or the atomic batch `.apply_changes()`; views `ExpenseLineAddView` (`expense_line_add`), `ExpenseLineEditView` (`expense_line_edit`), `ExpenseLineRemoveView` (`expense_line_remove`). Each change creates one `ExpenseLineAdjustment` row linked 1:1 to an accounting `Adjustment` of type `EXPENSE_ITEM_CORRECTION_INCREASE` or `EXPENSE_ITEM_CORRECTION_DECREASE` (transaction `EXPENSE_ADJUSTMENT_INCREASE` / `EXPENSE_ADJUSTMENT_DECREASE`). Rows in one `apply_changes()` call share a `batch_number` and roll back together. A removed line is never deleted: its row stays, and its `effective_amount` becomes zero. Reversing the linked `Adjustment` delegates to `ExpenseLineAdjustment.reverse()`, which reverses both records.
+
+#### 5.6.1 Validation branches
+
+| # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
+|---|--------|----------------|-----------------|--------------------|-------------|----------------|
+| VLA1 | Operation is an Expense | `operation_type == EXPENSE` | `ValidationError` | `"Expense line adjustments are only allowed on Expense operations."` | `ExpenseLineAdjustment._validate_operation` / `clean` | `ExpenseLineAdjustmentOperationsTests.test_guard_rejects_non_expense_and_reversed_operations` |
+| VLA2 | Operation not reversed / not a reversal | `not is_reversed and not is_reversal` | `ValidationError` | `"Cannot adjust the lines of a reversed or reversal operation."` | `ExpenseLineAdjustment._validate_operation` | `ExpenseLineAdjustmentOperationsTests.test_guard_rejects_non_expense_and_reversed_operations` |
+| VLA3 | At least one change | non-empty `changes` list | `ValidationError` | `"At least one expense line change is required."` | `ExpenseLineAdjustment.apply_changes` | `ExpenseLineAdjustmentOperationsTests.test_validation_guards_for_line_changes` |
+| VLA4 | Known action | action in {add, edit, remove} | `ValidationError` | `"Unknown expense line change action: …"` | `ExpenseLineAdjustment.apply_changes` | `ExpenseLineAdjustmentOperationsTests.test_validation_guards_for_line_changes` |
+| VLA5 | Line belongs to the operation | `expense_line.operation_id == operation.pk` | `ValidationError` | `"The expense line does not belong to this operation."` | `ExpenseLineAdjustment._validate_expense_line` / `clean` | `ExpenseLineAdjustmentOperationsTests.test_validation_guards_for_line_changes` |
+| VLA6 | Added line fields valid | non-empty description, project-linked active category, positive amount | `ValidationError` | required / linked-category / positive-amount messages | `ExpenseLineAdjustment._add_line` | `ExpenseLineAdjustmentOperationsTests.test_validation_guards_for_line_changes` |
+| VLA7 | Edited/removed line is active | `line.effective_amount > 0` | `ValidationError` | `"Cannot change the amount of a removed expense line."` / `"The expense line is already removed."` | `_edit_amount` / `_remove_line` | `ExpenseLineAdjustmentOperationsTests.test_validation_guards_for_line_changes` |
+| VLA8 | Amount actually changes | `new_amount > 0` and `new_amount != current` | `ValidationError` | `"The new amount must differ from the current amount."` | `_edit_amount` / `_clean_amount` | `ExpenseLineAdjustmentOperationsTests.test_validation_guards_for_line_changes` |
+| VLA9 | Row shape consistent with kind | `ADDED`: prev=0, delta=new; `EDITED`: prev/new>0, delta=new−prev≠0; `REMOVED`: prev>0, new=0, delta=−prev | `ValidationError` | kind-specific message | `ExpenseLineAdjustment.clean` | `ExpenseLineAdjustmentModelTests.test_clean_rejects_inconsistent_kind_amounts` |
+| VLA10 | Entry date floor / books lock | `date` on/after both parties' floor and after lock | `ValidationError` | entry-date floor/lock message | `ExpenseLineAdjustment.clean` + `Adjustment.clean` | implied by shared `validate_entry_dates` |
+| VLA11 | Officer staff + active | officer is staff and active | `ValidationError` | officer guards | `OfficerMixin` | shared mixin coverage |
+| VLA12 | Linked adjustment finalized once | `adjustment_id is None` | `ValidationError` | `"This expense line adjustment has already been finalized."` | `ExpenseLineAdjustment.finalize` | `ExpenseLineAdjustmentModelTests.test_finalize_rejects_double_finalize_and_zero_delta` |
+| VLA13 | Net delta non-zero | `delta != 0` | `ValidationError` | `"Net adjustment is zero — nothing to record."` | `ExpenseLineAdjustment.finalize` | `ExpenseLineAdjustmentModelTests.test_finalize_rejects_double_finalize_and_zero_delta` |
+| VLA14 | Reversed row was finalized | `adjustment_id is not None` | `ValidationError` | `"Cannot reverse an un-finalized expense line adjustment."` | `ExpenseLineAdjustment.reverse` | `ExpenseLineAdjustmentModelTests.test_reverse_unfinalized_row_raises` |
+
+#### 5.6.2 Success effects
+
+| # | Effect | Detail / invariant | Implemented by | Verified by |
+|---|--------|--------------------|----------------|-------------|
+| ELA1 | Added line created + row | new `ExpenseLine` (`origin=MANUAL`, own line batch), row `kind=ADDED`, delta `+amount` | `_add_line` | `ExpenseLineAdjustmentOperationsTests.test_add_line_creates_line_and_increase_adjustment` |
+| ELA2 | Edited amount recorded as delta | base line `amount` unchanged; row `kind=EDITED`, delta `new − previous` | `_edit_amount` | `ExpenseLineAdjustmentOperationsTests.test_edit_amount_records_signed_delta_without_mutating_base` |
+| ELA3 | Removed line zeroed, not deleted | row stays; effective amount 0; row `kind=REMOVED`, delta `−previous` | `_remove_line` | `ExpenseLineAdjustmentOperationsTests.test_remove_line_keeps_row_and_zeroes_effective_amount` |
+| ELA4 | Linked accounting Adjustment + tx | `EXPENSE_ITEM_CORRECTION_INCREASE/DECREASE` → `EXPENSE_ADJUSTMENT_INCREASE/DECREASE`, amount `|delta|` | `finalize` | `test_add_line_creates_line_and_increase_adjustment`, `test_edit_amount_records_signed_delta_without_mutating_base` |
+| ELA5 | Effective amount follows active rows | `ExpenseLine.effective_amount` = newest active row `new_amount`, else `amount` (0 for a line added by a reversed ADD) | `ExpenseLine.effective_amount` | `test_reverse_add_zeroes_added_line_and_restores_operation` |
+| ELA6 | Operation effective amount / payables follow | `op.effective_amount` = `op.amount ± active adjustments`; `Σ line.effective_amount == op.effective_amount` | `AdjustableMixin` | `test_apply_changes_batch_is_atomic_and_shares_batch_number` |
+| ELA7 | Batch atomic + shared number | all changes in one `apply_changes()` share one `batch_number`, roll back together | `apply_changes` | `test_apply_changes_batch_is_atomic_and_shares_batch_number`, `test_apply_changes_rolls_back_all_changes_on_failure` |
+| ELA8 | Reversal restores previous state | reversing the linked `Adjustment` reverses the row too; edit/remove reverts to prior effective amount, reversed ADD zeroes an added line | `ExpenseLineAdjustment.reverse` + `Adjustment.reverse` delegation | `test_reverse_edit_restores_previous_effective_amount`, `test_reverse_add_zeroes_added_line_and_restores_operation` |
+| ELA9 | Reports use effective amounts | expenses-by-category sums `line.effective_amount` and skips removed lines | `app_report.reporting._expenses_by_category` | `ExpenseLineAdjustmentOperationsTests.test_expense_category_report_uses_effective_amounts` |
+| ELA10 | Detail UI offers actions | detail shows effective amounts and add/edit/remove links for writers; removed lines show REMOVED | `expense_lines.html`, line views | `ExpenseLineAdjustmentViewTests` |
 
 ---
 
@@ -328,11 +373,12 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | Destination selection | the single **World** entity (`_dest_role="world"`, auto) — no secondary-entity field |
 | Lines | **required** formset (`ExpenseLineFormSet`, prefix `lines`): one row per expense with a description, a **category** dropdown of the project's linked (active) categories and an amount; at least one row (VC13). The dropdown is ordered alphabetically by name and filters as you type in the browser (`static/js/searchable-select.js`) |
 | Amount | computed as the sum of the submitted line amounts (no raw amount input; the field is read-only) and validated > 0 at model; `Σ lines == amount` re-verified at model (VC13d) |
+| Change lines | `GET/POST <pk>/expense/lines/add/` → `ExpenseLineAddView`; `GET/POST <pk>/expense/lines/<line_pk>/edit/` → `ExpenseLineEditView` (new amount); `GET/POST <pk>/expense/lines/<line_pk>/remove/` → `ExpenseLineRemoveView` (confirmation). Each records an `ExpenseLineAdjustment` + linked accounting `Adjustment` (see §5.6) |
 | POST parsing | `OperationDataValidator` — date format, description, `amount_paid` (no operation-level category) |
 | Pay | `POST payment/<pk>/create` → `record_transaction_payment` — partial or full payment; per-payment balance guard |
 | Adjust | `POST <pk>/adjustment-create` → `record_accounting_adjustment` — accounting adjustment (increase/decrease) |
 | List entry | "Expense Issuance" link (points at `expense_create_view`) |
-| Detail | `operation_detail_view` — shows the expense lines table (description, category, amount), transactions, settlement (paid/remaining), pay + reversal actions |
+| Detail | `operation_detail_view` — shows the expense lines table with **effective amounts** (description, category, amount), add/edit/remove links for writers (hidden when reversed), transactions, settlement (paid/remaining), pay + reversal actions |
 | Reverse | `operation_reverse_view` — `POST` requires `reversal_reason`; guards already-reversed / is-reversal (VR1/VR2) |
 
 ---
@@ -350,6 +396,10 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 **adjust — validation:** VA1 op adjustable · VA2 general types need reason · VA3 amount>0 · VA4 officer staff+active · VA5 not reversed / not a reversal · VA6 immutability
 
 **adjust — effects:** SA1 adjustment tx · SA2 direction per type · SA3 effective_amount delta · SA4 payables follow adjustment
+
+**adjust-lines — validation:** VLA1 expense op · VLA2 not reversed/reversal · VLA3 ≥1 change · VLA4 known action · VLA5 line belongs to op · VLA6 added line fields valid · VLA7 edited/removed line active · VLA8 amount actually changes · VLA9 row shape matches kind · VLA10 entry date floor/lock · VLA11 officer staff+active · VLA12 finalized once · VLA13 net delta non-zero · VLA14 reversed row finalized
+
+**adjust-lines — effects:** ELA1 added line + row · ELA2 edited amount delta · ELA3 removed line zeroed not deleted · ELA4 linked Adjustment + tx · ELA5 effective amount follows active rows · ELA6 operation effective amount/payables + Σ invariant · ELA7 batch atomic + shared number · ELA8 reversal restores state · ELA9 reports use effective amounts · ELA10 detail UI actions
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no payments · VR4 no non-reversed adjustments · VR5 reason required (view)
 
@@ -416,6 +466,20 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | Adjust direction | `AdjustmentDirectionTest` | SA2 |
 | Effective amount | `AdjustmentEffectiveAmountTest.test_single_decrease_reduces_effective_amount` · `test_single_increase_raises_effective_amount` · `test_mixed_adjustments_combine_correctly` · `test_reversed_adjustment_excluded_from_effective_amount` | SA3 |
 | Adjust immutability | `AdjustmentImmutabilityTest.test_operation_is_immutable_after_save` · `test_type_is_immutable_after_save` · `test_amount_is_immutable_after_save` | VA6 |
+| Line-change types | `ExpenseLineAdjustmentModelTests.test_adjustment_type_helpers_include_expense_line_corrections` | VLA1, ELA4 |
+| Line-change row shape | `ExpenseLineAdjustmentModelTests.test_clean_rejects_inconsistent_kind_amounts` | VLA9 |
+| Line-change finalize | `ExpenseLineAdjustmentModelTests.test_finalize_rejects_double_finalize_and_zero_delta` | VLA12, VLA13 |
+| Line-change reverse guard | `ExpenseLineAdjustmentModelTests.test_reverse_unfinalized_row_raises` | VLA14 |
+| Line-change immutability | `ExpenseLineAdjustmentModelTests.test_adjustment_row_is_immutable` | §5.5 |
+| Add line | `ExpenseLineAdjustmentOperationsTests.test_add_line_creates_line_and_increase_adjustment` | VLA1, ELA1, ELA4, ELA6 |
+| Edit amount | `ExpenseLineAdjustmentOperationsTests.test_edit_amount_records_signed_delta_without_mutating_base` | VLA8, ELA2, ELA4 |
+| Remove line | `ExpenseLineAdjustmentOperationsTests.test_remove_line_keeps_row_and_zeroes_effective_amount` | ELA3 |
+| Reverse edit | `ExpenseLineAdjustmentOperationsTests.test_reverse_edit_restores_previous_effective_amount` | ELA8 |
+| Reverse add | `ExpenseLineAdjustmentOperationsTests.test_reverse_add_zeroes_added_line_and_restores_operation` | ELA5, ELA8 |
+| Multi-line batch | `ExpenseLineAdjustmentOperationsTests.test_apply_changes_batch_is_atomic_and_shares_batch_number` · `test_apply_changes_rolls_back_all_changes_on_failure` | VLA3, VLA4, ELA6, ELA7 |
+| Line-change guards | `ExpenseLineAdjustmentOperationsTests.test_guard_rejects_non_expense_and_reversed_operations` · `test_validation_guards_for_line_changes` | VLA1, VLA2, VLA5, VLA6, VLA7, VLA8 |
+| Expense report by category | `ExpenseLineAdjustmentOperationsTests.test_expense_category_report_uses_effective_amounts` | ELA9 |
+| Line-change views | `ExpenseLineAdjustmentViewTests` (add/edit/remove get+post, guards, detail links, items fragment) | ELA10 |
 
 ---
 
@@ -440,7 +504,9 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | `payment-reverse` (individual `EXPENSE_PAYMENT`) | Project | restored | restored | — | — | counter-`EXPENSE_PAYMENT` |
 | `adjust` (increase) | Project | — | ▲ adjustment amount | — | — | `EXPENSE_ADJUSTMENT_INCREASE` (non-cash, project → world) |
 | `adjust` (decrease) | Project | — | ▼ adjustment amount | — | — | `EXPENSE_ADJUSTMENT_DECREASE` (non-cash, world → project) |
-| `adjustment-reverse` | Project | — | restored | — | — | counter of the adjustment tx |
+| `adjust-lines` (add line / raise amount) | Project | — | ▲ delta | — | — | linked `EXPENSE_ADJUSTMENT_INCREASE` (non-cash, project → world) |
+| `adjust-lines` (remove line / lower amount) | Project | — | ▼ delta | — | — | linked `EXPENSE_ADJUSTMENT_DECREASE` (non-cash, world → project) |
+| `adjustment-reverse` (incl. line-change reverse) | Project | — | restored | — | — | counter of the adjustment tx |
 | `reverse` (operation level) | Project | — | restored | — | — | counter-`EXPENSE_ISSUANCE` only; blocked while active payments or adjustments exist |
 
-Expense has no item movements, item adjustments, or write-offs. Operation reversal leaves cash untouched because payments must already be absent/reversed.
+Expense has no item movements, invoice item adjustments, or write-offs; expense-line changes (`ExpenseLineAdjustment`) record an ordinary accounting adjustment (increase/decrease) so their party effect is the same as `adjust`. Operation reversal leaves cash untouched because payments must already be absent/reversed.

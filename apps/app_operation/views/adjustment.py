@@ -411,9 +411,10 @@ class ReverseAdjustmentView(View):
                 ),
                 success_message=lambda request, obj, reason: (
                     _(
-                        "Adjustment and its linked invoice item adjustment reversed successfully."
+                        "Adjustment and its linked line adjustment reversed successfully."
                     )
                     if getattr(obj, "item_adjustment", None) is not None
+                    or getattr(obj, "expense_line_adjustment", None) is not None
                     else _("Adjustment reversed successfully.")
                 ),
                 error_message=lambda error: _("Reversal failed: {}").format(str(error)),

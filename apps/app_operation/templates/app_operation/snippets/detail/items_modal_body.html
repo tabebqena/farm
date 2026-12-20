@@ -58,10 +58,16 @@
           </thead>
           <tbody>
             {% for line in expense_lines %}
-              <tr>
-                <td class="fw-semibold text-break">{{ line.description }}</td>
+              <tr class="{% if line.effective_amount == 0 %}opacity-75{% endif %}">
+                <td class="fw-semibold text-break {% if line.effective_amount == 0 %}text-decoration-line-through text-muted{% endif %}">{{ line.description }}</td>
                 <td><span class="badge bg-secondary bg-opacity-10 text-secondary small">{{ line.category.name }}</span></td>
-                <td class="text-end fw-bold font-monospace text-danger">-{{ line.amount|money }}</td>
+                <td class="text-end fw-bold font-monospace text-danger">
+                  {% if line.effective_amount == 0 %}
+                    <span class="badge bg-danger bg-opacity-10 text-danger small">{% trans 'REMOVED' %}</span>
+                  {% else %}
+                    -{{ line.effective_amount|money }}
+                  {% endif %}
+                </td>
               </tr>
             {% endfor %}
           </tbody>
@@ -69,7 +75,7 @@
       </div>
       <div class="d-flex justify-content-end fw-bold py-2 px-3 border-top bg-light">
         <span class="me-3">{% trans 'Total' %}</span>
-        <span>{{ operation.amount|money }}</span>
+        <span>{{ operation.effective_amount|money }}</span>
       </div>
     {% else %}
       <p class="text-muted text-center py-3 mb-0">{% trans 'No expense lines.' %}</p>

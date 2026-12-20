@@ -33,6 +33,7 @@ SCOPED_MODEL_LABELS = (
     "app_operation.OperationAttachment",
     "app_transaction.Transaction",
     "app_adjustment.Adjustment",
+    "app_adjustment.ExpenseLineAdjustment",
     "app_adjustment.InvoiceItemAdjustment",
     "app_adjustment.InvoiceItemAdjustmentLine",
     "app_inventory.ProductTemplate",
@@ -89,6 +90,7 @@ def build_entity_scope(entity_id: int) -> EntityScope:
     # Local imports keep app-registry loading lazy and avoid circular imports.
     from apps.app_adjustment.models import (
         Adjustment,
+        ExpenseLineAdjustment,
         InvoiceItemAdjustment,
         InvoiceItemAdjustmentLine,
     )
@@ -212,6 +214,22 @@ def build_entity_scope(entity_id: int) -> EntityScope:
         ids,
         "app_adjustment.InvoiceItemAdjustmentLine",
         item_adj_line_ids,
+    )
+
+    expense_line_adj_rows = list(
+        ExpenseLineAdjustment.objects.filter(operation_id__in=op_ids).values(
+            "pk", "officer_id"
+        )
+    )
+    _add_all(
+        ids,
+        "app_adjustment.ExpenseLineAdjustment",
+        [r["pk"] for r in expense_line_adj_rows],
+    )
+    _add_all(
+        ids,
+        "app_base.User",
+        [r["officer_id"] for r in expense_line_adj_rows],
     )
 
     settlement_rows = list(
