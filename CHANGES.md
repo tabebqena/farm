@@ -15,6 +15,26 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — Inventory follows effective item quantity (2.22.0)
+
+### Changed
+- **Item quantity adjustments now flow into inventory.** Movement caps,
+  movement-form `max_allowed`, deferred-movement remaining quantity and
+  `stock.pending_items` read `InvoiceItem.adjusted_quantity` instead of the
+  original `quantity`. Increasing a line (e.g. 10 → 12 calves) creates a
+  receivable obligation for the extra 2 heads and allows receiving them;
+  decreasing before receipt caps movements at the new quantity.
+- **INDIVIDUAL deferred purchase receipt** reuses obligated-only linked
+  products first and lazy-creates a new tagged `Product` per extra head, never
+  attaching another inbound line to an already-received animal.
+- Specs updated: `op_9_purchase.md`, `op_10_sale.md`, `docs/features/stock.md`
+  and `docs/features/adjustment.md`.
+- Added the missing Arabic translations for the transaction reversal-policy
+  messages, and updated a stale grace-delete test to use the internal
+  document-reversal path.
+
+---
+
 ## 2026-12-20 — Single reversal policy and stock-event type cleanup (2.21.0)
 
 ### Changed

@@ -214,7 +214,15 @@ falls back to its nominal `quantity`, so a pre-receipt valuation still counts.
 | `capital_delta(product, as_of)` | quantity-scaled signed capital mark | reversed operations and disposed quantity |
 | `portfolio(entity, as_of)` | one row per product with `quantity > 0` | zero/negative-presence products |
 | `inventory_value(entity, as_of)` | `Σ stock_value(...)` across owned products | — |
-| `pending_items(entity, as_of)` | items where moved ≠ issued (`pending_qty` > 0 inbound, < 0 outbound) | items fully moved |
+| `pending_items(entity, as_of)` | items where moved ≠ issued (`pending_qty` > 0 inbound, < 0 outbound); issued uses the item's effective `adjusted_quantity` as of the date | items fully moved |
+
+> **Effective quantity.** `pending_items`, `build_movement_json`, the over-delivery
+> guard and deferred-movement remaining quantity all read
+> `InvoiceItem.adjusted_quantity` (latest active, non-mirror
+> `InvoiceItemAdjustment.new_quantity`, else original `quantity`), so a quantity
+> increase creates additional pending obligations and a decrease caps movements.
+> On deferred INDIVIDUAL PURCHASE receipt, obligated-only linked products are
+> reused first; remaining heads get new tagged `Product` rows via lazy creation.
 
 **Example invariant:** 100 kg @ $2 received, then 30 kg consumed → `movement_state == {"quantity": 70.00, "value": 140.00}` ([`test_stock.py`](../../../apps/app_inventory/tests/test_stock.py:109)).
 
@@ -233,7 +241,7 @@ Entry points: movement form [`create_purchase_movement`](../../../apps/app_inven
 | RC1 | Officer staff | `request.user.is_staff` | redirect + message | `"You must be an officer to create inventory movements."` | [`_create_inventory_movement`](../../../apps/app_inventory/views.py:672) | [`test_non_staff_cannot_create_movement`](../../../apps/app_inventory/tests/test_inventory_movement.py:183) |
 | RC2 | Operation type is PURCHASE | `operation.operation_type == expected_type` | redirect + message | `"Inventory movements for this operation must use the PURCHASE flow."` | [`_create_inventory_movement`](../../../apps/app_inventory/views.py:687) | [`test_sale_movement_rejects_operation_mismatch`](../../../apps/app_inventory/tests/test_inventory_movement.py:686) |
 | RC3 | Movement date writable for both operation parties | `date` on/after both parties' entry floors and > their `locked_through` | `ValidationError` | entry-date floor/lock message | `InventoryMovementLine.clean` | `DownstreamEntryDateGuardTest.test_movement_rejected_in_locked_zone` |
-| RC4 | Over-delivery guard | `already_moved + qty ≤ invoice_item.quantity` | `ValidationError` | `"Total moved quantity … would exceed the invoice item quantity."` | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1131) | [`test_quantity_exceeds_invoice_item`](../../../apps/app_inventory/tests/test_inventory_movement.py:245) |
+| RC4 | Over-delivery guard | `already_moved + qty ≤ invoice_item.adjusted_quantity` | `ValidationError` | `"Total moved quantity … would exceed the invoice item quantity."` | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1131) | [`test_quantity_exceeds_invoice_item`](../../../apps/app_inventory/tests/test_inventory_movement.py:245) · `test_increase_after_full_receipt_allows_extra_heads` · `test_decrease_before_receipt_caps_movements` |
 | RC5 | Unit consistency | `quantity % minimum_quantity == 0` | `ValidationError` | `"Quantity … must be a multiple of the minimum increment …"` | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1167) | [`test_movement_rejects_quantity_not_multiple_of_minimum`](../../../apps/app_inventory/tests/test_inventory_movement.py:546) |
 | RC6 | Item belongs to the operation | `invoice_item.operation == operation` | `ValidationError` | `"Invoice item does not belong to this operation."` | [`InventoryMovementLine.clean`](../../../apps/app_inventory/models.py:1103) | [`test_movement_rejects_invoice_item_from_other_operation`](../../../apps/app_inventory/tests/test_inventory_movement.py:907) |
 | RC7 | Availability on receive | inbound receipts are **not** availability-gated | never fails | — | `_outbound_owner_entity()` returns `None` for inbound | — |

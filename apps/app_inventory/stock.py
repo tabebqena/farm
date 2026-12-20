@@ -462,15 +462,38 @@ def pending_items(entity=None, as_of=None):
     One query: issued and moved quantities are annotated in SQL, so the cost
     does not grow with the number of items or movement lines.
     """
-    from django.db.models import Case, DecimalField, F, Subquery, Value, When
+    from django.db.models import Case, DecimalField, F, OuterRef, Subquery, Value, When
     from django.db.models.functions import Coalesce
 
+    from apps.app_adjustment.models import InvoiceItemAdjustment
     from apps.app_inventory.models import InvoiceItem
 
     qty_field = DecimalField(max_digits=14, decimal_places=QUANTITY_PLACES)
+    adjustment_filter = {
+        "invoice_item": OuterRef("pk"),
+        "reversed_by__isnull": True,
+        "reversal_of__isnull": True,
+        "new_quantity__isnull": False,
+    }
+    if as_of is not None:
+        adjustment_filter["date__lte"] = as_of
+    latest_adjusted_quantity = Subquery(
+        InvoiceItemAdjustment.objects.filter(**adjustment_filter)
+        .order_by("-pk")
+        .values("new_quantity")[:1],
+        output_field=qty_field,
+    )
+    effective_quantity = Coalesce(
+        latest_adjusted_quantity,
+        F("quantity"),
+        output_field=qty_field,
+    )
     issued_qty = Case(
-        When(operation__operation_type__in=_INBOUND_TYPES, then=F("quantity")),
-        default=-F("quantity"),
+        When(
+            operation__operation_type__in=_INBOUND_TYPES,
+            then=F("effective_quantity"),
+        ),
+        default=-F("effective_quantity"),
         output_field=qty_field,
     )
 
@@ -485,7 +508,8 @@ def pending_items(entity=None, as_of=None):
         qs = qs.filter(operation__date__lte=as_of)
 
     qs = (
-        qs.annotate(
+        qs.annotate(effective_quantity=effective_quantity)
+        .annotate(
             issued_qty=issued_qty,
             moved_qty=Coalesce(
                 Subquery(
@@ -504,6 +528,7 @@ def pending_items(entity=None, as_of=None):
         {
             "id": item.pk,
             "quantity": item.quantity,
+            "adjusted_quantity": item.effective_quantity,
             "issued_qty": item.issued_qty,
             "moved_qty": item.moved_qty,
             "pending_qty": item.pending_qty,

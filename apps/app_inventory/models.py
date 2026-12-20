@@ -723,10 +723,11 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         data = {}
         for item in items:
             already_moved = item.already_moved or Decimal("0.00")
+            effective_qty = item.adjusted_quantity
             data[item.pk] = {
-                "quantity": float(item.quantity),
+                "quantity": float(effective_qty),
                 "already_moved": float(already_moved),
-                "max_allowed": float(item.quantity - already_moved),
+                "max_allowed": float(max(effective_qty - already_moved, Decimal("0"))),
             }
         return json.dumps(data)
 
@@ -739,10 +740,12 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
 
         Branches on the template's tracking mode:
 
-        - **INDIVIDUAL** → one qty-1 line per existing ``Product`` (up to
-          ``qty_to_move``); if no products are materialised yet (deferred
-          receipt of an ordered purchase), one line per head is created and
-          each line lazy-creates its own tagged ``Product``.
+        - **INDIVIDUAL** → one qty-1 line per head. For a PURCHASE receipt,
+          obligated-only products (linked but never moved) are reused first;
+          any remaining heads get a line with ``product=None`` so each line
+          lazy-creates its own new tagged ``Product``. Existing already-moved
+          products are never reused for a new inbound receipt. Other
+          operations move the existing linked products.
         - **COMMODITY** → a single line with the full quantity (bulk).
 
         All created lines share *group_key* so the UI can group them. Assumes
@@ -759,10 +762,46 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         created_count = 0
 
         if template.tracking_mode == ProductTemplate.TrackingMode.INDIVIDUAL:
-            if products:
-                # One line per existing product
+            heads_to_move = max(int(qty_to_move), 1)
+            if operation.operation_type == OperationType.PURCHASE:
+                # Inbound receipt: reuse products that have never been moved
+                # (obligated-only), then materialise a new Product per extra
+                # head. Never attach another inbound line to an already-moved
+                # animal (e.g. after a quantity-increase item adjustment).
+                reusable = [
+                    product for product in products if product.is_obligated_only
+                ][:heads_to_move]
+                for product in reusable:
+                    InventoryMovementLine.objects.create(
+                        operation=operation,
+                        invoice_item=self,
+                        product=product,
+                        quantity=Decimal("1.00"),
+                        date=date,
+                        officer=officer,
+                        notes=notes,
+                        group_key=group_key,
+                        origin=origin,
+                    )
+                    created_count += 1
+                for _head_idx in range(max(heads_to_move - created_count, 0)):
+                    line = InventoryMovementLine(
+                        operation=operation,
+                        invoice_item=self,
+                        product=None,  # lazy-created by save()
+                        quantity=Decimal("1.00"),
+                        date=date,
+                        officer=officer,
+                        notes=notes,
+                        group_key=group_key,
+                        origin=origin,
+                    )
+                    line.save()
+                    created_count += 1
+            elif products:
+                # Outbound/other operations move the existing linked products.
                 for product in products:
-                    if created_count >= int(qty_to_move):
+                    if created_count >= heads_to_move:
                         break
                     InventoryMovementLine.objects.create(
                         operation=operation,
@@ -777,10 +816,9 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
                     )
                     created_count += 1
             else:
-                # No products materialised yet (deferred receipt of an ordered
-                # purchase) — create one line per head; each line lazy-creates
-                # its own tagged Product (INDIVIDUAL).
-                for head_idx in range(max(int(qty_to_move), 1)):
+                # No products materialised yet — create one line per head; each
+                # line lazy-creates its own tagged Product (INDIVIDUAL).
+                for _head_idx in range(max(heads_to_move, 1)):
                     line = InventoryMovementLine(
                         operation=operation,
                         invoice_item=self,
@@ -1519,7 +1557,8 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                     "total"
                 ]
             ) or Decimal("0")
-            if already_moved + self.quantity > self.invoice_item.quantity:
+            effective_qty = self.invoice_item.adjusted_quantity
+            if already_moved + self.quantity > effective_qty:
                 raise ValidationError(
                     _(
                         "Total moved quantity (%(moved)s) would exceed the invoice "
@@ -1527,7 +1566,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                     )
                     % {
                         "moved": already_moved + self.quantity,
-                        "max": self.invoice_item.quantity,
+                        "max": effective_qty,
                     }
                 )
 

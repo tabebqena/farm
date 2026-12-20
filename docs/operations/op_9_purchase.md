@@ -296,7 +296,7 @@ Receiving goods into project inventory — from the wizard (step 4), later from 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | VM1 | Operation not reversed; movements enabled | `creates_assets=True`; no active reversal | `ValidationError` | — | `Operation.reverse()` + stock layer | covered by inventory suite (`PurchaseReversalAfterMovementsTest.test_reversal_blocked_while_movement_active`) |
-| VM2 | Qty ≤ item remaining qty | `received_qty ≤ adjusted_quantity − moved` | `ValidationError` | — | `pending_items` / `active_lines_for_item` | `InventoryMovementCreationTest.test_quantity_exceeds_invoice_item` |
+| VM2 | Qty ≤ item remaining qty | `received_qty ≤ adjusted_quantity − moved` (item-adjustment effective quantity) | `ValidationError` | `"Total moved quantity … would exceed the invoice item quantity."` | `InventoryMovementLine._validate_over_delivery` / `pending_items` / `build_movement_json` | `InventoryMovementCreationTest.test_quantity_exceeds_invoice_item` · `PurchaseQuantityIncreaseInventoryTest.test_increase_after_full_receipt_allows_extra_heads` · `PurchaseQuantityDecreaseBeforeReceiptTest.test_decrease_before_receipt_caps_movements` |
 | VM3 | Product allowed + officer valid | product active/obligated; officer staff + active | `ValidationError` | — | `InventoryMovementLine.save()` | `InventoryMovementCreationTest.test_non_staff_cannot_create_movement` |
 
 #### 5.4.2 Success effects
@@ -306,12 +306,14 @@ Receiving goods into project inventory — from the wizard (step 4), later from 
 | SM1 | Movement lines + ledger | `PURCHASE_MOVEMENT` ledger; `InventoryMovementLine` records | `create_from_session` | `InventoryMovementCreationTest.test_create_inventory_movement_purchase` · `PurchaseCreateFromSessionTest.test_create_from_session_ledger_entries_created` |
 | SM2 | INDIVIDUAL → one line per head | moving 10 animals creates 10 lines of qty 1 (one tagged Product each) | `create_from_session` | `InventoryMovementCreationTest.test_purchase_movement_creates_new_product_per_animal` · `test_purchase_lazy_product_belongs_to_project` |
 | SM3 | COMMODITY → one line with full qty | moving 10 kg of corn creates one line qty 10 | `create_from_session` | `InventoryMovementModelContractTest.test_purchase_commodity_receives_single_line_full_qty` |
-| SM4 | Lazy product creation; remaining ↓ | products created by movement line `save()`; item remaining qty ↓ | `InventoryMovementLine.save()` | `InventoryMovementCreationTest.test_purchase_lazy_product_belongs_to_project` · `StockPendingItemsTest.test_no_pending_for_received_purchase` |
+| SM4 | Lazy product creation; remaining ↓ | products created by movement line `save()`; item remaining qty ↓. On deferred INDIVIDUAL receipt, obligated-only linked products are reused first and any extra heads get new tagged Products (never another inbound line on an already-received animal) | `InventoryMovementLine.save()` / `InvoiceItem.create_movements` | `InventoryMovementCreationTest.test_purchase_lazy_product_belongs_to_project` · `StockPendingItemsTest.test_no_pending_for_received_purchase` · `PurchaseDeferredProductAllocationTest.test_reuses_obligated_only_then_creates_new_products` |
 | SM5 | Movement reversible | reversed lines excluded from active stock | `active_lines_for_item` | `MovementActionViewsTest.test_reverse_movement_line_success` · `test_batch_reverse_success` |
 
 ### 5.5 `adjust items`
 
 Invoice-item correction (qty / unit price) via `record_item_adjustment`. This is the sanctioned way to change the purchase issuance amount. Each changed item creates **one** `InvoiceItemAdjustment` row linked 1:1 to an accounting `Adjustment`; a submit changing several items creates one row/Adjustment/transaction per item, shares one `batch_number`, and is atomic (any invalid item rolls the whole submit back). Only existing invoice items can be adjusted.
+
+**Inventory uses the effective quantity.** The adjustment itself is purely financial and never creates or removes stock; instead all inventory caps and pending obligations read `InvoiceItem.adjusted_quantity`: `InventoryMovementLine._validate_over_delivery`, `InvoiceItem.build_movement_json`, deferred-movement remaining quantity and `stock.pending_items`. Increasing the quantity therefore creates a receivable obligation for the extra heads — they are received via movement lines (INDIVIDUAL deferred receipt reuses obligated-only products first and mints a new tagged `Product` per extra head). Decreasing caps receipts at the new quantity; reducing below already-moved quantity remains blocked by VA3.
 
 #### 5.5.1 Validation branches
 

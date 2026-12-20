@@ -51,6 +51,12 @@ removal). Each row links 1:1 to an accounting `Adjustment`
 - Reversing the linked `Adjustment` delegates to
   `InvoiceItemAdjustment.reverse()` (and vice versa), restoring the previous
   effective values.
+- Inventory treats `adjusted_quantity` as the effective contract quantity:
+  movement caps, movement-form `max_allowed`, deferred-movement remaining and
+  `pending_items` all follow it. An adjustment itself is purely financial — it
+  never creates or removes stock; extra quantity is received/dispatched via
+  movement lines (INDIVIDUAL purchases mint new tagged `Product` rows for extra
+  heads).
 
 ---
 

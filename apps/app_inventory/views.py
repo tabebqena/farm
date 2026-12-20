@@ -1200,7 +1200,7 @@ class RegisterDeferredMovementsView(View):
                 "total"
             ]
         ) or Decimal("0.00")
-        return invoice_item.quantity - already_moved
+        return max(invoice_item.adjusted_quantity - already_moved, Decimal("0.00"))
 
     def _register_deferred_post(self, request, operation, form):
         """Handle a valid deferred-movement POST (remaining-qty guard, atomic

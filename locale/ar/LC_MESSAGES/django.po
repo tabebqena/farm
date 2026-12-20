@@ -9766,3 +9766,27 @@ msgstr "نسخة أساسية كاملة حتى"
 
 msgid "last source name"
 msgstr "اسم آخر مصدر"
+
+msgid ""
+"This transaction belongs to an adjustment and cannot be reversed "
+"individually. Reverse the adjustment (or its parent operation) instead."
+msgstr ""
+"هذه المعاملة تخص تسوية ولا يمكن عكسها بشكل فردي. اعكس التسوية (أو العملية "
+"الأصلية) بدلاً من ذلك."
+
+msgid ""
+"This transaction belongs to a bad-debt write-off and cannot be reversed "
+"individually. Reverse the write-off instead."
+msgstr ""
+"هذه المعاملة تخص شطب دين معدوم ولا يمكن عكسها بشكل فردي. اعكس الشطب بدلاً "
+"من ذلك."
+
+msgid ""
+"This transaction was created with its operation and cannot be reversed "
+"individually. Reverse the entire operation instead."
+msgstr ""
+"تم إنشاء هذه المعاملة مع عمليتها ولا يمكن عكسها بشكل فردي. اعكس العملية "
+"بالكامل بدلاً من ذلك."
+
+msgid "This transaction cannot be reversed individually."
+msgstr "لا يمكن عكس هذه المعاملة بشكل فردي."

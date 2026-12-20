@@ -275,7 +275,7 @@ Dispatching sold goods out of the selling project — from the wizard (invoice s
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | VM1 | Operation not reversed; movements enabled | `can_create_movement=True`; no active reversal | `ValidationError` | — | `Operation.reverse()` + stock layer | covered by inventory suite (`SaleReversalTest.test_reversal_blocked_when_collection_exists` guard family) |
-| VM2 | Qty ≤ item remaining qty | `moved_qty ≤ adjusted_quantity − moved` | `ValidationError` | — | `active_lines_for_item` | `InventoryMovementCreationTest.test_quantity_exceeds_invoice_item` |
+| VM2 | Qty ≤ item remaining qty | `qty ≤ adjusted_quantity − moved` (item-adjustment effective quantity) | `ValidationError` | `"Total moved quantity … would exceed the invoice item quantity."` | `InventoryMovementLine._validate_over_delivery` / `build_movement_json` / `pending_items` | `InventoryMovementCreationTest.test_quantity_exceeds_invoice_item` · `SaleQuantityAdjustmentInventoryTest.test_sale_increase_allows_extra_dispatch` |
 | VM3 | Product allowed + officer valid | product active/obligated; officer staff + active | `ValidationError` | — | `InventoryMovementLine.save()` | `InventoryMovementCreationTest.test_non_staff_cannot_create_movement` |
 | VM4 | Inventory ownership | moved product must belong to the selling project | `ValidationError` | `"Selected product not found or does not belong to this project."` | `create_from_session` | `SaleCreateFromSessionStockTest.test_sale_rejects_product_not_owned_by_project` · `InventoryMovementCreationTest.test_sale_movement_rejects_product_owned_by_another_entity` · `test_sale_movement_rejects_product_without_owner` · `test_sale_movement_accepts_product_owned_by_selling_project` |
 | VM5 | Availability | for a physically-present (received) product, qty must not exceed on-hand | `ValidationError` | `"Insufficient stock: … only %(avail)s available …"` | `movement_state` via `create_from_session` | `InventoryMovementCreationTest.test_sale_movement_rejects_qty_beyond_on_hand` · `SaleCreateFromSessionStockTest.test_sale_over_sell_rejected_atomically` |
@@ -313,6 +313,12 @@ Invoice-item correction (qty / unit price) via `record_item_adjustment`. This is
 > is read from the same `active_lines_for_item()` helper used by `Operation.get_items_data`,
 > so the guard matches the detail page's "moved" figure. To lower the quantity below moved,
 > reverse the movements first, then adjust. Applies to PURCHASE and SALE alike.
+>
+> **Inventory follows `adjusted_quantity`:** movement caps and pending obligations
+> (`InventoryMovementLine._validate_over_delivery`, `InvoiceItem.build_movement_json`,
+> deferred-movement remaining quantity, `stock.pending_items`) all read the effective
+> quantity. Increasing the quantity creates an additional receivable/dispatch obligation
+> that is satisfied by later movement lines; decreasing caps movement at the new quantity.
 
 #### 5.5.2 Success effects
 

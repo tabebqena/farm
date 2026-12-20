@@ -84,7 +84,9 @@ class OperationRestrictedDeleteTests(TestCase):
         issuance = op.get_all_transactions().get(
             type=op._issuance_transaction_type
         )
-        issuance.reverse(officer=self.officer)
+        # Document-reversal internal path (individual reversal of issuance
+        # transactions is blocked by the 2.21.0 reversal policy).
+        issuance._reverse_from_document(officer=self.officer)
         # The operation itself is not reversed (only its transaction is), so
         # the grace path may still run; mirror + original go together.
         self.assertEqual(op.get_all_transactions().count(), 3)
