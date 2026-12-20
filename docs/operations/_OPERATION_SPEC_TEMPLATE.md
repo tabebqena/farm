@@ -206,3 +206,27 @@ Steps to widen a new operation:
 |------|-------------|------------|
 | … | `test…` | … |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** list only the **real** parties (omit World/System). Show one row per party per action.
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Source | … | … | … | … | `…` |
+| `create` | Destination | … | … | … | … | `…` |
+| `reverse` | Source | restored | … | … | … | counter-tx of `…` |
+| `reverse` | Destination | restored | … | … | … | counter-tx of `…` |
+
+Add rows for every operation-specific action — `pay`, `repay`, `payment-reverse`, `repayment-reverse`, `move items`, `reverse movement`, `adjust`, `adjustment-reverse`, `adjust-items-reverse`, `write-off`, `write-off-reverse` — following the same shape. State the underlying transaction type(s) in the final column and note any action that is unavailable for the operation.

@@ -417,3 +417,30 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | Effective amount | `AdjustmentEffectiveAmountTest.test_single_decrease_reduces_effective_amount` · `test_single_increase_raises_effective_amount` · `test_mixed_adjustments_combine_correctly` · `test_reversed_adjustment_excluded_from_effective_amount` | SA3 |
 | Adjust immutability | `AdjustmentImmutabilityTest.test_operation_is_immutable_after_save` · `test_type_is_immutable_after_save` · `test_amount_is_immutable_after_save` | VA6 |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** source **Project** (the World destination is excluded).
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Project | — | ▲ amount | — | — | `EXPENSE_ISSUANCE` (non-cash, project → world) |
+| `pay` | Project | ▼ paid amount | ▼ paid amount | — | — | `EXPENSE_PAYMENT` (cash, project → world) |
+| `payment-reverse` (individual `EXPENSE_PAYMENT`) | Project | restored | restored | — | — | counter-`EXPENSE_PAYMENT` |
+| `adjust` (increase) | Project | — | ▲ adjustment amount | — | — | `EXPENSE_ADJUSTMENT_INCREASE` (non-cash, project → world) |
+| `adjust` (decrease) | Project | — | ▼ adjustment amount | — | — | `EXPENSE_ADJUSTMENT_DECREASE` (non-cash, world → project) |
+| `adjustment-reverse` | Project | — | restored | — | — | counter of the adjustment tx |
+| `reverse` (operation level) | Project | — | restored | — | — | counter-`EXPENSE_ISSUANCE` only; blocked while active payments or adjustments exist |
+
+Expense has no item movements, item adjustments, or write-offs. Operation reversal leaves cash untouched because payments must already be absent/reversed.

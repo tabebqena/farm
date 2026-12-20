@@ -259,3 +259,28 @@ payable/receivable cleared · balances unchanged.
 - Optional `STOCK_TRANSFER_SETTLEMENT` to clear the intercompany balance.
 - Mother-animal lineage remapping when the mother is transferred in the same
   operation.
+
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** source **Project** (giver/payee) and destination **Project** (receiver/payer) — both internal projects.
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Destination Project (receiver) | — | ▲ amount | — | ▲ transferred qty × carried cost (`InvoiceItem.unit_price` = source `Product.unit_price`) | `STOCK_TRANSFER_ISSUANCE` (non-cash, destination → source) + inbound `InventoryMovementLine` |
+| `create` | Source Project (giver) | — | — | ▲ amount | ▼ transferred qty × carried cost | same issuance + outbound `InventoryMovementLine` |
+| `reverse` | Destination Project | — | restored | — | restored (destination copy marked `REMOVED`) | counter-`STOCK_TRANSFER_ISSUANCE` + reversal of both movement lines |
+| `reverse` | Source Project | — | — | restored | restored (source product back to `ACTIVE`) | same counter-tx and movement reversals |
+
+No payments, adjustments, or write-offs exist; the intercompany payable/receivable remains until a future settlement (deferred).

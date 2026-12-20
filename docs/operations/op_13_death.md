@@ -283,3 +283,26 @@ does not exist on the class). Payment-related code is never reachable.
 | Differential invariant | `DeathReversalTest.test_create_then_reverse_leaves_world_unchanged` | SR8 |
 | View — create + reverse reason | `DeathCreateViewTest.test_get_death_create_renders_death_form`, `test_post_death_create_creates_death_with_movement`; `DeathReverseViewTest.test_reverse_view_rejects_missing_reason`, `test_reverse_view_with_reason_reverses_and_flows_reason` | §8, VR6 |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** source **Project** (the System destination is excluded).
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Project | — | — | — | — | no Transaction; triggers the auto outbound movement |
+| `move items` (auto) | Project | — | — | — | ▼ dead qty × carried cost (`Product.unit_price`) | auto outbound `InventoryMovementLine`; no Transaction |
+| `reverse` | Project | — | — | — | restored (net qty/value back to pre-death baseline) | auto movement reversal lines; no counter-Transaction |
+
+`create` runs the auto movement in the same atomic save; the rows are split to pin the stock effect separately.

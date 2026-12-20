@@ -412,3 +412,27 @@ There is **no standalone pay action** for either Correction variant:
 | CD Differential invariant | `CorrectionDebitReversalTest.test_create_then_reverse_leaves_world_unchanged` | CD39, CD37, CD21 |
 | CD Reverse constraints | `CorrectionDebitReversalTest.test_cannot_reverse_already_reversed_operation` · `test_cannot_reverse_a_reversal` | CD24, CD25 |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** target **Person or Project** for Correction Credit (CC), source **Person or Project** for Correction Debit (CD); the System counterparty is excluded.
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` — Correction Credit (CC) | Target Person/Project | ▲ amount | — | — | — | `CORRECTION_CREDIT_ISSUANCE` (non-cash), `CORRECTION_CREDIT_PAYMENT` (cash, system → target) |
+| `reverse` — Correction Credit (CC) | Target Person/Project | restored | — | — | — | counter-txs of both issuance and payment |
+| `create` — Correction Debit (CD) | Source Person/Project | ▼ amount | — | — | — | `CORRECTION_DEBIT_ISSUANCE` (non-cash), `CORRECTION_DEBIT_PAYMENT` (cash, source → system) |
+| `reverse` — Correction Debit (CD) | Source Person/Project | restored | — | — | — | counter-txs of both issuance and payment |
+
+No standalone `pay`, adjustments, write-offs, or movements exist (one-shot).

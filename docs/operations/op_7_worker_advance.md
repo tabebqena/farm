@@ -383,3 +383,35 @@ There is **no standalone pay action** for Worker Advance — the payment is part
 | Reverse blocked by repayment | `WorkerAdvanceReversalTest.test_reversal_blocked_when_repayment_exists` | VR3 |
 | Reverse constraints | `WorkerAdvanceReversalTest.test_cannot_reverse_already_reversed_operation` · `test_cannot_reverse_a_reversal` | VR1, VR2 |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** source **Project** (creditor) and destination **Worker** Person (debtor).
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Project (source) | ▼ amount | — | ▲ amount | — | `WORKER_ADVANCE_ISSUANCE` (non-cash), `WORKER_ADVANCE_PAYMENT` (one-shot cash, project → worker) |
+| `create` | Worker (destination) | ▲ amount | ▲ amount | — | — | same issuance and payment txs |
+| `repay` | Worker | ▼ repaid amount | ▼ repaid amount | — | — | `WORKER_ADVANCE_REPAYMENT` (cash, worker → project) |
+| `repay` | Project | ▲ repaid amount | — | ▼ repaid amount | — | same repayment |
+| `repayment-reverse` (individual `WORKER_ADVANCE_REPAYMENT`) | Worker | restored | restored | — | — | counter-`WORKER_ADVANCE_REPAYMENT` |
+| `repayment-reverse` (individual `WORKER_ADVANCE_REPAYMENT`) | Project | restored | — | restored | — | same counter-tx |
+| `write-off` (bad debt) | Project | — | — | ▼ write-off amount | — | `WORKER_ADVANCE_BAD_DEBT_WRITE_OFF` (non-cash, project → worker) via `ObligationSettlement` |
+| `write-off` (bad debt) | Worker | — | ▼ write-off amount | — | — | same write-off tx |
+| `write-off-reverse` | Project | — | — | restored | — | counter-`WORKER_ADVANCE_BAD_DEBT_WRITE_OFF` |
+| `write-off-reverse` | Worker | — | restored | — | — | same counter-tx |
+| `reverse` (operation level) | Project | restored | — | restored | — | counter-txs of issuance + payment; blocked while active repayments or write-offs exist |
+| `reverse` (operation level) | Worker | restored | restored | — | — | same counter-txs |
+
+No standalone `pay` action exists (the create payment is one-shot).

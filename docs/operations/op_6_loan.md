@@ -413,3 +413,39 @@ Entry point: model `op.reverse(officer, date, reason)` or view `operation_revers
 | Reverse blocked by repayment | `LoanReversalTest.test_reversal_blocked_when_repayment_exists` · `test_reversal_still_blocked_after_repayment_reversed` | VR4 |
 | Reverse constraints | `LoanReversalTest.test_cannot_reverse_already_reversed_operation` · `test_cannot_reverse_a_reversal` | VR1, VR2 |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** source **Creditor** and destination **Debtor** (both must be Person or Project; World/System are rejected by validation).
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Creditor (source) | — | — | — | — | `LOAN_ISSUANCE` (non-cash memo, creditor → debtor) |
+| `create` | Debtor (destination) | — | — | — | — | same issuance |
+| `pay` (disbursement) | Creditor | ▼ paid amount | — | ▲ paid amount | — | `LOAN_PAYMENT` (cash, creditor → debtor) |
+| `pay` (disbursement) | Debtor | ▲ paid amount | ▲ paid amount | — | — | same payment |
+| `repay` | Debtor | ▼ repaid amount | ▼ repaid amount | — | — | `LOAN_REPAYMENT` (cash, debtor → creditor) |
+| `repay` | Creditor | ▲ repaid amount | — | ▼ repaid amount | — | same repayment |
+| `payment-reverse` (individual `LOAN_PAYMENT`) | Creditor | restored | — | restored | — | counter-`LOAN_PAYMENT` |
+| `payment-reverse` (individual `LOAN_PAYMENT`) | Debtor | restored | restored | — | — | same counter-tx |
+| `repayment-reverse` (individual `LOAN_REPAYMENT`) | Debtor | restored | restored | — | — | counter-`LOAN_REPAYMENT` |
+| `repayment-reverse` (individual `LOAN_REPAYMENT`) | Creditor | restored | — | restored | — | same counter-tx |
+| `write-off` (loan forgiveness) | Creditor | — | — | ▼ write-off amount | — | `LOAN_BAD_DEBT_WRITE_OFF` (non-cash, creditor → debtor) via `ObligationSettlement` |
+| `write-off` (loan forgiveness) | Debtor | — | ▼ write-off amount | — | — | same write-off tx |
+| `write-off-reverse` | Creditor | — | — | restored | — | counter-`LOAN_BAD_DEBT_WRITE_OFF` |
+| `write-off-reverse` | Debtor | — | restored | — | — | same counter-tx |
+| `reverse` (operation level) | Creditor | — | — | — | — | counter-`LOAN_ISSUANCE` only; blocked while any active payment, repayment, or write-off exists |
+| `reverse` (operation level) | Debtor | — | — | — | — | same counter-tx |
+
+Individual `LOAN_PAYMENT` / `LOAN_REPAYMENT` reversals are allowed; operation-level reversal only reverses the non-cash issuance, so it has no cash, obligation, or stock effect.

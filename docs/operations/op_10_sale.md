@@ -453,3 +453,49 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 | Reversal dependency guard | `SaleCreateFromSessionStockTest.test_reversal_blocked_when_product_moved_again_in_later_sale` | VR4b |
 | Adjust — transaction | `AdjustmentTransactionTest.test_sale_adjustment_creates_sale_adjustment_transaction` · `AdjustmentEffectiveAmountTest.test_single_decrease_reduces_effective_amount` · `LedgerEntryTest.test_sale_price_decrease_ledger_entry` | SA4 |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline. Wizard `create_from_session` runs `create` + optional `move items` + initial `pay` in one transaction; apply those rows cumulatively.
+
+**Parties:** source **Client** (buyer) and destination **Project** (seller). A client may be internal or external.
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Client (source) | — | ▲ amount | — | — | `SALE_ISSUANCE` (non-cash, client → project) |
+| `create` | Project (destination) | — | — | ▲ amount | — | same issuance |
+| `pay` (collection) | Client | ▼ collected amount | ▼ collected amount | — | — | `SALE_COLLECTION` (cash, client → project) |
+| `pay` (collection) | Project | ▲ collected amount | — | ▼ collected amount | — | same collection |
+| `payment-reverse` (individual `SALE_COLLECTION`) | Client | restored | restored | — | — | counter-`SALE_COLLECTION` |
+| `payment-reverse` (individual `SALE_COLLECTION`) | Project | restored | — | restored | — | same counter-tx |
+| `move items` (dispatch) | Project | — | — | — | ▼ dispatched qty × carried cost (`Product.unit_price`) | outbound `InventoryMovementLine` (SALE_MOVEMENT); no Transaction |
+| `move items` (dispatch) | Client | — | — | — | — (external); ▲ received qty × buyer-copy valuation (`InvoiceItem.unit_price`) (internal) | inbound receipt line for the internal-client copy; no Transaction |
+| `reverse movement` | Project | — | — | — | restored | reversal of the outbound movement line; no Transaction |
+| `reverse movement` | Client | — | — | — | restored (internal receipt reversal); — (external) | reversal of the buyer receipt line (internal) |
+| `adjust items` | Project | — | — | ▲/▼ net delta | — | `SALE_ADJUSTMENT_INCREASE` / `DECREASE` via linked `Adjustment`; purely financial, no stock-value change |
+| `adjust items` | Client | — | ▲/▼ net delta | — | — | same adjustment tx |
+| `adjust-items-reverse` | Project | — | — | restored | — | counter of the linked adjustment tx |
+| `adjust-items-reverse` | Client | — | restored | — | — | same counter-tx |
+| `adjust` (increase) | Client | — | ▲ adjustment amount | — | — | `SALE_ADJUSTMENT_INCREASE` (non-cash, client → project) |
+| `adjust` (increase) | Project | — | — | ▲ adjustment amount | — | same adjustment tx |
+| `adjust` (decrease) | Project | — | — | ▼ adjustment amount | — | `SALE_ADJUSTMENT_DECREASE` (non-cash, project → client) |
+| `adjust` (decrease) | Client | — | ▼ adjustment amount | — | — | same adjustment tx |
+| `adjustment-reverse` | Project | — | — | restored | — | counter of the adjustment tx |
+| `adjustment-reverse` | Client | — | restored | — | — | same counter-tx |
+| `write-off` (bad debt) | Project | — | — | ▼ write-off amount | — | `SALE_BAD_DEBT_WRITE_OFF` (non-cash, project → client) via `ObligationSettlement` |
+| `write-off` (bad debt) | Client | — | ▼ write-off amount | — | — | same write-off tx |
+| `write-off-reverse` | Project | — | — | restored | — | counter-`SALE_BAD_DEBT_WRITE_OFF` |
+| `write-off-reverse` | Client | — | restored | — | — | same counter-tx |
+| `reverse` (operation level) | Project | — | — | restored | — | counter-`SALE_ISSUANCE`; blocked while active collections, movements, adjustments, or write-offs exist |
+| `reverse` (operation level) | Client | — | restored | — | — | same issuance counter-tx |
+
+Operation reversal itself does not touch stock: movement lines must already be reversed (stock restored) before reversal is allowed. Item adjustments remain purely financial (no stock-value re-sync).

@@ -352,3 +352,27 @@ reachable.
 | Create form — picker filtering / labels / max | `ConsumptionCreateFormSelectionTests.test_get_lists_only_consumable_on_hand_products` · `test_option_label_shows_name_and_available_quantity` · `test_options_expose_max_allowed_for_the_quantity_input` · `test_non_consumption_form_keeps_the_plain_picker` | VC10, VC12, VC13 (§5.1.4) |
 | Create form — multi-line / cap / duplicates | `ConsumptionCreateFormPostTests.test_multiple_products_create_one_operation_with_one_line_each` · `test_consumption_equal_to_max_allowed_is_accepted` · `test_over_consumption_is_rejected` · `test_duplicate_product_lines_are_rejected` | SC4, VC13, VC16 |
 | Create form — invalid picks / increments / empty | `ConsumptionCreateFormPostTests.test_non_consumable_product_is_rejected` · `test_zero_stock_product_is_rejected` · `test_foreign_product_is_rejected` · `test_quantity_not_multiple_of_minimum_is_rejected` · `test_blank_formset_is_rejected` | VC10, VC12, VC13, VC14, VC5 |
+
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** source **Project** (the System destination is excluded).
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Project | — | — | — | — | no Transaction; triggers the auto outbound movement |
+| `move items` (auto) | Project | — | — | — | ▼ consumed qty × carried cost (`Product.unit_price`) | auto outbound `InventoryMovementLine`; no Transaction |
+| `reverse` | Project | — | — | — | restored (net qty/value back to pre-consumption baseline) | auto movement reversal lines; no counter-Transaction |
+
+`quick-consume` delegates to the same create path, so it has the same effects. `create` runs the auto movement in the same atomic save; the rows are split to pin the stock effect separately.

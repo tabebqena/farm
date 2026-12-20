@@ -15,6 +15,34 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — Operation specs: §11 party effect matrix for every operation (2.17.0)
+
+### Added
+- **Party effect matrix (§11)** appended to all 16 operation contracts under
+  `docs/operations/` and to `_OPERATION_SPEC_TEMPLATE.md`. Each matrix pins the
+  effect of every action on both real parties for **cash balance**, **payables**,
+  **receivables**, and **stock value**; virtual counterparts (World / System)
+  are excluded.
+- Actions covered per operation: `create`, `pay`, `repay`, operation-level
+  `reverse`, individual transaction reversals (`payment-reverse`,
+  `repayment-reverse`), `move items` / `reverse movement`, `adjust` /
+  `adjustment-reverse`, `adjust items` / `adjust-items-reverse`, `write-off` /
+  `write-off-reverse`, and stock events (Birth / Death / Consumption / Capital
+  Valuation / Stock Transfer).
+- Effect basis recorded in every matrix: cash via `Entity.balance_at`
+  (payment types only), payables/receivables via `payables_at` /
+  `receivables_at` (reversal-aware `_tx_sum_excluding_reversed`), and stock
+  value via `inventory_value` (active movement lines at carried cost plus
+  active `capital_delta` shares from `ProductCapitalValuation`).
+- Operation-specific nuances pinned: World purchase mandatory full payment
+  reversed with the operation (individual payment reversal blocked); Sale
+  internal-client buyer-copy valuation at `InvoiceItem.unit_price`; Stock
+  Transfer value-neutral inter-project obligation; Capital Valuation
+  `capital_delta` prorated to quantity on hand; bad-debt write-off settlement
+  directions for Loan / Worker Advance / Sale.
+
+---
+
 ## 2026-12-20 — Spec consistency pass: periods removed, delete policy, adjustment direction, Expense v3 categories (2.16.1)
 
 ### Fixed

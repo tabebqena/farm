@@ -369,3 +369,28 @@ reachable.
 | Reverse constraints | `CapitalGainReversalTest.test_cannot_reverse_already_reversed_operation` · `test_cannot_reverse_a_reversal` · `CapitalLossReversalTest.test_cannot_reverse_already_reversed_operation` · `test_cannot_reverse_a_reversal` | CG19, CG20, CL19, CL20 |
 | Immutability | `CapitalGainCreateTest.test_source_is_immutable` · `test_destination_is_immutable` · `test_amount_is_immutable` · `CapitalLossCreateTest.test_source_is_immutable` · `test_destination_is_immutable` · `test_amount_is_immutable` | IM1–IM3 |
 | Can't be paid | `CapitalGainCreateTest.test_cannot_be_paid` · `test_check_balance_on_payment_is_disabled` · `CapitalLossCreateTest.test_cannot_be_paid` · `test_check_balance_on_payment_is_disabled` | BP1 |
+
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** the **Project** (System counterparty excluded) — destination for Capital Gain, source for Capital Loss.
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` — Capital Gain | Project (destination) | — | — | — | ▲ gain amount (`capital_delta`, on-hand share) | no Transaction; `ProductCapitalValuation` row |
+| `create` — Capital Loss | Project (source) | — | — | — | ▼ loss amount (`capital_delta`, on-hand share) | no Transaction; `ProductCapitalValuation` row |
+| `reverse` — Capital Gain | Project | — | — | — | restored (valuation excluded from `capital_delta`) | reversal operation; no counter-Transaction |
+| `reverse` — Capital Loss | Project | — | — | — | restored (valuation excluded from `capital_delta`) | reversal operation; no counter-Transaction |
+
+No cash, obligation, or movement-line effect exists; the valuation is value-only — `ProductCapitalValuation.amount` is applied as a `capital_delta` prorated to the quantity still on hand.

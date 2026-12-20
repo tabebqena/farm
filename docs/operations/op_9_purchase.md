@@ -466,3 +466,45 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 | World reversal | `WorldPurchaseCreateTest.test_operation_reversal_reverses_issuance_and_payment` · `test_create_pay_reverse_leaves_world_unchanged` · `WorldPurchaseViewTest.test_world_payment_cannot_be_reversed_alone` · `test_world_payment_detail_hides_reverse` · `test_wizard_available_without_vendor_stakeholders` | VR3, VR7, SR5, SR10 |
 | World adjustments blocked | `WorldPurchaseAdjustmentBlockTest.test_accounting_adjustment_blocked` · `test_item_adjustment_blocked` | VA8, VA9 |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline. Wizard `create_from_session` runs `create` + optional `move items` + initial `pay` in one transaction; apply those rows cumulatively. A **World purchase** is created via the wizard with mandatory full payment (wizard `create` + `pay` together), and its payment cannot be reversed alone.
+
+**Parties:** source **Project** (buyer) and destination **Vendor** (external seller; the World vendor is excluded).
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Project (source) | — | ▲ amount | — | — | `PURCHASE_ISSUANCE` (non-cash, project → vendor) |
+| `create` | Vendor (destination) | — | — | ▲ amount | — | same issuance |
+| `pay` | Project | ▼ paid amount | ▼ paid amount | — | — | `PURCHASE_PAYMENT` (cash, project → vendor); for a World purchase via the wizard, mandatory full payment at creation |
+| `pay` | Vendor | ▲ paid amount | — | ▼ paid amount | — | same payment (World vendor excluded) |
+| `payment-reverse` (individual `PURCHASE_PAYMENT`) | Project | restored | restored | — | — | counter-`PURCHASE_PAYMENT`; blocked for a World purchase |
+| `payment-reverse` (individual `PURCHASE_PAYMENT`) | Vendor | restored | — | restored | — | same counter-tx (World vendor excluded) |
+| `move items` (receive) | Project | — | — | — | ▲ received qty × `InvoiceItem.unit_price` (carried cost) | `InventoryMovementLine` (PURCHASE_MOVEMENT); no Transaction |
+| `move items` (receive) | Vendor | — | — | — | — | — |
+| `reverse movement` | Project | — | — | — | restored | reversal `InventoryMovementLine`; no Transaction |
+| `reverse movement` | Vendor | — | — | — | — | — |
+| `adjust items` | Project | — | ▲/▼ net delta | — | — | `PURCHASE_ADJUSTMENT_INCREASE` / `DECREASE` via linked `Adjustment`; purely financial, no stock-value change |
+| `adjust items` | Vendor | — | — | ▲/▼ net delta | — | same adjustment tx |
+| `adjust-items-reverse` | Project | — | restored | — | — | counter of the linked adjustment tx |
+| `adjust-items-reverse` | Vendor | — | — | restored | — | same counter-tx |
+| `adjust` (increase) | Project | — | ▲ adjustment amount | — | — | `PURCHASE_ADJUSTMENT_INCREASE` (non-cash, project → vendor) |
+| `adjust` (increase) | Vendor | — | — | ▲ adjustment amount | — | same adjustment tx |
+| `adjust` (decrease) | Project | — | ▼ adjustment amount | — | — | `PURCHASE_ADJUSTMENT_DECREASE` (non-cash, vendor → project) |
+| `adjust` (decrease) | Vendor | — | — | ▼ adjustment amount | — | same adjustment tx |
+| `adjustment-reverse` | Project | — | restored | — | — | counter of the adjustment tx |
+| `adjustment-reverse` | Vendor | — | — | restored | — | same counter-tx |
+| `reverse` (operation level) | Project | — (non-World); restored (World: implicit payment reversed with operation) | restored | — | — | counter-`PURCHASE_ISSUANCE` (+ implicit payment counter for World); blocked while active payments, movements, or adjustments exist |
+| `reverse` (operation level) | Vendor | — | — | restored | — | same issuance counter-tx (World vendor excluded) |
+
+A World purchase is fully paid at creation (wizard `create` + `pay` in one transaction) and cannot be adjusted; its mandatory `PURCHASE_PAYMENT` cannot be reversed alone and is reversed together with the operation, restoring the project cash. Item adjustments remain purely financial (no stock-value re-sync).

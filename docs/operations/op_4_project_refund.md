@@ -315,3 +315,26 @@ There is **no standalone pay action** for Project Refund:
 | Differential invariant | `ProjectRefundReversalTest.test_create_then_reverse_leaves_world_unchanged` | SR11, SR9 |
 
 ---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** source **Project** (payer), destination **Person** (shareholder receiver).
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Project (source) | ▼ amount | — (net 0: issuance ▲, payment ▼) | — | — | `PROJECT_REFUND_ISSUANCE` (payables ▲), `PROJECT_REFUND_PAYMENT` (payables ▼, cash ▼) |
+| `create` | Person (destination) | ▲ amount | — | — (net 0: issuance ▲, payment ▼) | — | same issuance and payment txs |
+| `reverse` | Project (source) | restored | — (net 0; both counter-txs cancel) | — | — | counter-txs of issuance and payment |
+| `reverse` | Person (destination) | restored | — | — (net 0; both counter-txs cancel) | — | same counter-txs |
+
+The immediate payment settles the issuance, so obligations net to zero after create and after reverse.

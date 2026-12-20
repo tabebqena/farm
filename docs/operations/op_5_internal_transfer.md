@@ -309,3 +309,27 @@ There is **no standalone pay action** for Internal Transfer:
 | Reason in reversal description | `InternalTransferReversalTest.test_reversal_description_contains_reason` | SR10 |
 | Differential invariant | `InternalTransferReversalTest.test_create_then_reverse_leaves_world_unchanged` | SR11 |
 
+---
+
+## 11. Party effect matrix
+
+> Effects are pinned for every **real** party of the operation. Virtual counterparts (**World** / **System**) are excluded — their mirrored ledger side is an implementation detail, not a party effect. The matrix covers every action, including individual transaction reversals, adjustments, item movements, and write-offs.
+
+**Effect basis:**
+- **Cash** — `Entity.balance_at`: sum of payment-type transactions (`TransactionType.payment_types()`). Issuance, adjustment, write-off, and stock-event transactions never move cash.
+- **Payables** — `Entity.payables_at`: obligation increases minus decreases, reversal-aware (`_tx_sum_excluding_reversed`: reversed originals and reversal mirrors are excluded, so a reversal restores the pre-transaction obligation).
+- **Receivables** — `Entity.receivables_at`: creditor-side mirror of the same obligation derivations.
+- **Stock value** — `inventory_value(entity)`: active movement lines valued at carried cost (`quantity × Product.unit_price` / `valuation_unit_cost`) plus active `capital_delta` shares from `ProductCapitalValuation`.
+
+**Notation:** `▲` increase · `▼` decrease · `—` unchanged · `restored` returns to the pre-action baseline.
+
+**Parties:** source **Person** (url) and destination **Person** (post) — both internal.
+
+| Action | Party | Cash | Payables | Receivables | Stock value | Source transaction(s) |
+|--------|-------|------|----------|-------------|-------------|-----------------------|
+| `create` | Source Person | ▼ amount | — | — | — | `INTERNAL_TRANSFER_ISSUANCE` (non-cash), `INTERNAL_TRANSFER_PAYMENT` (cash, source → destination) |
+| `create` | Destination Person | ▲ amount | — | — | — | same payment tx |
+| `reverse` | Source Person | restored | — | — | — | counter-txs of both issuance and payment |
+| `reverse` | Destination Person | restored | — | — | — | same counter payment tx |
+
+No standalone `pay`, adjustments, write-offs, or movements exist (one-shot).
