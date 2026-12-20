@@ -15,6 +15,29 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — Single reversal policy and stock-event type cleanup (2.21.0)
+
+### Changed
+- **Individual transaction reversal policy** (`app_transaction/reversal_policy.py`)
+  is now the single source of truth for whether a transaction may be reversed
+  individually. Transaction issuance, one-shot payments, World purchase
+  payments, adjustment rows and bad-debt write-offs are locked to document
+  reversal; user payments, collections and repayments remain individually
+  reversible. `Transaction.reverse()` enforces the policy, while document
+  cascades use an internal path.
+- Transaction detail and reversal views now use the policy, including the
+  correction that `WORKER_ADVANCE_REPAYMENT` stays reversible despite Worker
+  Advance being a one-shot operation.
+
+### Removed
+- Removed the unused stock-event transaction types
+  `BIRTH_ISSUANCE/PAYMENT`, `DEATH_ISSUANCE/PAYMENT`,
+  `CONSUMPTION_ISSUANCE/PAYMENT`, `CAPITAL_GAIN_ISSUANCE/PAYMENT` and
+  `CAPITAL_LOSS_ISSUANCE/PAYMENT` (production had no rows for them). Stock
+  events continue to use inventory movements and capital valuations.
+
+---
+
 ## 2026-12-20 — NotebookLM base + delta export ranges (2.20.0)
 
 ### Added

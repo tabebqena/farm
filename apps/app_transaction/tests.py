@@ -348,7 +348,7 @@ class TransactionValidationTests(TestCase):
         tx = Transaction(
             source=self.entity_a,
             target=self.entity_a,  # Same!
-            type=TransactionType.CAPITAL_GAIN_ISSUANCE,
+            type=TransactionType.PURCHASE_ISSUANCE,
             amount=Decimal("1000"),
             officer=self.officer,
             description="Test",
@@ -368,7 +368,7 @@ class TransactionValidationTests(TestCase):
         tx = Transaction(
             source=self.entity_a,
             target=entity_b,
-            type=TransactionType.CAPITAL_GAIN_ISSUANCE,
+            type=TransactionType.PURCHASE_ISSUANCE,
             amount=Decimal("1000"),
             officer=self.officer,
             description="Test",
@@ -393,7 +393,9 @@ class TransactionReversalTests(TestCase):
         self.system = _get_or_create_system()
         self.entity_a = _make_entity("Entity A", EntityType.PROJECT)
 
-        self.operation = CorrectionOperation.objects.create(
+        vendor = _make_entity("Vendor", EntityType.PROJECT, is_vendor=True)
+        _make_vendor_stakeholder(self.entity_a, vendor)
+        CorrectionOperation.objects.create(
             source=self.system,
             destination=self.entity_a,
             amount=Decimal("1000"),
@@ -402,7 +404,23 @@ class TransactionReversalTests(TestCase):
             officer=self.officer,
             description="Test",
         )
-        self.tx = Transaction.objects.filter(object_id=self.operation.pk).first()
+        self.operation = PurchaseOperation.objects.create(
+            source=self.entity_a,
+            destination=vendor,
+            amount=Decimal("100"),
+            operation_type=OperationType.PURCHASE,
+            date=timezone.now().date(),
+            officer=self.officer,
+            description="Test purchase",
+        )
+        self.operation.create_payment_transaction(
+            amount=Decimal("100"),
+            officer=self.officer,
+            date=timezone.now().date(),
+        )
+        self.tx = self.operation.get_all_transactions().get(
+            type=TransactionType.PURCHASE_PAYMENT
+        )
         self.assertIsNotNone(self.tx)
 
     def test_reverse_creates_reversal_transaction(self):
@@ -566,7 +584,7 @@ class EntityTransactionsViewTests(TestCase):
         self.client.force_login(self.officer)
 
     def _inject(self, amount=Decimal("1000.00")):
-        """Record an incoming CAPITAL_GAIN_PAYMENT (target of transaction)."""
+        """Record incoming funds (target of transaction)."""
         _inject_funds(self.entity, amount, self.officer)
 
     def _outgoing(self, amount=Decimal("200.00")):
@@ -756,11 +774,27 @@ class TransactionDetailViewTests(TestCase):
         self.entity = _make_entity("Detail Project", EntityType.PROJECT)
 
     def _create_transaction(self):
-        """Create an incoming CORRECTION_CREDIT_PAYMENT transaction."""
+        """Create an individually reversible purchase payment."""
         _inject_funds(self.entity, Decimal("1000.00"), self.officer)
-        return Transaction.objects.filter(
-            type=TransactionType.CORRECTION_CREDIT_PAYMENT
-        ).first()
+        vendor = _make_entity(
+            "Detail Vendor", EntityType.PROJECT, is_vendor=True
+        )
+        _make_vendor_stakeholder(self.entity, vendor)
+        op = PurchaseOperation.objects.create(
+            source=self.entity,
+            destination=vendor,
+            amount=Decimal("100.00"),
+            operation_type=OperationType.PURCHASE,
+            date=timezone.now().date(),
+            officer=self.officer,
+            description="Detail purchase",
+        )
+        op.create_payment_transaction(
+            amount=Decimal("100.00"),
+            officer=self.officer,
+            date=timezone.now().date(),
+        )
+        return op.get_all_transactions().get(type=TransactionType.PURCHASE_PAYMENT)
 
     def _url(self, tx):
         return reverse("transaction_detail", kwargs={"transaction_pk": tx.pk})
@@ -935,7 +969,7 @@ class EntityPayablesViewTests(TestCase):
 
         # Reversed today: still counted at yesterday, excluded today — and the
         # ?as_of= rides along on the tab/pagination links.
-        old_tx.reverse(officer=self.officer, reason="as_of test")
+        old_tx._reverse_from_document(officer=self.officer, reason="as_of test")
         response = self.client.get(self._url(), {"as_of": yesterday.date().isoformat()})
         self.assertEqual(response.context["current_obligation"], Decimal("500.00"))
         self.assertContains(response, f"?view=all&amp;as_of={yesterday.date().isoformat()}")
@@ -1226,7 +1260,7 @@ class EntityReceivablesViewTests(TestCase):
         self.assertEqual(response.context["current_obligation"], Decimal("500.00"))
 
     def test_non_receivable_transactions_are_excluded(self):
-        """CAPITAL_GAIN_PAYMENT (not a receivable) must be excluded."""
+        """A cash injection payment (not a receivable) must be excluded."""
         self._login()
         _inject_funds(self.entity, Decimal("1000.00"), self.officer)
 

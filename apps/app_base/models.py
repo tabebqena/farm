@@ -893,7 +893,7 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
                 type__in=self._reversable_transaction_types
             ).all():
                 if not tx.is_reversal and not tx.is_reversed:
-                    tx.reverse(officer=officer)
+                    tx._reverse_from_document(officer=officer)
             kwargs = self._get_reverse_kwargs(
                 officer=officer,
                 date=date or timezone.now(),

@@ -355,9 +355,38 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
 
     @db_transaction.atomic
     def reverse(self, officer, reason="", date=None):
+        """Reverse this transaction individually, subject to the policy.
+
+        Document reversal uses :meth:`_reverse_from_document` instead; this
+        public path cannot bypass the policy.
         """
-        Creates a counter-transaction to neutralize this transaction.
+        from apps.app_transaction.reversal_policy import transaction_reversal_block
+
+        block = transaction_reversal_block(self)
+        if block is not None:
+            logger.error(
+                f"Transaction reversal blocked | transaction_pk={self.pk} | "
+                f"code={block.code} | type={self.type}"
+            )
+            audit_logger.error(
+                f"transaction_reversal_failed | Transaction:{self.pk} | user={officer} | "
+                f"error={block.message} | reason={reason} | code={block.code}"
+            )
+            raise ValidationError(block.message)
+        return self._reverse_creating_mirror(officer, reason=reason, date=date)
+
+    @db_transaction.atomic
+    def _reverse_from_document(self, officer, reason="", date=None):
+        """Internal path for reversing a transaction with its owning document.
+
+        Only document reversal orchestration may call this. It skips the
+        individual-reversal policy because the document itself has already
+        passed its reversal guards and selected the transactions it owns.
         """
+        return self._reverse_creating_mirror(officer, reason=reason, date=date)
+
+    def _reverse_creating_mirror(self, officer, reason="", date=None):
+        """Create the counter-transaction for an already-authorized reversal."""
         import uuid
         txn_id = f"reverse_txn_{self.pk}_{uuid.uuid4().hex[:8]}"
         audit_logger.info(
@@ -367,34 +396,9 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         )
 
         logger.debug(
-            f"Transaction.reverse() called | transaction_pk={self.pk} | type={self.type} | "
+            f"Transaction reversal authorized | transaction_pk={self.pk} | type={self.type} | "
             f"amount={float(self.amount)} | officer={officer} | reason={reason}"
         )
-
-        try:
-            if self.reversal_of:
-                logger.error(
-                    f"Cannot reverse a reversal | transaction_pk={self.pk} | "
-                    f"reversal_of_pk={self.reversal_of_id}"
-                )
-                raise ValidationError(
-                    _("Cannot reverse a transaction that is already a reversal.")
-                )
-
-            if hasattr(self, "reversed_by") and self.reversed_by:  # type: ignore
-                logger.error(
-                    f"Transaction already reversed | transaction_pk={self.pk} | "
-                    f"reversed_by_pk={self.reversed_by.pk}"
-                )
-                raise ValidationError(
-                    _("This transaction has already been reversed.")
-                )
-        except Exception as e:
-            audit_logger.error(
-                f"transaction_reversal_failed | Transaction:{self.pk} | user={officer} | "
-                f"error={e} | reason={reason}"
-            )
-            raise
 
         logger.debug("Creating reversal transaction")
         resolved_date = date or timezone.now()

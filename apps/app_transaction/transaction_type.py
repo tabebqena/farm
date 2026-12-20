@@ -178,34 +178,6 @@ class TransactionType(models.TextChoices):
         _("Capital withdrawal — payment"),
     )
 
-    # Source: System | Destination: Project
-    # Flow: Virtual value creation from the system to the project.
-    # Source balance: No change.
-    # Source receivables: None
-    # Source payables: None
-    CAPITAL_GAIN_ISSUANCE = ("CAPITAL_GAIN_ISSUANCE", _("Capital gain — obligation"))
-
-    # Source: System | Destination: Project
-    # Flow: Realization of virtual value (increases the inventory value ).
-    # Source balance: Decreases.
-    # Source receivables: None
-    # Source payables: None
-    CAPITAL_GAIN_PAYMENT = ("CAPITAL_GAIN_PAYMENT", _("Capital gain — payment"))
-
-    # Source: Project | Destination: System
-    # Flow: Virtual value loss flowing from project to system.
-    # Source balance: No change.
-    # Source receivables: None
-    # Source payables: None
-    CAPITAL_LOSS_ISSUANCE = ("CAPITAL_LOSS_ISSUANCE", _("Capital loss — obligation"))
-
-    # Source: Project | Destination: System
-    # Flow: Realization of virtual loss (decreases inventory value ).
-    # Source balance: Decreases.
-    # Source receivables: None
-    # Source payables: None
-    CAPITAL_LOSS_PAYMENT = ("CAPITAL_LOSS_PAYMENT", _("Capital loss — payment"))
-
     # --- Projects ---
     # Source: Person | Destination: Project
     # Flow: Allocation of budget to a project.
@@ -256,50 +228,6 @@ class TransactionType(models.TextChoices):
     # Source receivables: None
     # Source payables: Decrease
     LOAN_REPAYMENT = ("LOAN_REPAYMENT", _("Loan — repayment"))
-
-    # --- Birth / Death (asset creation & removal, no cash flow) ---
-    # Source: System | Destination: Project
-    # Flow: Virtual creation of asset value from the system.
-    # Source balance: No change.
-    # Source receivables: None
-    # Source payables: None
-    BIRTH_ISSUANCE = ("BIRTH_ISSUANCE", _("Birth — obligation"))
-
-    # Source: System | Destination: Project
-    # Flow: Virtual cash flow to increase project valuation.
-    # Source balance: Decreases.
-    # Source receivables: None
-    # Source payables: None
-    BIRTH_PAYMENT = ("BIRTH_PAYMENT", _("Birth — payment"))
-
-    # Source: Project | Destination: System
-    # Flow: Virtual removal of asset value to the system.
-    # Source balance: No change.
-    # Source receivables: None
-    # Source payables: None
-    DEATH_ISSUANCE = ("DEATH_ISSUANCE", _("Death — obligation"))
-
-    # Source: Project | Destination: System
-    # Flow: Virtual cash flow to decrease project valuation.
-    # Source balance: Decreases.
-    # Source receivables: None
-    # Source payables: None
-    DEATH_PAYMENT = ("DEATH_PAYMENT", _("Death — payment"))
-
-    # --- Consumption ---
-    # Source: Project | Destination: System
-    # Flow: Recording the usage of an asset.
-    # Source balance: No change.
-    # Source receivables: None
-    # Source payables: None
-    CONSUMPTION_ISSUANCE = ("CONSUMPTION_ISSUANCE", _("Consumption — obligation"))
-
-    # Source: Project | Destination: System
-    # Flow: Virtual cost booking (decreases project valuation).
-    # Source balance: Decreases.
-    # Source receivables: None
-    # Source payables: None
-    CONSUMPTION_PAYMENT = ("CONSUMPTION_PAYMENT", _("Consumption — payment"))
 
     # --- Corrections ---
     # Source: System | Destination: Person or Project
@@ -440,14 +368,7 @@ class TransactionType(models.TextChoices):
 
     @classmethod
     def payment_types(cls):
-        """Transaction types that represent actual cash movement (affect balance).
-
-        Virtual value operations — BIRTH / DEATH / CAPITAL_GAIN / CAPITAL_LOSS —
-        are deliberately EXCLUDED: their *_PAYMENT transactions are non-cash
-        bookkeeping records (settlement/reversal symmetry) whose value is carried
-        in inventory (movement-based) instead of the fund balance. This mirrors
-        CONSUMPTION_PAYMENT, which is also not a payment type.
-        """
+        """Transaction types that represent actual cash movement (affect balance)."""
         return frozenset(
             [
                 cls.PURCHASE_PAYMENT,
@@ -484,8 +405,6 @@ class TransactionType(models.TextChoices):
                 cls.WORKER_ADVANCE_ISSUANCE,
                 cls.CASH_INJECTION_ISSUANCE,
                 cls.CAPITAL_WITHDRAWAL_ISSUANCE,
-                cls.CAPITAL_GAIN_ISSUANCE,
-                cls.CAPITAL_LOSS_ISSUANCE,
                 cls.PROJECT_FUNDING_ISSUANCE,
                 cls.PROJECT_REFUND_ISSUANCE,
                 cls.LOAN_ISSUANCE,
@@ -496,9 +415,6 @@ class TransactionType(models.TextChoices):
                 cls.SALE_BAD_DEBT_WRITE_OFF,
                 cls.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
                 cls.LOAN_BAD_DEBT_WRITE_OFF,
-                cls.BIRTH_ISSUANCE,
-                cls.DEATH_ISSUANCE,
-                cls.CONSUMPTION_ISSUANCE,
             ]
         )
 
@@ -550,11 +466,6 @@ def _build_tx_entity_type_map():
         # Capital withdrawal: person → world
         T.CAPITAL_WITHDRAWAL_ISSUANCE: (is_person, is_world),
         T.CAPITAL_WITHDRAWAL_PAYMENT: (is_person, is_world),
-        # Capital gain/loss: system ↔ project
-        T.CAPITAL_GAIN_ISSUANCE: (is_system, is_project),
-        T.CAPITAL_GAIN_PAYMENT: (is_system, is_project),
-        T.CAPITAL_LOSS_ISSUANCE: (is_project, is_system),
-        T.CAPITAL_LOSS_PAYMENT: (is_project, is_system),
         # Project funding/refund: shareholder ↔ project
         T.PROJECT_FUNDING_ISSUANCE: (is_shareholder, is_project),
         T.PROJECT_FUNDING_PAYMENT: (is_shareholder, is_project),
@@ -564,14 +475,6 @@ def _build_tx_entity_type_map():
         T.LOAN_ISSUANCE: (not_virtual, not_virtual),
         T.LOAN_PAYMENT: (not_virtual, not_virtual),
         T.LOAN_REPAYMENT: (not_virtual, not_virtual),
-        # Birth/death: system ↔ project
-        T.BIRTH_ISSUANCE: (is_system, is_project),
-        T.BIRTH_PAYMENT: (is_system, is_project),
-        T.DEATH_ISSUANCE: (is_project, is_system),
-        T.DEATH_PAYMENT: (is_project, is_system),
-        # Consumption: project → system
-        T.CONSUMPTION_ISSUANCE: (is_project, is_system),
-        T.CONSUMPTION_PAYMENT: (is_project, is_system),
         # Bad-debt write-off: project (creditor) → client / worker (debtor)
         T.SALE_BAD_DEBT_WRITE_OFF: (is_project, is_client),
         T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: (is_project, is_worker),
@@ -608,14 +511,9 @@ def _build_tx_operation_map():
     WorkerAdv = frozenset({OT.WORKER_ADVANCE})
     CashInj = frozenset({OT.CASH_INJECTION})
     CashWith = frozenset({OT.CASH_WITHDRAWAL})
-    CapGain = frozenset({OT.CAPITAL_GAIN})
-    CapLoss = frozenset({OT.CAPITAL_LOSS})
     ProjFund = frozenset({OT.PROJECT_FUNDING})
     ProjRef = frozenset({OT.PROJECT_REFUND})
     Loan = frozenset({OT.LOAN})
-    Birth = frozenset({OT.BIRTH})
-    Death = frozenset({OT.DEATH})
-    Consump = frozenset({OT.CONSUMPTION})
     CorrCr = frozenset({OT.CORRECTION_CREDIT})
     CorrDb = frozenset({OT.CORRECTION_DEBIT})
     IntTr = frozenset({OT.INTERNAL_TRANSFER})
@@ -640,10 +538,6 @@ def _build_tx_operation_map():
         T.CASH_INJECTION_PAYMENT: CashInj,
         T.CAPITAL_WITHDRAWAL_ISSUANCE: CashWith,
         T.CAPITAL_WITHDRAWAL_PAYMENT: CashWith,
-        T.CAPITAL_GAIN_ISSUANCE: CapGain,
-        T.CAPITAL_GAIN_PAYMENT: CapGain,
-        T.CAPITAL_LOSS_ISSUANCE: CapLoss,
-        T.CAPITAL_LOSS_PAYMENT: CapLoss,
         T.PROJECT_FUNDING_ISSUANCE: ProjFund,
         T.PROJECT_FUNDING_PAYMENT: ProjFund,
         T.PROJECT_REFUND_ISSUANCE: ProjRef,
@@ -651,12 +545,6 @@ def _build_tx_operation_map():
         T.LOAN_ISSUANCE: Loan,
         T.LOAN_PAYMENT: Loan,
         T.LOAN_REPAYMENT: Loan,
-        T.BIRTH_ISSUANCE: Birth,
-        T.BIRTH_PAYMENT: Birth,
-        T.DEATH_ISSUANCE: Death,
-        T.DEATH_PAYMENT: Death,
-        T.CONSUMPTION_ISSUANCE: Consump,
-        T.CONSUMPTION_PAYMENT: Consump,
         T.SALE_BAD_DEBT_WRITE_OFF: Sale,
         T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: WorkerAdv,
         T.LOAN_BAD_DEBT_WRITE_OFF: Loan,

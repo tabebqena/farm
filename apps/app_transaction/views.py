@@ -20,28 +20,13 @@ from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.navigation import set_entity_navigation
-from apps.app_base.reversal import request_reversal, reversal_guard_error
+from apps.app_base.reversal import request_reversal
 from apps.app_entity.models import Entity
 from apps.app_transaction.models import Transaction
+from apps.app_transaction.reversal_policy import transaction_reversal_block
 from apps.app_transaction.running_balance import running_balance_rows
 from apps.app_transaction.transaction_type import TransactionType
 from farm.shortcuts import get_object_or_404, paginate
-
-
-def _is_world_counterparty_payment(transaction) -> bool:
-    """True for a payment transaction whose parent operation has the World as
-    counterparty (a Purchase from the World).
-
-    Such a payment is fully-settled at creation and must never be reversed on its
-    own — reversing the whole operation reverses issuance + payment together.
-    """
-    operation = transaction.document
-    if operation is None:
-        return False
-    return (
-        transaction.type == TransactionType.PURCHASE_PAYMENT
-        and getattr(operation, "counterparty_is_world", False)
-    )
 
 
 def _ultimate_obligation_keys(annotated_transactions):
@@ -500,13 +485,11 @@ class TransactionDetailView(View):
             f"is_reversal={transaction.is_reversal} | object_id={transaction.object_id}"
         )
 
+        reversal_block = transaction_reversal_block(transaction)
         context = {
             "transaction": transaction,
-            "can_reverse": (
-                not transaction.is_reversed
-                and not transaction.is_reversal
-                and not _is_world_counterparty_payment(transaction)
-            ),
+            "can_reverse": reversal_block is None,
+            "reversal_block": reversal_block,
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
         }
         return render(request, "app_transaction/transaction_detail.html", context)
@@ -549,63 +532,19 @@ class TransactionReverseView(View):
             f"is_reversal={transaction.is_reversal}"
         )
 
-        # Safety checks for reversibility
-        error_msg = reversal_guard_error(transaction, "transaction")
-        if error_msg:
-            if transaction.is_reversed:
-                action = "reversal_attempt_already_reversed"
-                details = {"reason": "already_reversed"}
-            else:
-                action = "reversal_attempt_on_reversal"
-                details = {"reason": "is_itself_reversal"}
-            logger.warning(f"{error_msg} | transaction_pk={transaction.pk}")
-            audit_logger.info(
-                f"{action} | Transaction:{transaction.pk} | "
-                f"user={request.user.username} | {details}"
-            )
-            messages.warning(request, error_msg)
-            return redirect("operation_detail_view", pk=transaction.object_id)
-
-        # Block reversing transactions that belong to one-shot operations.
-        # One-shot operations (e.g. CashInjection, Birth, CapitalGain/Loss, etc.)
-        # handle all their transactions implicitly during operation-level reversal.
-        # Allowing manual transaction reversal would break consistency for these.
-        operation = transaction.document
-        if operation and getattr(operation, "_is_one_shot_operation", False):
-            error_msg = _(
-                "This transaction belongs to a one-shot operation and cannot be "
-                "reversed individually. Reverse the entire operation instead."
-            )
+        block = transaction_reversal_block(transaction)
+        if block is not None:
             logger.warning(
-                f"{error_msg} | transaction_pk={transaction.pk} | "
-                f"operation_pk={operation.pk} | operation_type={operation.operation_type}"
+                f"{block.message} | transaction_pk={transaction.pk} | "
+                f"code={block.code}"
             )
             audit_logger.info(
-                f"reversal_attempt_on_one_shot_operation | Transaction:{transaction.pk} | "
-                f"user={request.user.username} | reason=one_shot_operation | "
-                f"operation_pk={operation.pk} | operation_type={operation.operation_type}"
+                f"reversal_attempt_blocked | Transaction:{transaction.pk} | "
+                f"user={request.user.username} | reason={block.code} | "
+                f"type={transaction.type}"
             )
-            messages.warning(request, error_msg)
-            return redirect("operation_detail_view", pk=transaction.object_id)
-
-        # A World-counterparty payment (Purchase from the World) must not be
-        # reversed on its own — the user reverses the whole operation instead.
-        if _is_world_counterparty_payment(transaction):
-            error_msg = _(
-                "This payment involves the World and cannot be reversed alone. "
-                "Reverse the entire operation instead."
-            )
-            logger.warning(
-                f"{error_msg} | transaction_pk={transaction.pk} | "
-                f"operation_pk={getattr(operation, 'pk', None)}"
-            )
-            audit_logger.info(
-                f"reversal_attempt_on_world_payment | Transaction:{transaction.pk} | "
-                f"user={request.user.username} | reason=world_counterparty_payment | "
-                f"operation_pk={getattr(operation, 'pk', None)}"
-            )
-            messages.warning(request, error_msg)
-            return redirect("operation_detail_view", pk=transaction.object_id)
+            messages.warning(request, block.message)
+            return redirect("transaction_detail", transaction_pk=transaction.pk)
 
         if request.method == "POST":
             logger.debug(
