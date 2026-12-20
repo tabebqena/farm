@@ -2,16 +2,21 @@
 """Sync one entity's Markdown export to its Gemini Notebook (NotebookLM).
 
 Host-side companion to ``scripts/backup.sh``: requires an **ENTITY_ID**, looks
-up that entity's registered ``notebook_uid`` (managed in the entity edit form),
-exports only that entity's records with ``manage.py export_markdown
---entity-id <id>``, uploads the document as a new dated source through the
-official Gemini Notebook API, and waits until Google reports the source
-``ACTIVE``. The previous source is *not* deleted automatically: the official
-API has no delete endpoint yet — deletion is on Google's roadmap — so each
-successful run logs an explicit "delete the previous source in the NotebookLM
-UI" instruction and warns while stale auto-export sources accumulate.
-``delete_source`` in ``notebooklm_client.py`` is the single place to wire the
-real ``DELETE`` call in when Google ships it.
+up that entity's registered ``notebook_uid`` and saved export range
+(``EntityNotebookExport``), exports that entity's records with ``manage.py
+export_markdown --entity-id <id>``, uploads the document as a new source
+through the official Gemini Notebook API, and waits until Google reports the
+source ``ACTIVE``. The first upload (or ``--full``) is a full **BASE**; later
+uploads are change-time **DELTAs** for rows whose ``created_at``/``updated_at``
+fall after the saved ``exported_through`` watermark. The new range is recorded
+on the entity with ``manage.py entity_notebook_mark_exported`` only after
+``ACTIVE``.
+
+Old BASE/DELTA sources are kept intentionally: the official API has no delete
+endpoint yet (deletion is on Google's roadmap). A new BASE logs the superseded
+old chain for manual deletion in the NotebookLM UI. ``delete_source`` in
+``notebooklm_client.py`` is the single place to wire the real ``DELETE`` call
+in when Google ships it.
 
 Runs on the Docker host (like the rclone upload in ``backup.sh``), never in
 the app container. OAuth credentials come from the same ``FARM_NOTEBOOKLM_*``
@@ -20,19 +25,18 @@ environment keys the Django upload view uses: values from the checkout
 Standard library only — the HTTP/OAuth client is shared with the Django view
 from ``apps/app_base/notebooklm_client.py``.
 
-Change detection: the whole-database ``fingerprint`` is the cheap precheck; a
-second check compares the canonical SHA-256 of the entity-scoped export (the
-``Generated:`` header ignored) with the last successful upload. Changes outside
-this entity (other projects, audit rows, logins) therefore do not trigger an
-upload, while a scoped change does. State is written atomically only after the
-new source reaches ``ACTIVE`` — except a *pending* marker written before each
-upload so a timeout/crash is reconciled by display name on the next run instead
-of creating duplicates.
+Change detection: the whole-database ``fingerprint`` is the cheap precheck when
+a saved range exists; otherwise a DELTA with zero changed rows is skipped
+without uploading. Changes outside this entity (other projects, audit rows,
+logins) therefore do not trigger an upload. State is written atomically only
+after the new source reaches ``ACTIVE`` — except a *pending* marker written
+before each upload so a timeout/crash is reconciled by display name on the next
+run instead of creating duplicates.
 
 Usage (normally from cron via ``scripts/notebooklm_sync.sh``)::
 
-    ENTITY_ID=7 notebooklm_sync.py [--dry-run] [--force] [--list-sources]
-                                   [--entity-id 7] [--local]
+    ENTITY_ID=7 notebooklm_sync.py [--dry-run] [--force] [--full]
+                                   [--list-sources] [--entity-id 7] [--local]
 
 Environment:
     ENTITY_ID                     required farm Entity id to export (also
@@ -47,8 +51,8 @@ Environment:
                                   ``$FARM_NOTEBOOKLM_DIR/state-<ENTITY_ID>.json``)
     FARM_NOTEBOOKLM_DISPLAY_PREFIX  source display-name prefix (default
                                   ``Farm database — auto-export``)
-    FARM_NOTEBOOKLM_FORCE_AFTER_DAYS  re-upload at least this often even
-                                  when unchanged (default 7; 0 disables)
+    FARM_NOTEBOOKLM_FORCE_AFTER_DAYS  upload a fresh BASE at least this
+                                  often (default 7; 0 disables)
     FARM_NOTEBOOKLM_POLL_TIMEOUT_SECONDS  processing wait budget (default 900)
     FARM_NOTEBOOKLM_HEALTHCHECK_URL  optional healthchecks.io ping URL
                                   (``/fail`` suffix on failure)
@@ -67,6 +71,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -200,14 +205,23 @@ class DockerRunner(_SubprocessMixin):
             raise SyncError("fingerprint output had no db= line")
         return parsed
 
-    def export_markdown_bytes(self, entity_id: int) -> bytes:
-        rc, _stdout, stderr = self._run_text(
-            self._exec(
-                "python", "manage.py", "export_markdown",
-                "--entity-id", str(entity_id),
-                "-o", self.CONTAINER_EXPORT,
-            )
-        )
+    def export_markdown_bytes(
+        self,
+        entity_id: int,
+        *,
+        since: datetime | None = None,
+        until: datetime | None = None,
+    ) -> bytes:
+        command = [
+            "python", "manage.py", "export_markdown",
+            "--entity-id", str(entity_id),
+            "-o", self.CONTAINER_EXPORT,
+        ]
+        if since is not None:
+            command += ["--since", since.isoformat()]
+        if until is not None:
+            command += ["--until", until.isoformat()]
+        rc, _stdout, stderr = self._run_text(self._exec(*command))
         if rc != 0:
             raise SyncError(
                 f"export_markdown failed inside the container (exit {rc}): "
@@ -226,6 +240,29 @@ class DockerRunner(_SubprocessMixin):
         finally:
             # Best-effort: the file lives in the container's /tmp.
             self._run_text(self._exec("rm", "-f", self.CONTAINER_EXPORT))
+
+    def mark_exported(
+        self,
+        entity_id: int,
+        *,
+        exported_from: datetime | None,
+        exported_through: datetime,
+        source_name: str = "",
+    ) -> None:
+        command = [
+            "python", "manage.py", "entity_notebook_mark_exported",
+            "--entity-id", str(entity_id),
+            "--exported-through", exported_through.isoformat(),
+            "--source-name", source_name,
+        ]
+        if exported_from is not None:
+            command += ["--exported-from", exported_from.isoformat()]
+        rc, _stdout, stderr = self._run_text(self._exec(*command))
+        if rc != 0:
+            raise SyncError(
+                "entity_notebook_mark_exported failed inside the container "
+                f"(exit {rc}): {stderr.strip()[-400:]}"
+            )
 
 
 class LocalRunner(_SubprocessMixin):
@@ -259,17 +296,49 @@ class LocalRunner(_SubprocessMixin):
             raise SyncError("fingerprint output had no db= line")
         return parsed
 
-    def export_markdown_bytes(self, entity_id: int) -> bytes:
-        rc, stdout, stderr = self._run_text(
-            self._manage(
-                "export_markdown", "--entity-id", str(entity_id), "--stdout"
-            )
-        )
+    def export_markdown_bytes(
+        self,
+        entity_id: int,
+        *,
+        since: datetime | None = None,
+        until: datetime | None = None,
+    ) -> bytes:
+        args = [
+            "export_markdown", "--entity-id", str(entity_id), "--stdout"
+        ]
+        if since is not None:
+            args += ["--since", since.isoformat()]
+        if until is not None:
+            args += ["--until", until.isoformat()]
+        rc, stdout, stderr = self._run_text(self._manage(*args))
         if rc != 0:
             raise SyncError(
                 f"export_markdown failed (exit {rc}): {stderr.strip()[-400:]}"
             )
         return stdout.encode("utf-8")
+
+    def mark_exported(
+        self,
+        entity_id: int,
+        *,
+        exported_from: datetime | None,
+        exported_through: datetime,
+        source_name: str = "",
+    ) -> None:
+        args = [
+            "entity_notebook_mark_exported",
+            "--entity-id", str(entity_id),
+            "--exported-through", exported_through.isoformat(),
+            "--source-name", source_name,
+        ]
+        if exported_from is not None:
+            args += ["--exported-from", exported_from.isoformat()]
+        rc, _stdout, stderr = self._run_text(self._manage(*args))
+        if rc != 0:
+            raise SyncError(
+                "entity_notebook_mark_exported failed "
+                f"(exit {rc}): {stderr.strip()[-400:]}"
+            )
 
 
 # --------------------------------------------------------------------------- #
@@ -330,12 +399,48 @@ def state_age_days(state: dict, now: datetime) -> float:
     return max(0.0, (now - uploaded).total_seconds()) / 86400.0
 
 
+def _format_range_time(value: datetime | None) -> str:
+    if value is None:
+        return "—"
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+_ROW_COUNT_RE = re.compile(r"^- \*\*Rows in this export:\*\* ([0-9,]+)", re.MULTILINE)
+
+
+def parse_export_row_count(text: str) -> int:
+    """Parse the ``Rows in this export`` header line (None -> 0)."""
+    match = _ROW_COUNT_RE.search(text)
+    if not match:
+        return 0
+    return int(match.group(1).replace(",", ""))
+
+
 def make_display_name(
     prefix: str,
     now: datetime,
     entity_name: str = "",
     entity_id: int | None = None,
+    *,
+    mode: str = "base",
+    exported_from: datetime | None = None,
+    exported_through: datetime | None = None,
 ) -> str:
+    if exported_through is not None:
+        label = (entity_name or "Entity").strip()
+        ident = f" (#{entity_id})" if entity_id is not None else ""
+        if mode == "delta":
+            return (
+                f"{prefix} — {label}{ident} — DELTA — "
+                f"{_format_range_time(exported_from)} → "
+                f"{_format_range_time(exported_through)}"
+            )
+        return (
+            f"{prefix} — {label}{ident} — BASE — through "
+            f"{_format_range_time(exported_through)}"
+        )
     stamp = now.strftime("%Y-%m-%d %H:%M")
     if entity_name or entity_id is not None:
         label = (entity_name or "Entity").strip()
@@ -353,19 +458,31 @@ def auto_sources(sources: list[dict], prefix: str) -> list[dict]:
 
 
 def warn_stale_auto_sources(sources, prefix, current_name, log) -> list[dict]:
-    stale = [
+    """List auto-export sources other than *current_name* (without demanding
+    deletion).
+
+    In the base+delta model old sources are intentional; superseded chains are
+    warned about only when a new base upload replaces them.
+    """
+    others = [
         source for source in auto_sources(sources, prefix)
         if source.get("name") != current_name
     ]
-    if stale:
+    return others
+
+
+def warn_superseded_auto_sources(sources, prefix, current_name, log) -> list[dict]:
+    superseded = warn_stale_auto_sources(sources, prefix, current_name, log)
+    if superseded:
         names = ", ".join(
-            f"{s.get('displayName')} ({s.get('name')})" for s in stale
+            f"{s.get('displayName')} ({s.get('name')})" for s in superseded
         )
         log(
-            f"WARNING: {len(stale)} stale auto-export source(s) still in the "
-            f"notebook — delete them in the NotebookLM UI: {names}"
+            f"ACTION REQUIRED: this new BASE supersedes {len(superseded)} "
+            f"older auto-export source(s); delete the old chain in the "
+            f"NotebookLM UI: {names}"
         )
-    return stale
+    return superseded
 
 
 def promote_source(state, source, fingerprint, export_info, now) -> dict:
@@ -397,6 +514,10 @@ def promote_source(state, source, fingerprint, export_info, now) -> dict:
         state["export_bytes"] = export_info.get("bytes")
         state["export_words"] = export_info.get("words")
         state["export_sha256"] = export_info.get("sha256")
+        if "exported_from" in export_info:
+            state["exported_from"] = export_info.get("exported_from")
+        if "exported_through" in export_info:
+            state["exported_through"] = export_info.get("exported_through")
     return state
 
 
@@ -454,39 +575,9 @@ class SyncConfig:
     healthcheck_url: str | None = None
     force: bool = False
     dry_run: bool = False
-
-
-def _skip_or_upload_unscoped_change(
-    config,
-    state,
-    sources,
-    info,
-    now,
-    log,
-):
-    """Return True when the scoped export equals the current uploaded one."""
-    if config.force or not state.get("current_source_name"):
-        return False
-    if state.get("notebook") != config.notebook:
-        return False
-    if state.get("export_sha256") != info.get("sha256"):
-        return False
-    age = state_age_days(state, now)
-    if config.force_after_days > 0 and age >= config.force_after_days:
-        log(
-            f"export unchanged but last upload is {age:.1f} days old "
-            f"(>= {config.force_after_days}); re-uploading"
-        )
-        return False
-    log(
-        "skip: scoped export unchanged since the current notebook source "
-        f"({state.get('current_display_name')})"
-    )
-    warn_stale_auto_sources(
-        sources, config.display_prefix, state.get("current_source_name"), log
-    )
-    ping_healthcheck(config.healthcheck_url, "", log)
-    return True
+    exported_from: datetime | None = None
+    exported_through: datetime | None = None
+    full: bool = False
 
 
 def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
@@ -561,11 +652,34 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
                 else:
                     log(f"adopted pending source {active['name']} "
                         f"({active.get('displayName')}) from the previous run")
+                    pending_from = _parse_iso(pending.get("exported_from"))
+                    pending_through = _parse_iso(pending.get("exported_through"))
+                    if pending_through is not None:
+                        try:
+                            runner.mark_exported(
+                                config.entity_id,
+                                exported_from=pending_from,
+                                exported_through=pending_through,
+                                source_name=active["name"],
+                            )
+                        except SyncError as exc:
+                            log(
+                                "ERROR: could not record the adopted pending "
+                                f"export range: {exc}"
+                            )
+                            ping_healthcheck(
+                                config.healthcheck_url, "/fail", log
+                            )
+                            return 4
+                        config.exported_from = pending_from
+                        config.exported_through = pending_through
                     pending_export = (
                         {
                             "sha256": pending.get("export_sha256"),
                             "bytes": pending.get("export_bytes"),
                             "words": pending.get("export_words"),
+                            "exported_from": pending.get("exported_from"),
+                            "exported_through": pending.get("exported_through"),
                         }
                         if pending.get("export_sha256")
                         else None
@@ -581,57 +695,81 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
             save_state(config.state_file, state)
 
     # 3. Change detection via the database fingerprint (fast precheck).
+    full_upload = config.full or config.exported_through is None
     try:
         fingerprint = runner.fingerprint()
     except SyncError as exc:
-        log(f"warning: fingerprint failed; taking a full upload ({exc})")
+        log(f"warning: fingerprint failed; checking the export directly ({exc})")
         fingerprint = None
 
     if (
         not config.force
+        and not full_upload
         and fingerprint is not None
         and state.get("current_source_name")
         and fingerprint_matches(state, fingerprint)
     ):
         age = state_age_days(state, now)
         if config.force_after_days > 0 and age >= config.force_after_days:
-            log(f"fingerprint unchanged but last upload is {age:.1f} days old "
-                f"(>= {config.force_after_days}); re-uploading")
+            full_upload = True
+            log(
+                f"fingerprint unchanged but last upload is {age:.1f} days old "
+                f"(>= {config.force_after_days}); uploading a fresh BASE"
+            )
         else:
             log("skip: no business change since the current notebook source "
                 f"({state.get('current_display_name')})")
-            warn_stale_auto_sources(
-                sources, config.display_prefix,
-                state.get("current_source_name"), log,
-            )
             ping_healthcheck(config.healthcheck_url, "", log)
             return 0
     elif config.force:
-        log("force: uploading regardless of fingerprint")
-    elif not state.get("current_source_name"):
-        log(f"first upload for entity #{config.entity_id}")
+        log("force: checking the export regardless of fingerprint")
+    elif full_upload and state.get("current_source_name"):
+        log(
+            f"uploading a fresh BASE for entity #{config.entity_id} "
+            f"(saved range: through {_format_range_time(config.exported_through)})"
+        )
+    elif full_upload:
+        log(f"first upload (BASE) for entity #{config.entity_id}")
     elif fingerprint is None:
         log("uploading (no fingerprint to compare against)")
     else:
-        log("exporting and comparing the scoped document")
+        log(
+            "exporting the DELTA since "
+            f"{_format_range_time(config.exported_through)}"
+        )
 
-    # 4. Export the entity-scoped document and validate it.
-    data = runner.export_markdown_bytes(config.entity_id)
-    info = validate_export(data)
-    display_name = make_display_name(
-        config.display_prefix, now_fn(), config.entity_name, config.entity_id
+    # 4. Export the entity-scoped document (base or change-time delta).
+    since = None if full_upload else config.exported_through
+    export_until = now_fn()
+    data = runner.export_markdown_bytes(
+        config.entity_id, since=since, until=export_until
     )
+    info = validate_export(data)
+    is_delta = since is not None
+    rows = parse_export_row_count(data.decode("utf-8", errors="replace"))
     log(
-        f"export ready: {info['bytes']:,} bytes, {info['words']:,} words, "
+        f"export ready: mode={'DELTA' if is_delta else 'BASE'}, rows={rows:,}, "
+        f"{info['bytes']:,} bytes, {info['words']:,} words, "
         f"sha256={info['sha256'][:16]}…"
     )
-
-    # Global changes outside this entity still leave the scoped export equal;
-    # skip without re-uploading unless forced or stale.
-    if _skip_or_upload_unscoped_change(
-        config, state, sources, info, now, log
-    ):
+    if is_delta and rows == 0:
+        log(
+            "skip: no new changes for entity "
+            f"#{config.entity_id} (scoped export unchanged since the current "
+            f"notebook source {state.get('current_display_name')})"
+        )
+        ping_healthcheck(config.healthcheck_url, "", log)
         return 0
+
+    display_name = make_display_name(
+        config.display_prefix,
+        export_until,
+        config.entity_name,
+        config.entity_id,
+        mode="delta" if is_delta else "base",
+        exported_from=since,
+        exported_through=export_until,
+    )
 
     if config.dry_run:
         log(
@@ -652,11 +790,13 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
         "export_sha256": info.get("sha256"),
         "export_bytes": info.get("bytes"),
         "export_words": info.get("words"),
+        "exported_from": since.isoformat() if since is not None else None,
+        "exported_through": export_until.isoformat(),
         "previous_source_name": state.get("current_source_name"),
     }
     save_state(config.state_file, state)
 
-    # 6. Upload, then wait for ACTIVE. The old source stays until then.
+    # 6. Upload, then wait for ACTIVE. The old sources stay in the notebook.
     try:
         source = client.upload_file(config.notebook, display_name, data)
     except SyncError as exc:
@@ -684,31 +824,44 @@ def run_sync(config: SyncConfig, client, runner, *, now_fn=None,
         ping_healthcheck(config.healthcheck_url, "/fail", log)
         return 4
 
-    previous = state.get("current_source_name")
-    if previous == active["name"]:
-        previous = state.get("previous_source_name")
-    promote_source(state, active, fingerprint, info, now_fn())
+    # Persist the new range only after Google reports the source ACTIVE.
+    try:
+        runner.mark_exported(
+            config.entity_id,
+            exported_from=since,
+            exported_through=export_until,
+            source_name=active["name"],
+        )
+    except SyncError as exc:
+        log(
+            "ERROR: source is ACTIVE but recording the export range failed: "
+            f"{exc} (pending marker retained for reconciliation)"
+        )
+        ping_healthcheck(config.healthcheck_url, "/fail", log)
+        return 4
+
+    info_with_range = {
+        **info,
+        "exported_from": since.isoformat() if since is not None else None,
+        "exported_through": export_until.isoformat(),
+    }
+    promote_source(state, active, fingerprint, info_with_range, now_fn())
     state["notebook"] = config.notebook
     state["entity_id"] = config.entity_id
     save_state(config.state_file, state)
-    log(f"uploaded {active.get('displayName')} ({active['name']}) — ACTIVE")
+    log(
+        f"uploaded {active.get('displayName')} ({active['name']}) — ACTIVE; "
+        f"range saved through {_format_range_time(export_until)}"
+    )
 
-    stale: list[dict] = []
-    try:
-        stale = warn_stale_auto_sources(
-            client.list_sources(config.notebook), config.display_prefix,
-            active["name"], log,
-        )
-    except SyncError as exc:
-        log(f"warning: could not list sources after upload: {exc}")
-    if previous and previous != active["name"]:
-        log(
-            "ACTION REQUIRED: delete the previous source in the NotebookLM "
-            f"UI: {previous} (the official API cannot delete sources yet)"
-        )
-    elif stale:
-        log("ACTION REQUIRED: delete the stale auto-export source(s) listed "
-            "in the WARNING above in the NotebookLM UI")
+    if not is_delta:
+        try:
+            warn_superseded_auto_sources(
+                client.list_sources(config.notebook), config.display_prefix,
+                active["name"], log,
+            )
+        except SyncError as exc:
+            log(f"warning: could not list sources after upload: {exc}")
     ping_healthcheck(config.healthcheck_url, "", log)
     return 0
 
@@ -797,6 +950,7 @@ def build_config(args: argparse.Namespace) -> tuple[SyncConfig, list[str]]:
         healthcheck_url=os.environ.get("FARM_NOTEBOOKLM_HEALTHCHECK_URL"),
         force=args.force,
         dry_run=args.dry_run,
+        full=args.full,
     )
     return config, compose_cmd
 
@@ -806,9 +960,9 @@ def main(argv: list[str] | None = None) -> int:
         prog="notebooklm_sync.py",
         description=(
             "Upload one entity's scoped Markdown export to the Gemini "
-            "Notebook notebook registered on that entity's notebook_uid "
-            "(official API; the previous source is flagged for manual "
-            "deletion until Google ships source deletion)."
+            "Notebook notebook registered on that entity's notebook_uid: "
+            "first run uploads a full BASE, later runs upload change-time "
+            "DELTAs from the range saved on the entity."
         ),
     )
     parser.add_argument(
@@ -824,10 +978,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="run manage.py with this interpreter instead of docker compose")
     parser.add_argument("--display-prefix", help="auto-export source display-name prefix")
     parser.add_argument("--force-after-days", type=int,
-                        help="re-upload at least this often even if unchanged (0 disables)")
+                        help="upload a fresh BASE at least this often (0 disables)")
     parser.add_argument("--poll-timeout", type=float,
                         help="seconds to wait for a source to become ACTIVE")
-    parser.add_argument("--force", action="store_true", help="upload even if unchanged")
+    parser.add_argument("--force", action="store_true",
+                        help="check the export even if the fingerprint is unchanged")
+    parser.add_argument("--full", action="store_true",
+                        help="upload a full BASE and reset the saved range")
     parser.add_argument("--dry-run", action="store_true",
                         help="fingerprint + export + validate, but send nothing")
     parser.add_argument("--list-sources", action="store_true",
@@ -853,6 +1010,13 @@ def main(argv: list[str] | None = None) -> int:
                 "form first"
             )
         config.notebook = notebook_resource(uid)
+        try:
+            config.exported_from = _parse_iso(target.get("exported_from"))
+            config.exported_through = _parse_iso(target.get("exported_through"))
+        except ValueError as exc:
+            raise ConfigError(
+                f"invalid saved export range on entity #{config.entity_id}: {exc}"
+            ) from exc
 
         token_data = token_data_from_env()
         project_id = args.project_id or token_data.get("project_id")
@@ -876,10 +1040,9 @@ def main(argv: list[str] | None = None) -> int:
                     f"created={source.get('createTime')} "
                     f"title={source.get('displayName')}"
                 )
-            print("( * = auto-export source; delete stale ones in the "
-                  "NotebookLM UI )")
-            warn_stale_auto_sources(
-                sources, config.display_prefix, current, print
+            print(
+                "( * = auto-export source; BASE + DELTA sources are kept — "
+                "delete an old chain after uploading a new BASE )"
             )
             return 0
 

@@ -1,15 +1,24 @@
 # NotebookLM sync
 
-Each entity can carry a **NotebookLM notebook UID** (`Entity.notebook_uid`) and
-send only its own data to that notebook, two ways:
+Each entity carries a **NotebookLM notebook UID** (`Entity.notebook_uid`) and
+its **saved export range** (`EntityNotebookExport`: `exported_from`,
+`exported_through`, `last_source_name`). The first upload is a full **BASE**
+export; every later upload exports only the **DELTA** changed since the saved
+change-time watermark (`created_at`/`updated_at`, UTC). That lets a notebook
+start with a complete basic entity database and then receive small incremental
+sources.
+
+Two upload paths share the same saved range:
 
 - **Entity detail button** — staff click **Upload to NotebookLM** on the
-  entity page; the app builds that entity's scoped Markdown export and uploads
-  it as a new source to the notebook registered on the entity. The button is
-  shown when `notebook_uid` is set (and hidden for read-only accounts).
+  entity page; the first click uploads a BASE and later clicks upload DELTAs.
+  A read-only link **Open NotebookLM notebook** and the saved range are also
+  shown on the entity page. **Upload full database** starts a new BASE and
+  resets the saved range.
 - **Nightly cron script** (`scripts/notebooklm_sync.sh`) — one cron line per
-  entity; requires `ENTITY_ID`, reads the entity row's `notebook_uid`, exports
-  only that entity and uploads to its notebook.
+  entity; requires `ENTITY_ID`, reads the entity row's `notebook_uid` and
+  saved range, exports a BASE or DELTA, and records the new range only after
+  the uploaded source reaches `ACTIVE`.
 
 The scoped export is built by `manage.py export_markdown --entity-id <id>` (any
 `Entity` type works, not only projects). It contains the anchor entity, every
@@ -25,16 +34,23 @@ The export deliberately contains **no precomputed financial snapshot**: instead
 its data-model section explains entity types vs roles, the virtual System/World
 entities, issuance vs payment transactions, every transaction type's usage, and
 exact formulas instructing NotebookLM to calculate fund balances, payables,
-receivables and project P&L from the included rows.
+receivables and project P&L from the included rows. Its header also carries the
+**Reversal policy**, **Adjustment mechanics** and (for deltas) **how to merge
+with earlier sources**; deltas instruct the notebook to deduplicate rows by
+`(table, id)` using the newest source.
 
 > **The one limitation:** the official Gemini Notebook API is in Public
 > Preview and has **no source-delete endpoint yet** — Google lists "Supporting
-> deleting notebooks and sources" on its roadmap. So both the button and the
-> sync upload a new dated snapshot and log/remind you to delete the previous
-> source in the NotebookLM web UI. Until you delete it, the notebook holds two
-> snapshots and answers can mix stale and current figures. When Google ships
-> deletion, `delete_source()` in `apps/app_base/notebooklm_client.py` is the
-> single place to wire it in.
+> deleting notebooks and sources" on its roadmap. In the BASE+DELTA flow the
+> old sources are intentional and must be kept. Only when you upload a new
+> BASE (or change an entity's notebook UID) do you optionally delete the old
+> BASE+DELTA chain in the NotebookLM web UI; both paths log that reminder.
+> When Google ships deletion, `delete_source()` in
+> `apps/app_base/notebooklm_client.py` is the single place to wire it in.
+
+A hard-deleted row inside the grace window cannot be represented in an
+append-only delta; the notebook keeps its earlier version. Use **Upload full
+database** on an empty/new notebook if you need a clean rebuild.
 
 The admin "Database export / Download Markdown" card was removed. The
 management command remains for scripts and the entity upload flow.
@@ -109,7 +125,9 @@ configured on this server" error; nothing is uploaded.
 Edit the entity (project or person — any entity type) in the UI, paste the
 notebook UID into **NotebookLM notebook UID** (a bare id, `notebooks/<id>`, or
 the notebook URL all normalize to the bare id), and save. The entity detail
-page then shows **Upload to NotebookLM** for staff accounts.
+page then shows the **Open NotebookLM notebook** link, the saved export range,
+and **Upload to NotebookLM** for staff accounts. Changing the UID clears the
+saved range so the new notebook starts with a full BASE.
 
 ### 4. Cron for periodic sync (one line per entity)
 
@@ -123,11 +141,12 @@ MAILTO=you@example.com
 ```
 
 `ENTITY_ID` is **required** for the sync script; it reads the target
-`notebook_uid` from that entity's row (there is no notebook environment
-variable). Add one cron line per entity you want synced. If a row's
-`notebook_uid` is later changed, the next run targets the new notebook. The
-script loads the OAuth keys from the checkout `.env` automatically, so the
-crontab does not need client id/secret/token variables.
+`notebook_uid` and saved export range from that entity's row (there is no
+notebook environment variable). Add one cron line per entity you want synced.
+If a row's `notebook_uid` is later changed, the saved range is cleared and the
+next run targets the new notebook with a full BASE. The script loads the OAuth
+keys from the checkout `.env` automatically, so the crontab does not need
+client id/secret/token variables.
 
 `FARM_NOTEBOOKLM_HEALTHCHECK_URL` (optional) makes the sync ping
 healthchecks.io on success and `/fail` on failure. A separate cron line (rather
@@ -139,29 +158,35 @@ than hooking into `backup.sh`) keeps failures independent.
 logging under `~/.farm-notebooklm/logs/`, and a one-line `last-run.txt`.
 
 1. **Resolves the entity** via `manage.py entity_notebook_target --entity-id
-   $ENTITY_ID` inside the `web` container: entity must exist and have a
-   non-empty `notebook_uid`; otherwise it fails with a clear configuration
-   error and uploads nothing.
+   $ENTITY_ID` inside the `web` container: entity must exist, have a
+   non-empty `notebook_uid`, and its saved range is returned as JSON
+   (`exported_from` / `exported_through`).
 2. **Preflights Google:** refreshes the access token and calls
    `GetNotebook` + `ListSources` on the entity's notebook before exporting.
 3. **Reconciles an interrupted upload** from the per-entity pending marker by
-   display name (adopt / wait / clear) instead of blindly creating duplicates.
-4. **Skips unchanged data:** the whole-DB `manage.py fingerprint` is the fast
-   precheck, then the canonical SHA-256 of the entity-scoped export (ignoring
-   the `Generated:` header) is compared with the last successful upload.
-   Changes outside this entity (other projects, audit rows, logins) therefore
-   do not re-upload. Force a re-upload with `--force` or after
-   `FARM_NOTEBOOKLM_FORCE_AFTER_DAYS` (default 7).
+   display name (adopt / wait / clear) instead of blindly creating duplicates;
+   an adopted source also records its pending range via
+   `manage.py entity_notebook_mark_exported`.
+4. **Skips unchanged data:** when no BASE is needed and the entity range is
+   set, the whole-DB `manage.py fingerprint` is the fast precheck (the export
+   watermark row is ignored by the fingerprint). Otherwise a DELTA with zero
+   changed rows is skipped without uploading. Changes outside this entity
+   therefore do not re-upload. Force re-export with `--force`; force a fresh
+   BASE after `FARM_NOTEBOOKLM_FORCE_AFTER_DAYS` (default 7) or with `--full`.
 5. **Exports and validates** with `manage.py export_markdown --entity-id
-   $ENTITY_ID -o /tmp/...` inside the container (limit/format checks against
-   Google's 200 MiB / 500,000-word per-source limits).
-6. **Uploads a new dated source** (`text/markdown`, multipart `UploadSource`)
-   named `<prefix> — <Entity Name> (#id) — YYYY-MM-DD HH:MM` and polls until
-   `ACTIVE`. `FAILED`/timeout leaves the old source current authoritative;
-   a timeout keeps the pending marker for the next run's reconciliation.
-7. **Records state only after `ACTIVE`** in a per-entity state file
-   `~/.farm-notebooklm/state-<ENTITY_ID>.json` (mode 600), then logs the
-   manual-delete instruction and warns about stale auto-export sources.
+   $ENTITY_ID --since <exported_through> --until <now> -o /tmp/...` for a
+   delta, or without `--since` for a BASE, inside the container (limit/format
+   checks against Google's 200 MiB / 500,000-word per-source limits).
+6. **Uploads a new source** (`text/markdown`, multipart `UploadSource`) named
+   `<prefix> — <Entity Name> (#id) — BASE — through YYYY-MM-DD HH:MM UTC` or
+   `… — DELTA — <from> → <to>` and polls until `ACTIVE`. `FAILED`/timeout
+   leaves the previous range authoritative; a timeout keeps the pending
+   marker for the next run's reconciliation.
+7. **Records state only after `ACTIVE`** in the per-entity state file
+   `~/.farm-notebooklm/state-<ENTITY_ID>.json` (mode 600) and on the entity
+   via `manage.py entity_notebook_mark_exported`. Old DELTA sources are kept;
+   only after a new BASE does it list the superseded old chain for manual
+   deletion.
 
 ## Day-to-day commands
 
@@ -171,8 +196,9 @@ cd ~/farm-hisab
 # Entity detail button: use the UI (staff).
 
 # Periodic host sync for one entity:
-ENTITY_ID=7 ./scripts/notebooklm_sync.sh                # run now (skips if unchanged)
-ENTITY_ID=7 ./scripts/notebooklm_sync.sh --force        # upload even if unchanged
+ENTITY_ID=7 ./scripts/notebooklm_sync.sh                # BASE on first run, else DELTA
+ENTITY_ID=7 ./scripts/notebooklm_sync.sh --force        # re-check/export even if fingerprint unchanged
+ENTITY_ID=7 ./scripts/notebooklm_sync.sh --full         # upload a new full BASE and reset the range
 ENTITY_ID=7 ./scripts/notebooklm_sync.sh --dry-run      # export + validate, send nothing
 ENTITY_ID=7 ./scripts/notebooklm_sync.sh --list-sources # show that entity's notebook sources
 cat ~/.farm-notebooklm/last-run.txt                     # one-line status
@@ -184,12 +210,14 @@ From a dev checkout without Docker, add `--local` and
 
 ## The manual-delete routine
 
-After an upload, the UI message / cron log names the new source and reminds
-you to delete any previous dated source in the NotebookLM UI. The sync also
-warns on any stale auto-export sources in that notebook and
-`--list-sources` marks them with `*`. Free-tier notebooks hold 50 sources, so
-cleanup matters. Manual (non-auto) sources are never touched — matching is by
-the `Farm database — auto-export` display-name prefix only.
+BASE + DELTA sources accumulate on purpose; do **not** delete previous deltas
+after a normal upload. Only when you start a new BASE (via **Upload full
+database**, `--full`, or a forced re-baseline) does the UI message / cron log
+list the superseded old chain for manual deletion in the NotebookLM UI.
+`--list-sources` marks auto-export sources with `*`. Free-tier notebooks hold
+50 sources, so delete an old chain after re-baselining. Manual (non-auto)
+sources are never touched — matching is by the
+`Farm database — auto-export` display-name prefix only.
 
 ## Failure modes
 
@@ -204,8 +232,9 @@ the `Farm database — auto-export` display-name prefix only.
 | `entity #N does not exist` | Wrong `ENTITY_ID` | Check the id in the entity URL |
 | `still PROCESSING after 900s` | Google still ingesting; pending marker retained | Next run reconciles automatically; raise `FARM_NOTEBOOKLM_POLL_TIMEOUT_SECONDS` if needed |
 | `source failed processing: code=3` | Export exceeded a source limit or was rejected | Old source remains authoritative; inspect export size/words |
-| Stale auto-export warning | Previous source not yet deleted | Delete the named source(s) in the NotebookLM UI |
-| Uploads stop while `last-run.txt` says `ok` | Scoped data genuinely unchanged (skip) | Expected; `--force` uploads regardless; stale re-upload after 7 days |
+| Superseded auto-export warning | A new BASE replaced the old chain | Delete the named old BASE+DELTA sources in the NotebookLM UI |
+| Uploads stop while `last-run.txt` says `ok` | No rows changed since the saved watermark (delta empty) | Expected; `--force` re-checks; `--full` uploads a fresh BASE |
+| Entity detail has no saved range after upload | Source still PROCESSING or upload failed | Wait for sync/upload again; the range advances only on `ACTIVE` |
 
 ## Security notes
 

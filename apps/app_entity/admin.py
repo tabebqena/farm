@@ -9,7 +9,13 @@ from django.contrib import admin
 
 from apps.app_base.admin_guard import NoDeleteModelAdminMixin
 
-from .models import ContactInfo, Entity, EntityFile, Stakeholder
+from .models import (
+    ContactInfo,
+    Entity,
+    EntityFile,
+    EntityNotebookExport,
+    Stakeholder,
+)
 from .models.category import (
     FinancialCategoriesEntitiesRelations,
     FinancialCategory,
@@ -28,6 +34,19 @@ class EntityFileClass(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`EntityFile`."""
 
     ...
+
+
+@admin.register(EntityNotebookExport)
+class EntityNotebookExportAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
+    """Admin for the per-entity NotebookLM export range."""
+
+    list_display = (
+        "entity",
+        "exported_from",
+        "exported_through",
+        "last_source_name",
+    )
+    raw_id_fields = ("entity",)
 
 
 @admin.register(ContactInfo)

@@ -100,3 +100,27 @@ Implemented:
   System/World details, concrete issuance vs payment examples, transaction
   types usage, removed `## Financial snapshot`; added calculation formulas
   and reversal rules under `### How to calculate the key figures`).
+
+## Follow-up (2026-12-20, v2.20.0): base + delta exports, saved range, header policies
+
+Implemented:
+
+- `EntityNotebookExport` one-to-one range/watermark row (`exported_from`,
+  `exported_through`, `last_source_name`), cleared when `notebook_uid`
+  changes; migration `0016_entitynotebookexport`; admin registration.
+- `export_markdown --since/--until` change-time delta filtering over the full
+  entity scope (FK/M2M labels still resolve against full scope); empty delta
+  skipped; `MarkdownExport` metadata and `build_markdown_export()`.
+- Export header additions: **Reversal policy**, **Adjustment mechanics**,
+  delta merge rules; Base/Delta mode + range + row-count bullets; updated
+  relationship map (single-row `InvoiceItemAdjustment`, `ExpenseLineAdjustment`)
+  and adjustment wording.
+- Entity detail: `Entity.notebook_url` link, saved range text, **Upload full
+  database** reset action; first upload BASE, later DELTA; range persisted
+  only when source is `ACTIVE` (bounded web poll, shared `poll_source`).
+- `entity_notebook_mark_exported` command; `entity_notebook_target` includes
+  range; host sync exports range via `--since/--until`, names BASE/DELTA
+  sources, marks range after `ACTIVE` (including pending adoption), keeps old
+  sources, and adds `--full`; `fingerprint` ignores the export-state table.
+- Docs (`NOTEBOOKLM_SYNC.md`), Arabic catalog, `CHANGES.md`, `VERSION` 2.20.0;
+  tests updated/added.

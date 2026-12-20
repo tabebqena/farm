@@ -386,6 +386,39 @@ class NotebookLMClient:
         )
 
 
+def poll_source(
+    client,
+    source_name: str,
+    timeout_seconds: float,
+    sleep=time.sleep,
+    monotonic=time.monotonic,
+    initial: float = 5.0,
+    maximum: float = 30.0,
+) -> dict:
+    """Poll a source until it is ``ACTIVE``; raise on FAILED/timeout."""
+    deadline = monotonic() + timeout_seconds
+    interval = initial
+    while True:
+        source = client.get_source(source_name)
+        state = source.get("state")
+        if state == "ACTIVE":
+            return source
+        if state == "FAILED":
+            error = source.get("error") or {}
+            raise UploadError(
+                f"source {source_name} failed processing: "
+                f"code={error.get('code')} message={error.get('message')}"
+            )
+        if monotonic() >= deadline:
+            raise PollTimeout(
+                f"source {source_name} still {state or 'PROCESSING'} after "
+                f"{timeout_seconds:.0f}s; the pending marker is retained and "
+                "the next run will reconcile it instead of re-uploading"
+            )
+        sleep(interval)
+        interval = min(interval * 2, maximum)
+
+
 # --------------------------------------------------------------------------- #
 # Export validation
 # --------------------------------------------------------------------------- #

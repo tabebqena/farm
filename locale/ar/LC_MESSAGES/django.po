@@ -9724,3 +9724,45 @@ msgstr "الكمية الجديدة:"
 
 msgid "New Unit Price:"
 msgstr "سعر الوحدة الجديد:"
+
+msgid "Last NotebookLM export:"
+msgstr "آخر تصدير إلى NotebookLM:"
+
+msgid "No new changes since the last NotebookLM export (%(through)s UTC); nothing was uploaded."
+msgstr "لا توجد تغييرات جديدة منذ آخر تصدير إلى NotebookLM (%(through)s UTC)؛ لم يتم رفع شيء."
+
+msgid "NotebookLM export range not set yet — next upload will be a full base."
+msgstr "نطاق التصدير إلى NotebookLM غير محدد بعد — الرفع التالي سيكون نسخة أساسية كاملة."
+
+msgid "Open NotebookLM notebook"
+msgstr "فتح دفتر NotebookLM"
+
+msgid "Start a new full base export and reset the saved range"
+msgstr "بدء تصدير أساسي كامل جديد وإعادة تعيين النطاق المحفوظ"
+
+msgid "Upload full database"
+msgstr "رفع قاعدة البيانات كاملة"
+
+msgid "Uploaded %(mode)s export to NotebookLM as “%(title)s” and saved the exported range through %(through)s UTC."
+msgstr "تم رفع تصدير %(mode)s إلى NotebookLM باسم “%(title)s” وحفظ نطاق التصدير حتى %(through)s UTC."
+
+msgid "Uploaded %(mode)s export to NotebookLM as “%(title)s”. The source is still processing, so the saved export range was not advanced; run the sync or upload again later."
+msgstr "تم رفع تصدير %(mode)s إلى NotebookLM باسم “%(title)s”. لا يزال المصدر قيد المعالجة، لذلك لم يتقدم نطاق التصدير المحفوظ؛ شغّل المزامنة أو ارفع مرة أخرى لاحقًا."
+
+msgid "entity NotebookLM export"
+msgstr "تصدير NotebookLM للكيان"
+
+msgid "entity NotebookLM exports"
+msgstr "تصديرات NotebookLM للكيان"
+
+msgid "exported from"
+msgstr "مصدَّر من"
+
+msgid "exported through"
+msgstr "مصدَّر حتى"
+
+msgid "full base through"
+msgstr "نسخة أساسية كاملة حتى"
+
+msgid "last source name"
+msgstr "اسم آخر مصدر"

@@ -83,6 +83,7 @@ class EntityDetailView(View):
             ),
             "note_form": ProjectNoteForm(),
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
+            "notebook_export": entity.get_notebook_export_state(),
         }
 
         return render(request, "app_entity/entity_detail.html", context)

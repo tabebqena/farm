@@ -7,10 +7,12 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.app_base.entity_scope import EntityScopeError, build_entity_scope
 from apps.app_base.management.commands.export_markdown import (
     build_markdown_document,
+    build_markdown_export,
 )
 from apps.app_entity.models import (
     ContactInfo,
@@ -199,6 +201,64 @@ class ExportEntityScopeTests(TestCase):
         self.assertNotIn("OTHER_PROJECT_CONTACT@example.test", document)
         self.assertNotIn("OTHER_PRODUCT_MARKER", document)
         self.assertNotIn("Other Funder", document)
+
+    def test_scoped_export_header_has_reversal_and_adjustment_policy(self):
+        document = build_markdown_document(entity_id=self.project.pk)
+        self.assertIn("## Reversal policy", document)
+        self.assertIn("reversal_of", document)
+        self.assertIn("Never count an original and its mirror", document)
+        self.assertIn("## Adjustment mechanics", document)
+        self.assertIn("non-cash ledger transaction", document)
+        self.assertIn("InvoiceItemAdjustment", document)
+        self.assertIn("ExpenseLineAdjustment", document)
+        self.assertIn("ExpenseLineAdjustment.adjustment", document)
+
+    def test_delta_export_contains_only_rows_changed_in_range(self):
+        watermark = timezone.now()
+        delta_operation = ProjectFundingOperation(
+            source=self.person,
+            destination=self.project,
+            amount=Decimal("250.00"),
+            operation_type=OperationType.PROJECT_FUNDING,
+            date=date.today(),
+            description="DELTA_OP_MARKER",
+            officer=self.officer,
+        )
+        delta_operation.save()
+        until = timezone.now()
+
+        export = build_markdown_export(
+            entity_id=self.project.pk, since=watermark, until=until
+        )
+        self.assertTrue(export.is_delta)
+        self.assertGreater(export.changed_rows, 0)
+        document = export.document
+        self.assertIn("Delta (changes only)", document)
+        self.assertIn("## Delta export — how to merge with earlier sources", document)
+        self.assertIn("DELTA_OP_MARKER", document)
+        self.assertNotIn("ANCHOR_OP_MARKER", document)
+        self.assertNotIn("OTHER_PROJECT_OP_MARKER", document)
+        self.assertNotIn("OTHER_PROJECT_NOTE_BODY", document)
+        # References resolve against the full scope even when the referenced
+        # entity row itself was not changed in the range.
+        self.assertIn(f"Scope Funder (#{self.person.pk})", document)
+
+    def test_delta_export_with_no_changes_is_empty(self):
+        moment = timezone.now()
+        export = build_markdown_export(
+            entity_id=self.project.pk, since=moment, until=moment
+        )
+        self.assertTrue(export.is_delta)
+        self.assertEqual(export.changed_rows, 0)
+        self.assertIn("- **Rows in this export:** 0", export.document)
+
+    def test_base_export_with_cutoff_includes_existing_rows(self):
+        until = timezone.now()
+        export = build_markdown_export(entity_id=self.project.pk, until=until)
+        self.assertFalse(export.is_delta)
+        self.assertIn("Base (complete snapshot)", export.document)
+        self.assertIn("ANCHOR_OP_MARKER", export.document)
+        self.assertNotIn("## Delta export — how to merge", export.document)
 
     def test_scoped_export_has_no_snapshot_and_has_calculation_rules(self):
         document = build_markdown_document(entity_id=self.project.pk)

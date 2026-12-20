@@ -42,11 +42,18 @@ PREFIX = sync.DEFAULT_DISPLAY_PREFIX
 
 VALID_EXPORT = (
     "# Farm Financial Database — Complete Data Export\n\n"
-    "- **Generated:** 2026-12-18 02:45 (UTC)\n\n"
+    "- **Generated:** 2026-12-18 02:45 (UTC)\n"
+    "- **Export mode:** Delta (changes only)\n"
+    "- **Rows in this export:** 1\n\n"
     "## How the data fits together\n\n"
     "### How to calculate the key figures\n\n"
     "| id | name |\n| --- | --- |\n| 1 | Musa |\n"
 ).encode("utf-8")
+
+
+EMPTY_DELTA_EXPORT = VALID_EXPORT.replace(
+    b"- **Rows in this export:** 1", b"- **Rows in this export:** 0"
+)
 
 
 def _json_body(payload) -> bytes:
@@ -246,15 +253,23 @@ class FakeRunner:
                                              "media": "media-new"}
         self._export = export
         self._fail = fail
+        self.export_calls = []
+        self.marked = []
 
     def fingerprint(self):
         if self._fail:
             raise sync.SyncError("fingerprint boom")
         return dict(self._fingerprint)
 
-    def export_markdown_bytes(self, entity_id):
+    def export_markdown_bytes(self, entity_id, *, since=None, until=None):
         assert entity_id == 7
+        self.export_calls.append((since, until))
         return self._export
+
+    def mark_exported(self, entity_id, *, exported_from, exported_through,
+                      source_name=""):
+        assert entity_id == 7
+        self.marked.append((exported_from, exported_through, source_name))
 
 
 class FakeClient:
@@ -307,6 +322,8 @@ class RunSyncTests(SimpleTestCase):
             "notebook": NOTEBOOK,
             "state_file": Path(tmp) / "state.json",
             "poll_timeout_seconds": 60,
+            "exported_from": datetime(2026, 12, 16, 2, 45, tzinfo=timezone.utc),
+            "exported_through": datetime(2026, 12, 17, 2, 45, tzinfo=timezone.utc),
         }
         kwargs.update(overrides)
         return sync.SyncConfig(**kwargs)
@@ -352,8 +369,11 @@ class RunSyncTests(SimpleTestCase):
                 _source(f"{NOTEBOOK}/sources/old", f"{PREFIX} — Test Project (#7) — 2026-12-17 02:45"),
             ])
             # Global fingerprint changed (another entity / audit row), but the
-            # scoped document is byte-identical after ignoring Generated.
-            runner = FakeRunner({"algo": "1", "db": "db-other-entity", "media": "m"})
+            # entity-scoped delta has no changed rows.
+            runner = FakeRunner(
+                {"algo": "1", "db": "db-other-entity", "media": "m"},
+                export=EMPTY_DELTA_EXPORT,
+            )
             rc, logs = self._run(config, client, runner)
             self.assertEqual(rc, 0)
             self.assertEqual(client.uploads, [])
@@ -372,13 +392,18 @@ class RunSyncTests(SimpleTestCase):
             self.assertEqual(client.uploads, [])
             self.assertTrue(any("skip:" in line for line in logs))
 
-    def test_first_upload_success(self):
+    def test_first_upload_success_is_base_and_saves_range(self):
         with tempfile.TemporaryDirectory() as tmp:
-            config = self._config(tmp)
+            config = self._config(tmp, exported_from=None, exported_through=None)
             client = FakeClient(poll_states=["PROCESSING", "ACTIVE"])
-            rc, logs = self._run(config, client, FakeRunner())
+            runner = FakeRunner()
+            rc, logs = self._run(config, client, runner)
             self.assertEqual(rc, 0)
             self.assertEqual(len(client.uploads), 1)
+            self.assertIn("BASE", client.uploads[0]["displayName"])
+            self.assertEqual(len(runner.marked), 1)
+            self.assertIsNone(runner.marked[0][0])
+            self.assertIsNotNone(runner.marked[0][1])
             state = sync.load_state(config.state_file)
             self.assertEqual(state["current_source_name"],
                              client.uploads[0]["name"])
@@ -387,24 +412,27 @@ class RunSyncTests(SimpleTestCase):
             self.assertEqual(state["fingerprint_db"], "db-new")
             self.assertTrue(any("ACTIVE" in line for line in logs))
 
-    def test_replacement_records_previous_and_demands_manual_delete(self):
+    def test_delta_upload_keeps_previous_sources_without_delete_action(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = self._config(tmp)
             self._seed_state(config)
             client = FakeClient(
                 sources=[_source(f"{NOTEBOOK}/sources/old",
-                                 f"{PREFIX} 2026-12-17 02:45")],
+                                 f"{PREFIX} — Test Project (#7) — BASE — through 2026-12-17 02:45 UTC")],
                 poll_states=["ACTIVE"],
             )
-            rc, logs = self._run(config, client, FakeRunner())
+            runner = FakeRunner()
+            rc, logs = self._run(config, client, runner)
             self.assertEqual(rc, 0)
+            self.assertEqual(len(client.uploads), 1)
+            self.assertIn("DELTA", client.uploads[0]["displayName"])
+            self.assertEqual(runner.marked[0][0], config.exported_through)
+            self.assertIsNotNone(runner.marked[0][1])
             state = sync.load_state(config.state_file)
             self.assertEqual(state["previous_source_name"],
                              f"{NOTEBOOK}/sources/old")
             joined = "\n".join(logs)
-            self.assertIn("ACTION REQUIRED", joined)
-            self.assertIn(f"{NOTEBOOK}/sources/old", joined)
-            self.assertIn("WARNING:", joined)  # stale list after upload
+            self.assertNotIn("ACTION REQUIRED", joined)
 
     def test_failed_source_keeps_old_current(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -527,7 +555,7 @@ class RunSyncTests(SimpleTestCase):
             self.assertEqual(len(client.uploads), 1)
             self.assertTrue(any("fingerprint failed" in l for l in logs))
 
-    def test_stale_auto_sources_warn_by_name_on_skip(self):
+    def test_old_auto_sources_are_not_called_stale_on_delta_skip(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = self._config(tmp)
             self._seed_state(config)
@@ -540,7 +568,7 @@ class RunSyncTests(SimpleTestCase):
             rc, logs = self._run(config, client, runner)
             self.assertEqual(rc, 0)
             joined = "\n".join(logs)
-            self.assertIn("sources/stale1", joined)
+            self.assertNotIn("ACTION REQUIRED", joined)
             self.assertNotIn("My hand-written notes", joined)
 
     def test_state_roundtrip_and_corrupt_state(self):

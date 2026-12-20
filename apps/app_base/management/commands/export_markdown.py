@@ -22,7 +22,8 @@ Examples::
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, time
+from dataclasses import dataclass
+from datetime import date, datetime, time, timezone as dt_timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable
@@ -32,7 +33,7 @@ from django.apps import apps as django_apps
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
-from django.db.models import Model
+from django.db.models import Model, Q
 from django.utils import timezone
 
 from apps.app_base.entity_scope import (
@@ -52,6 +53,9 @@ SYSTEM_APPS = {"admin", "auth", "contenttypes", "sessions", "messages", "staticf
 # High-volume provenance apps: excluded by default because their JSON payloads
 # drown the business data in an LLM source.
 AUDIT_APPS = {"app_audit"}
+
+# Operational bookkeeping models that are not part of the business export.
+INTERNAL_MODELS = {"app_entity.EntityNotebookExport"}
 
 # Never write secrets into an exported document.
 HIDDEN_FIELDS = {
@@ -131,6 +135,41 @@ MODEL_ORDER = {
 # --------------------------------------------------------------------------- #
 # Small formatting helpers
 # --------------------------------------------------------------------------- #
+@dataclass
+class MarkdownExport:
+    """Rendered export plus the range metadata the upload flows need."""
+
+    document: str
+    changed_rows: int
+    is_delta: bool
+    since: datetime | None
+    until: datetime | None
+
+
+def parse_export_timestamp(value: str | datetime | None, label: str) -> datetime | None:
+    """Parse an ISO timestamp (date, naive, or aware) into an aware UTC value."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        raw = str(value).strip()
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{label} must be an ISO date/time, got {raw!r}") from exc
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt_timezone.utc)
+    return parsed.astimezone(dt_timezone.utc)
+
+
+def _format_timestamp(value: datetime | None) -> str:
+    if value is None:
+        return EMPTY
+    value = value.astimezone(dt_timezone.utc)
+    return value.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
 def _clean_text(text: str) -> str:
     """Collapse newlines/whitespace and escape Markdown table separators."""
     text = " ".join(text.replace("\r", " ").replace("\n", " ").split())
@@ -281,6 +320,8 @@ def _app_models(app_config) -> list[Model]:
     for model in app_config.get_models():
         if model._meta.proxy or model._meta.auto_created:
             continue
+        if model._meta.label in INTERNAL_MODELS:
+            continue
         models.append(model)
     order = MODEL_ORDER.get(app_config.label, [])
     index = {name: position for position, name in enumerate(order)}
@@ -352,6 +393,24 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--since",
+            default=None,
+            metavar="ISO",
+            help=(
+                "Delta export: include only entity-scoped rows whose "
+                "created_at or updated_at is after this UTC/ISO timestamp."
+            ),
+        )
+        parser.add_argument(
+            "--until",
+            default=None,
+            metavar="ISO",
+            help=(
+                "Upper change-time cut-off for the export (UTC/ISO timestamp). "
+                "Used together with --since for a delta range."
+            ),
+        )
+        parser.add_argument(
             "--max-rows",
             type=int,
             default=0,
@@ -375,6 +434,25 @@ class Command(BaseCommand):
         self.max_rows = max(0, options["max_rows"])
         self.max_text = max(0, options["max_text"])
         self.scope = None
+        self.range_since = None
+        self.range_until = None
+        try:
+            self.range_since = parse_export_timestamp(
+                options.get("since"), "--since"
+            )
+            self.range_until = parse_export_timestamp(
+                options.get("until"), "--until"
+            )
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+        if self.range_since is not None and self.range_until is None:
+            self.range_until = timezone.now()
+        if (
+            self.range_since is not None
+            and self.range_until is not None
+            and self.range_until < self.range_since
+        ):
+            raise CommandError("--until must not be before --since")
         entity_id = options.get("entity_id")
         if entity_id is not None:
             try:
@@ -382,7 +460,8 @@ class Command(BaseCommand):
             except EntityScopeError as exc:
                 raise CommandError(str(exc)) from exc
 
-        document = self.build_document()
+        export = self.build_export()
+        document = export.document
 
         # ``dest="to_stdout"`` matters: a ``--stdout`` flag with the default
         # dest would collide with BaseCommand's reserved ``stdout`` stealth
@@ -405,7 +484,16 @@ class Command(BaseCommand):
 
     def build_document(self) -> str:
         """Return the complete Markdown document as a string."""
+        return self.build_export().document
+
+    def build_export(self) -> MarkdownExport:
+        """Build the document and its range/row metadata."""
         sections = self.collect_sections()
+        self._count_cache = {}
+        self.exported_row_count = 0
+        for _app_config, models in sections:
+            for model in models:
+                self.exported_row_count += self.model_counts(model)[1]
         lines: list[str] = []
         lines += self.render_header()
         lines += self.render_toc(sections)
@@ -415,7 +503,13 @@ class Command(BaseCommand):
             lines += self.render_app(app_config, models)
         lines += self.render_choice_appendix()
         lines.append("")
-        return "\n".join(lines)
+        return MarkdownExport(
+            document="\n".join(lines),
+            changed_rows=self.exported_row_count,
+            is_delta=self.range_since is not None,
+            since=self.range_since,
+            until=self.range_until,
+        )
 
     def collect_sections(self) -> list[tuple[Any, list[Model]]]:
         """Group the models to export by app, in ``INSTALLED_APPS`` order."""
@@ -427,6 +521,8 @@ class Command(BaseCommand):
             if scope is not None:
                 # A scoped export lists only models that have rows inside the
                 # entity's graph; framework/audit tables never participate.
+                # With a change-time range, a table with no rows in the range
+                # is omitted from the delta document.
                 if label in SYSTEM_APPS or label in AUDIT_APPS:
                     continue
                 models = [
@@ -434,6 +530,7 @@ class Command(BaseCommand):
                     for m in _app_models(app_config)
                     if m._meta.label in scoped_labels
                     and scope.has_rows(m._meta.label)
+                    and self._has_export_rows(m)
                 ]
                 if models:
                     sections.append((app_config, models))
@@ -461,16 +558,33 @@ class Command(BaseCommand):
         db_name = Path(str(db.get("NAME", ""))).name or "(unknown)"
         currency = getattr(settings, "CURRENCY_SYMBOL", "")
         scope = getattr(self, "scope", None)
+        since = getattr(self, "range_since", None)
+        until = getattr(self, "range_until", None)
+        exported_rows = getattr(self, "exported_row_count", 0)
         title = (
             "# Farm Financial Database — Entity Export"
             if scope is not None
             else "# Farm Financial Database — Complete Data Export"
         )
+        if since is not None:
+            mode_label = "Delta (changes only)"
+            range_label = (
+                f"{_format_timestamp(since)} → {_format_timestamp(until)}"
+            )
+        elif until is not None:
+            mode_label = "Base (complete snapshot)"
+            range_label = f"complete through {_format_timestamp(until)}"
+        else:
+            mode_label = "Complete"
+            range_label = "all rows"
 
         lines = [
             title,
             "",
             f"- **Generated:** {now} (UTC)",
+            f"- **Export mode:** {mode_label}",
+            f"- **Export range (change-time):** {range_label}",
+            f"- **Rows in this export:** {exported_rows:,}",
             f"- **Project version:** {version}",
             f"- **Django version:** {django.get_version()}",
             f"- **Database:** {db.get('ENGINE', '?').rsplit('.', 1)[-1]} · `{db_name}`",
@@ -528,6 +642,92 @@ class Command(BaseCommand):
                 "is provenance metadata, not business data. Add `--include-audit` "
                 "to include it."
             )
+        lines += [
+            "",
+            "## Reversal policy",
+            "",
+            "- A reversal never deletes or edits the original. It creates a mirror",
+            "  row whose `reversal_of` points to the original's id; ledger mirror",
+            "  rows have source/target swapped, and both rows remain in the data.",
+            "- Never count an original and its mirror as two independent events.",
+            "  For all-time totals of obligations and P&L, exclude the original and",
+            "  its mirror together. For a dated period, count the original in its",
+            "  own period and count the mirror in the mirror's period with the",
+            "  opposite effect (or negate mirror rows when matching a bucket).",
+            "- For fund balances, payment mirror rows swap source/target and cancel",
+            "  their original automatically when payment rows are summed. Issuances,",
+            "  adjustments, bad-debt write-offs and stock rows never affect fund",
+            "  balances.",
+            "- For stock on hand, ignore mirror `InventoryMovementLine` rows",
+            "  (`reversal_of` set) and originals that have a reversal mirror",
+            "  (`reversed_by` present); product status derives from active movements.",
+            "- This applies to every reversible record (`Operation`, `Transaction`,",
+            "  `Adjustment`, `InvoiceItemAdjustment`, `ExpenseLineAdjustment`,",
+            "  `InventoryMovementLine`): `reversal_of` always points from the mirror",
+            "  to the original. A reversed original is still present, not deleted.",
+            "",
+            "## Adjustment mechanics",
+            "",
+            "- Adjustments apply only to `PURCHASE`, `SALE` and `EXPENSE` operations",
+            "  (a purchase from `World` is fully settled and cannot be adjusted). They",
+            "  never modify the original `Operation.amount` or original transactions.",
+            "- `Adjustment` is immutable and reversal-only. Its `type` determines the",
+            "  effect: `*_ADJUSTMENT_INCREASE` keeps the operation's direction and",
+            "  raises the effective obligation/amount; `*_ADJUSTMENT_DECREASE` flows",
+            "  counter-direction (the operation's target becomes source and vice versa)",
+            "  and reduces it.",
+            "- Each `Adjustment` writes exactly one non-cash ledger transaction (type",
+            "  `*_ADJUSTMENT_INCREASE` / `*_ADJUSTMENT_DECREASE`). It is not a payment",
+            "  and never changes a fund balance; it changes payables/receivables,",
+            "  project P&L and the operation's effective amount.",
+            "- Effective amount = `Operation.amount` + active INCREASE adjustments −",
+            "  active DECREASE adjustments; reversed originals and their mirrors are",
+            "  excluded together.",
+            "- `InvoiceItemAdjustment` records one changed existing invoice item on a",
+            "  `PURCHASE`/`SALE` (new quantity and/or unit price; quantity `0` is a",
+            "  financial removal). It links 1:1 to the accounting `Adjustment`;",
+            "  several items changed in one submit share one `batch_number`;",
+            "  `quantity_delta`/`value_delta` are incremental from the prior active",
+            "  state; `InvoiceItem.adjusted_*` fields use active, non-reversed,",
+            "  non-mirror rows.",
+            "- `ExpenseLineAdjustment` records one expense-line change (`ADDED`,",
+            "  `EDITED`, or `REMOVED`) and links 1:1 to its accounting `Adjustment`.",
+            "  The base `ExpenseLine.amount` stays immutable and `effective_amount`",
+            "  applies the newest active row (a reversed `ADDED` leaves the line at 0;",
+            "  `REMOVED` zeroes it and keeps the row). Several changes share a",
+            "  `batch_number`.",
+            "- Reversing a linked `Adjustment` delegates to the item/expense-line",
+            "  adjustment (and vice versa), restoring the previous effective values;",
+            "  the mirror row remains linked by `reversal_of`.",
+            "- General adjustment types require a `reason`. Bad-debt write-offs",
+            "  (`ObligationSettlement` / `*_BAD_DEBT_WRITE_OFF`) are **not**",
+            "  adjustments; legacy `SALE_WRITE_OFF` rows are historical adjustments.",
+            "",
+        ]
+        if since is not None:
+            lines += [
+                "## Delta export — how to merge with earlier sources",
+                "",
+                "- This file is a **delta**: it contains only entity-scoped rows",
+                "  created or updated in the change-time range shown above (`created_at`",
+                "  / `updated_at`). The earlier base and delta sources remain part of",
+                "  the notebook and must be kept.",
+                "- Treat all sources for this entity as one dataset. Identify each row",
+                "  by `(table, id)`; where the same `(table, id)` appears in more than",
+                "  one source, use the copy from the newest source (latest",
+                "  `updated_at`, or the later export range). Never add duplicate copies",
+                "  of the same `(table, id)` together.",
+                "- Rows absent from this delta have not changed since the previous",
+                "  range. References `Name (#id)` may point to unchanged rows that",
+                "  live in an earlier source.",
+                "- Reversals can arrive across sources: a mirror row in this delta may",
+                "  reference an original in an earlier source; apply the reversal",
+                "  policy across the merged dataset.",
+                "- Deletions are not represented in an append-only delta. Use the",
+                "  merged current dataset and reversal rows to determine active",
+                "  records.",
+                "",
+            ]
         if scope is not None:
             anchor = scope.entity
             entity_line = (
@@ -558,6 +758,18 @@ class Command(BaseCommand):
                 "stakeholders for context. Their other operations, transactions, "
                 "products, notes and unrelated project data are intentionally "
                 "excluded — do not infer or assume records outside this scope.",
+                *(
+                    [
+                        "",
+                        f"This document covers the change-time range "
+                        f"**{_format_timestamp(since)} → "
+                        f"{_format_timestamp(until)}**: only rows created or "
+                        "updated inside that range are listed. Apply the delta "
+                        "merge rules above when combining with earlier sources.",
+                    ]
+                    if since is not None
+                    else []
+                ),
                 "",
             ]
         lines.append("")
@@ -615,16 +827,31 @@ class Command(BaseCommand):
                 ]
         return lines
 
+    def _has_export_rows(self, model) -> bool:
+        """True when *model* has at least one row inside the current scope/range."""
+        try:
+            return self._base_queryset(model).exists()
+        except Exception:
+            return True
+
     def model_counts(self, model) -> tuple[int, int]:
         """``(rows that will be exported, live rows)`` — 0s if the table is absent."""
+        cache = getattr(self, "_count_cache", None)
+        key = model._meta.label
+        if cache is not None and key in cache:
+            return cache[key]
         try:
             live = self._base_queryset(model).count()
         except Exception:
-            return 0, 0
-        shown = live
-        if self.max_rows:
-            shown = min(shown, self.max_rows)
-        return shown, live
+            result = (0, 0)
+        else:
+            shown = live
+            if self.max_rows:
+                shown = min(shown, self.max_rows)
+            result = (shown, live)
+        if cache is not None:
+            cache[key] = result
+        return result
 
     def render_data_model(self) -> list[str]:
         """Explain the schema, the money flow and how rows are created.
@@ -843,8 +1070,10 @@ class Command(BaseCommand):
             "| `ExpenseLine.operation` | → `Operation` | the expense event | N:1 | with the operation |",
             "| `ExpenseLine.category` | → `FinancialCategory` | what the money bought | N:1 | with the line |",
             "| `Adjustment.operation` | → `Operation` | the corrected operation | N:1 | on correction |",
-            "| `InvoiceItemAdjustment.adjustment` | → `Adjustment` | the financial side of an item correction | 1:1 | when the item correction is finalised |",
+            "| `InvoiceItemAdjustment.adjustment` | → `Adjustment` | the financial side of an item correction | 1:1 | with the item correction |",
             "| `InvoiceItemAdjustment.invoice_item` | → `InvoiceItem` | the corrected line | N:1 | with the item correction |",
+            "| `ExpenseLineAdjustment.adjustment` | → `Adjustment` | the financial side of an expense-line change | 1:1 | with the line change |",
+            "| `ExpenseLineAdjustment.expense_line` | → `ExpenseLine` | the changed expense line | N:1 | with the line change |",
             "| `Product.entity` | → `Entity` | owner of the stock | N:1, optional | when the product is materialised |",
             "| `Product.product_template` | → `ProductTemplate` | catalog entry | N:1 | when the product is materialised |",
             "| `Product.mother` | → `Product` | dam of an animal | N:1, optional | on birth |",
@@ -856,9 +1085,10 @@ class Command(BaseCommand):
             "| `OperationAttachment.operation` | → `Operation` | event the file supports | N:1 | on upload |",
             "",
             "All reversal columns (`Operation.reversal_of`, `Transaction.reversal_of`,",
-            "`Adjustment.reversal_of`, `InventoryMovementLine.reversal_of`) point from",
-            "the **mirror** row to the **original**. A reversed original keeps its",
-            "rows; do not add an original and its mirror together.",
+            "`Adjustment.reversal_of`, `InvoiceItemAdjustment.reversal_of`,",
+            "`ExpenseLineAdjustment.reversal_of`, `InventoryMovementLine.reversal_of`)",
+            "point from the **mirror** row to the **original**. A reversed original",
+            "keeps its rows; do not add an original and its mirror together.",
             "",
             "### What each operation type writes",
             "",
@@ -883,9 +1113,12 @@ class Command(BaseCommand):
             "| `CORRECTION_DEBIT` | person/project → System | `CORRECTION_DEBIT_ISSUANCE` + `CORRECTION_DEBIT_PAYMENT` | — |",
             "",
             "`Adjustment` adds one `*_ADJUSTMENT_INCREASE` / `*_ADJUSTMENT_DECREASE`",
-            "transaction against the corrected operation; `InvoiceItemAdjustment`",
-            "creates an `Adjustment` in `finalize()`, so item corrections reach the",
-            "ledger through that row (never directly).",
+            "transaction against the corrected operation. `InvoiceItemAdjustment`",
+            "and `ExpenseLineAdjustment` each carry the signed line-level change and",
+            "link 1:1 to an `Adjustment` (see the Adjustment mechanics section above);",
+            "line corrections reach the ledger through that `Adjustment`, never",
+            "directly. Bad-debt write-offs are `ObligationSettlement` rows, not",
+            "adjustments.",
             "",
             "### Transaction types and their usage",
             "",
@@ -1140,7 +1373,7 @@ class Command(BaseCommand):
         return lines
 
     def _base_queryset(self, model):
-        """Rows for *model* before prefetch/slicing, filtered by the scope."""
+        """Rows for *model* before prefetch/slicing, filtered by scope/range."""
         queryset = _manager(model)
         scope = getattr(self, "scope", None)
         if scope is not None:
@@ -1148,6 +1381,17 @@ class Command(BaseCommand):
             if label not in scope.ids:
                 return queryset.none()
             queryset = queryset.filter(pk__in=scope.ids_for(label))
+        since = getattr(self, "range_since", None)
+        until = getattr(self, "range_until", None)
+        if since is not None or until is not None:
+            if until is not None:
+                queryset = queryset.filter(
+                    created_at__lte=until, updated_at__lte=until
+                )
+            if since is not None:
+                queryset = queryset.filter(
+                    Q(created_at__gt=since) | Q(updated_at__gt=since)
+                )
         return queryset
 
     def model_queryset(self, model):
@@ -1201,6 +1445,46 @@ class Command(BaseCommand):
         return lines
 
 
+def build_markdown_export(
+    *,
+    include_system: bool = False,
+    include_audit: bool = False,
+    max_rows: int = 0,
+    max_text: int = 0,
+    entity_id: int | None = None,
+    since: str | datetime | None = None,
+    until: str | datetime | None = None,
+) -> MarkdownExport:
+    """Build the export in memory and return its document plus range metadata.
+
+    ``since``/``until`` are change-time bounds (``created_at``/``updated_at``
+    in UTC). With ``since`` set the result is a delta document. ``entity_id``
+    scopes the document to one Entity and its related rows; raises
+    :class:`~apps.app_base.entity_scope.EntityScopeError` when it is invalid.
+    """
+    parsed_since = parse_export_timestamp(since, "since")
+    parsed_until = parse_export_timestamp(until, "until")
+    if parsed_since is not None and parsed_until is None:
+        parsed_until = timezone.now()
+    if (
+        parsed_since is not None
+        and parsed_until is not None
+        and parsed_until < parsed_since
+    ):
+        raise ValueError("until must not be before since")
+    command = Command()
+    command.include_system = include_system
+    command.include_audit = include_audit
+    command.max_rows = max(0, max_rows)
+    command.max_text = max(0, max_text)
+    command.range_since = parsed_since
+    command.range_until = parsed_until
+    command.scope = (
+        build_entity_scope(entity_id) if entity_id is not None else None
+    )
+    return command.build_export()
+
+
 def build_markdown_document(
     *,
     include_system: bool = False,
@@ -1208,19 +1492,16 @@ def build_markdown_document(
     max_rows: int = 0,
     max_text: int = 0,
     entity_id: int | None = None,
+    since: str | datetime | None = None,
+    until: str | datetime | None = None,
 ) -> str:
-    """Build the export in memory (used by the entity notebook upload view).
-
-    Arguments mirror the management-command switches. ``entity_id`` scopes the
-    document to one Entity and its related rows; raises
-    :class:`~apps.app_base.entity_scope.EntityScopeError` when it is invalid.
-    """
-    command = Command()
-    command.include_system = include_system
-    command.include_audit = include_audit
-    command.max_rows = max(0, max_rows)
-    command.max_text = max(0, max_text)
-    command.scope = (
-        build_entity_scope(entity_id) if entity_id is not None else None
-    )
-    return command.build_document()
+    """Build the export in memory and return just the Markdown document."""
+    return build_markdown_export(
+        include_system=include_system,
+        include_audit=include_audit,
+        max_rows=max_rows,
+        max_text=max_text,
+        entity_id=entity_id,
+        since=since,
+        until=until,
+    ).document

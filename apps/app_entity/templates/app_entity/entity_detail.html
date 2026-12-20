@@ -63,6 +63,21 @@
         {% endif %}
       </div>
       <p class="text-muted mt-1 mb-0">{{ entity.description|default:'No description provided.' }}</p>
+      {% if entity.notebook_uid %}
+        <small class="d-block text-muted mt-1">
+          {% if notebook_export.exported_through %}
+            {% trans 'Last NotebookLM export:' %}
+            {% if notebook_export.exported_from %}
+              {{ notebook_export.exported_from|date:'Y-m-d H:i' }} UTC →
+            {% else %}
+              {% trans 'full base through' %}
+            {% endif %}
+            {{ notebook_export.exported_through|date:'Y-m-d H:i' }} UTC
+          {% else %}
+            {% trans 'NotebookLM export range not set yet — next upload will be a full base.' %}
+          {% endif %}
+        </small>
+      {% endif %}
     </span>
     <span class="d-flex flex-wrap align-items-center gap-2">
       <span class="ms-2 gap-2"><a class="btn btn-outline-secondary" href="{% url 'entity_payment_transactions_list' entity.pk %}"><i class="bi bi-arrow-left-right me-2"></i>{% trans 'Payment Transactions' %}</a></span>
@@ -70,13 +85,29 @@
       {% if entity.is_project %}
         <span class="ms-2 gap-2"><a class="btn btn-outline-secondary" href="{% url 'stock_detail' entity.pk %}"><i class="bi bi-archive me-2"></i>{% trans 'Stock' %}</a></span>
       {% endif %}
-      {% if entity.notebook_uid and can_write %}
-        <form method="post" action="{% url 'entity_notebook_upload' entity.pk %}" class="d-inline ms-2">
-          {% csrf_token %}
-          <button type="submit" class="btn btn-outline-primary">
-            <i class="bi bi-cloud-upload me-2"></i>{% trans 'Upload to NotebookLM' %}
-          </button>
-        </form>
+      {% if entity.notebook_uid %}
+        <span class="ms-2">
+          <a href="{{ entity.notebook_url }}" target="_blank" rel="noopener" class="btn btn-outline-secondary">
+            <i class="bi bi-box-arrow-up-right me-2"></i>{% trans 'Open NotebookLM notebook' %}
+          </a>
+        </span>
+        {% if can_write %}
+          <form method="post" action="{% url 'entity_notebook_upload' entity.pk %}" class="d-inline ms-2">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-primary">
+              <i class="bi bi-cloud-upload me-2"></i>{% trans 'Upload to NotebookLM' %}
+            </button>
+          </form>
+          {% if notebook_export.exported_through %}
+            <form method="post" action="{% url 'entity_notebook_upload' entity.pk %}" class="d-inline ms-2">
+              {% csrf_token %}
+              <input type="hidden" name="full" value="1">
+              <button type="submit" class="btn btn-outline-danger" title="{% trans 'Start a new full base export and reset the saved range' %}">
+                <i class="bi bi-arrow-counterclockwise me-2"></i>{% trans 'Upload full database' %}
+              </button>
+            </form>
+          {% endif %}
+        {% endif %}
       {% endif %}
     </span>
   </div>

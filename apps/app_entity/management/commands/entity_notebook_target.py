@@ -24,6 +24,7 @@ class Command(BaseCommand):
         entity = Entity.objects.filter(pk=entity_id).first()
         if entity is None:
             raise CommandError(f"entity #{entity_id} does not exist")
+        state = entity.get_notebook_export_state()
         self.stdout.write(
             json.dumps(
                 {
@@ -31,6 +32,19 @@ class Command(BaseCommand):
                     "name": entity.name,
                     "entity_type": entity.entity_type,
                     "notebook_uid": entity.notebook_uid,
+                    "exported_from": (
+                        state.exported_from.isoformat()
+                        if state is not None and state.exported_from
+                        else None
+                    ),
+                    "exported_through": (
+                        state.exported_through.isoformat()
+                        if state is not None and state.exported_through
+                        else None
+                    ),
+                    "last_source_name": (
+                        state.last_source_name if state is not None else ""
+                    ),
                 },
                 ensure_ascii=False,
             )

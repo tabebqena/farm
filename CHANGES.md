@@ -15,6 +15,42 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — NotebookLM base + delta export ranges (2.20.0)
+
+### Added
+- **`EntityNotebookExport`** (one-to-one with `Entity`, migration
+  `0016_entitynotebookexport`) stores the latest change-time export range:
+  `exported_from`, `exported_through` (UTC watermark) and `last_source_name`.
+  `exported_through = None` means the next upload is a full BASE; later
+  uploads are DELTAs of entity-scoped rows whose `created_at`/`updated_at`
+  falls in `(since, until]`. Changing `notebook_uid` clears the saved range.
+- **`manage.py export_markdown --since/--until`** and
+  `build_markdown_export()` support change-time ranges and report
+  `MarkdownExport` metadata (`changed_rows`, range, delta flag). BASE and
+  DELTA documents carry mode/range header bullets; DELTA documents include
+  merge rules (dedupe by `(table, id)`, newest source wins).
+- **Export header policies:** explicit **Reversal policy** and **Adjustment
+  mechanics** sections (including `InvoiceItemAdjustment` /
+  `ExpenseLineAdjustment` 1:1 links and non-cash ledger effect), plus updated
+  relationship-map rows.
+- **Entity detail:** **Open NotebookLM notebook** link
+  (`Entity.notebook_url`) and saved export range display; **Upload full
+  database** reset action. Uploads advance the saved range only after the
+  NotebookLM source reaches `ACTIVE`.
+- **`manage.py entity_notebook_mark_exported`** records range for host sync
+  after `ACTIVE`; `entity_notebook_target` now emits the saved range.
+- Host sync script reads the entity range, exports BASE or DELTA with
+  `--since/--until`, names sources `BASE — through …` / `DELTA — … → …`,
+  records the range after `ACTIVE`, reconciles pending ranges on adoption, and
+  keeps old BASE/DELTA sources (deletion reminder only when a new BASE
+  supersedes an old chain). New `--full` flag. `fingerprint` ignores the
+  operational export-range row and export docs exclude its table.
+- Tests for ranges, delta/empty/base exports, header policies, entity link/
+  range/reset, upload view base/delta/full/processing/no-change flows,
+  mark-exported command, and host sync; Arabic catalog updated.
+
+---
+
 ## 2026-12-20 — Single-row item adjustments (Purchase & Sale) (2.19.0)
 
 ### Changed

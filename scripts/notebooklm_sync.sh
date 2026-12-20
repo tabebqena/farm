@@ -5,8 +5,10 @@
 # Host-side companion to scripts/backup.sh; all Google API logic lives in
 # scripts/notebooklm_sync.py.
 #
-# Requires ENTITY_ID (or --entity-id <id>). The target notebook comes from the
-# Entity row's notebook_uid — there is no notebook environment variable.
+# Requires ENTITY_ID (or --entity-id <id>). The target notebook and saved
+# export range come from the Entity row (notebook_uid + EntityNotebookExport) —
+# there is no notebook environment variable. The first run uploads a full BASE;
+# later runs upload change-time DELTAs from the saved range.
 # Designed for a nightly cron line next to the backup, one line per entity,
 # e.g.:
 #
@@ -21,14 +23,13 @@
 # optional healthchecks.io ping via FARM_NOTEBOOKLM_HEALTHCHECK_URL (handled
 # inside notebooklm_sync.py; /fail suffix on failure).
 #
-# The previous notebook source is NOT deleted by this script: the official
-# API has no delete endpoint yet, so a successful run logs an "ACTION
-# REQUIRED: delete the previous source in the NotebookLM UI" line and warns
-# while stale auto-export sources accumulate. See
-# docs/guides/NOTEBOOKLM_SYNC.md.
+# Previous BASE/DELTA sources are kept on purpose. Starting a new BASE (--full
+# or FARM_NOTEBOOKLM_FORCE_AFTER_DAYS) logs an "ACTION REQUIRED" reminder to
+# delete the superseded old chain in the NotebookLM UI (the official API has no
+# delete endpoint yet). See docs/guides/NOTEBOOKLM_SYNC.md.
 #
 # Usage:
-#   ENTITY_ID=7 ./scripts/notebooklm_sync.sh [--dry-run] [--force]
+#   ENTITY_ID=7 ./scripts/notebooklm_sync.sh [--dry-run] [--force] [--full]
 #                      [--list-sources] [--entity-id 7] [--local]
 #
 # Environment:

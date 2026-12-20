@@ -456,6 +456,17 @@ class Entity(ImmutableMixin, BaseModel):
     # ------------------------------------------------------------------ #
 
     @property
+    def notebook_url(self) -> str:
+        """Public NotebookLM URL for this entity's registered notebook.
+
+        Empty when ``notebook_uid`` is blank. The stored id is normalized by
+        :func:`normalize_notebook_uid`, so it is safe to place in the URL.
+        """
+        if not self.notebook_uid:
+            return ""
+        return f"https://notebook.google.com/notebook/{self.notebook_uid}"
+
+    @property
     def is_system(self) -> bool:
         """True for the singleton System entity."""
         return self.entity_type == EntityType.SYSTEM
@@ -1005,16 +1016,52 @@ class Entity(ImmutableMixin, BaseModel):
         """
         return not self.is_virtual and self.is_internal
 
+    def get_notebook_export_state(self):
+        """Return this entity's NotebookLM export range row, if any."""
+        return EntityNotebookExport.objects.filter(entity=self).first()
+
+    def reset_notebook_export_state(self) -> None:
+        """Forget the exported range so the next upload is a full base."""
+        state = self.get_notebook_export_state()
+        if state is None:
+            return
+        if state.exported_from is None and state.exported_through is None and not state.last_source_name:
+            return
+        state.exported_from = None
+        state.exported_through = None
+        state.last_source_name = ""
+        state.save()
+
+    def record_notebook_export_range(
+        self,
+        *,
+        exported_from,
+        exported_through,
+        source_name: str = "",
+    ):
+        """Persist the range of a successfully uploaded NotebookLM source."""
+        state = self.get_notebook_export_state()
+        if state is None:
+            state = EntityNotebookExport(entity=self)
+        state.exported_from = exported_from
+        state.exported_through = exported_through
+        state.last_source_name = source_name or ""
+        state.save()
+        return state
+
     def save(self, *args, **kwargs):
         """Persist the entity, audit the write, and audit books-lock changes."""
         is_new = self.pk is None
         old_locked_through = None
+        old_notebook_uid = None
         if not is_new:
-            old_locked_through = (
+            old_values = (
                 Entity.objects.filter(pk=self.pk)
-                .values_list("locked_through", flat=True)
+                .values_list("locked_through", "notebook_uid")
                 .first()
             )
+            if old_values is not None:
+                old_locked_through, old_notebook_uid = old_values
 
         with db_transaction.atomic():
             rv = super().save(*args, **kwargs)
@@ -1034,8 +1081,53 @@ class Entity(ImmutableMixin, BaseModel):
                     f"old_locked_through={old_locked_through} | "
                     f"new_locked_through={self.locked_through}"
                 )
+            if not is_new and old_notebook_uid != self.notebook_uid:
+                self.reset_notebook_export_state()
+                logger.info(
+                    f"Entity notebook_uid changed; cleared NotebookLM export "
+                    f"range | entity_id={self.pk}"
+                )
 
             return rv
+
+
+class EntityNotebookExport(BaseModel):
+    """The last successfully uploaded NotebookLM export range for one entity.
+
+    ``exported_through`` is the change-time watermark: the next upload exports
+    rows whose ``created_at``/``updated_at`` fall after it (a delta). ``None``
+    means no base has been uploaded yet, so the next upload is a full base.
+    """
+
+    entity = models.OneToOneField(
+        Entity,
+        on_delete=models.PROTECT,
+        related_name="notebook_export",
+        verbose_name=_("entity"),
+    )
+    exported_from = models.DateTimeField(
+        _("exported from"),
+        null=True,
+        blank=True,
+    )
+    exported_through = models.DateTimeField(
+        _("exported through"),
+        null=True,
+        blank=True,
+    )
+    last_source_name = models.CharField(
+        _("last source name"),
+        max_length=512,
+        blank=True,
+        default="",
+    )
+
+    class Meta:
+        verbose_name = _("entity NotebookLM export")
+        verbose_name_plural = _("entity NotebookLM exports")
+
+    def __str__(self) -> str:
+        return f"NotebookLM export for Entity #{self.entity_id}"
 
 
 def validate_entry_dates(entities, value, *, old_value=None):

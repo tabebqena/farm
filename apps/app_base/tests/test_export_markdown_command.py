@@ -87,6 +87,9 @@ class ExportMarkdownCommandTest(TestCase):
         self.assertIn("### What each operation type writes", document)
         self.assertIn("### How to calculate the key figures", document)
         self.assertIn("### Rules for interpreting this data", document)
+        self.assertIn("## Reversal policy", document)
+        self.assertIn("## Adjustment mechanics", document)
+        self.assertIn("- **Export mode:** Complete", document)
         # Entity types vs roles, virtual entities, issuance/payment, examples.
         self.assertIn("Entity types are `project`, `person`, `system` and `world`", document)
         self.assertIn("**System entity (`entity_type = system`)**", document)

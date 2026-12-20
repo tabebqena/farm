@@ -46,6 +46,10 @@ FINGERPRINT_ALGO = "2"
 #: Apps whose tables are not business data (audit + counters ARE hashed).
 EXCLUDED_APPS = frozenset({"sessions", "admin"})
 
+#: Derived operational bookkeeping models excluded from the business hash:
+#: NotebookLM export watermarks change on every upload but are not farm data.
+IGNORED_MODELS = frozenset({"app_entity.entitynotebookexport"})
+
 #: Columns that change without a business edit, per ``app_label.model_name``.
 IGNORED_FIELDS = {
     "app_base.user": frozenset({"last_login", "updated_at"}),
@@ -144,6 +148,8 @@ class Command(BaseCommand):
                 if meta.proxy or not meta.managed:
                     continue
                 if meta.app_label in EXCLUDED_APPS:
+                    continue
+                if meta.label_lower in IGNORED_MODELS:
                     continue
 
                 fields = model_fields(model)

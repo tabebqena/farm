@@ -107,6 +107,20 @@ class FingerprintCommandTests(TestCase):
         )
         self.assertNotEqual(before, fingerprint()["db"])
 
+    def test_notebook_export_range_does_not_change_database_hash(self):
+        from datetime import datetime, timezone as dt_timezone
+
+        from apps.app_entity.models import Entity, EntityType
+
+        entity = Entity.create(EntityType.PROJECT, name="Fingerprint Notebook")
+        before = fingerprint()["db"]
+        entity.record_notebook_export_range(
+            exported_from=None,
+            exported_through=datetime(2026, 12, 20, 2, 0, tzinfo=dt_timezone.utc),
+            source_name="notebooks/nb/sources/s1",
+        )
+        self.assertEqual(before, fingerprint()["db"])
+
     def test_session_rows_do_not_change_database_hash(self):
         from django.contrib.sessions.models import Session
 
