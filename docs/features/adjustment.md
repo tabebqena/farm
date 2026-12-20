@@ -54,6 +54,10 @@ removal). Each row links 1:1 to an accounting `Adjustment`
   later active row exists, reversal raises a `ValidationError` ("not the latest
   adjustment for this item") before any linked adjustment/transaction is written.
   Reverse the later rows first; rows on different items remain independent.
+- Reversing a row that sets `new_quantity` is also blocked when the effective
+  quantity after reversal (latest prior active row, else original item quantity)
+  would be below the active moved quantity — `ValidationError` telling the
+  officer to reverse the movements first. Price-only rows are unaffected.
 - Inventory treats `adjusted_quantity` as the effective contract quantity:
   movement caps, movement-form `max_allowed`, deferred-movement remaining and
   `pending_items` all follow it. An adjustment itself is purely financial — it

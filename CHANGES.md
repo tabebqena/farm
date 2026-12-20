@@ -15,6 +15,24 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — Guard quantity-adjustment reversal against moved stock (2.22.2)
+
+### Fixed
+- **Reversing a quantity-bearing `InvoiceItemAdjustment` no longer leaves stock
+  above the effective contract quantity.** Before reversing the linked
+  `Adjustment`, `InvoiceItemAdjustment.reverse()` computes the effective
+  quantity after reversal (latest prior active non-mirror row, else the
+  original item quantity) and rejects reversal when it is below the active
+  moved quantity, telling the officer to reverse the movements first. Applies
+  to direct linked `Adjustment.reverse()` delegation; price-only rows are
+  unaffected.
+- Added missing Arabic translations for the 2.22.1 latest-adjustment reversal
+  messages and the new reversal quantity guard.
+- Specs updated: `docs/features/adjustment.md`, `op_9_purchase.md` and
+  `op_10_sale.md`.
+
+---
+
 ## 2026-12-20 — Block reversing non-latest item/line adjustments (2.22.1)
 
 ### Fixed

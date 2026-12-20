@@ -858,6 +858,55 @@ class InvoiceItemAdjustment(
                 )
             )
 
+    def _validate_reversal_quantity_guard(self):
+        """Block reversal when the resulting effective quantity is below moved.
+
+        Reversing a quantity-bearing row restores the quantity from the latest
+        prior active row (or the original item quantity). If movements already
+        exceed that quantity, reversing would leave stock above the contract;
+        the officer must reverse the movements first.
+        """
+        if self.new_quantity is None:
+            return
+        from django.db.models import Sum
+
+        from apps.app_inventory.stock import active_lines_for_item
+
+        prior_qty = (
+            type(self).objects.filter(
+                invoice_item_id=self.invoice_item_id,
+                pk__lt=self.pk,
+                reversed_by__isnull=True,
+                reversal_of__isnull=True,
+                new_quantity__isnull=False,
+            )
+            .order_by("-pk")
+            .values_list("new_quantity", flat=True)
+            .first()
+        )
+        effective_after = (
+            prior_qty if prior_qty is not None else self.invoice_item.quantity
+        )
+        moved = quantize_quantity(
+            active_lines_for_item(self.invoice_item).aggregate(
+                total=Sum("quantity")
+            )["total"]
+        ) or Decimal("0")
+        if effective_after < moved:
+            raise ValidationError(
+                _(
+                    "Cannot reverse this item adjustment: the resulting quantity "
+                    "(%(new)s) would be less than the already-moved quantity "
+                    "(%(moved)s) for '%(item)s'. Reverse the movements first, "
+                    "then reverse the adjustment."
+                )
+                % {
+                    "new": effective_after,
+                    "moved": moved,
+                    "item": self.invoice_item.product_template.name,
+                }
+            )
+
     def reverse(self, officer, date=None, reason=""):
         """Reverse the linked accounting adjustment then this row."""
         logger.debug(
@@ -871,6 +920,7 @@ class InvoiceItemAdjustment(
             raise ValidationError(_("Cannot reverse an un-finalized item adjustment."))
         if not self.is_reversal and not self.is_reversed:
             self._validate_no_later_active_for_item()
+            self._validate_reversal_quantity_guard()
         date = date or timezone.now().date()
         with db_transaction.atomic():
             self.adjustment.reverse(
