@@ -3,10 +3,10 @@
 
 Defines the adjustment-type catalog (:class:`AdjustmentType`), the
 :class:`Adjustment` model for accounting adjustments on PURCHASE / SALE /
-EXPENSE operations, and the :class:`InvoiceItemAdjustment` /
-:class:`InvoiceItemAdjustmentLine` models used to correct individual invoice
-items (quantity / unit price). Includes immutability, reversal and
-ledger-entry behaviour.
+EXPENSE operations, the :class:`InvoiceItemAdjustment` model used to correct
+individual invoice items (quantity / unit price), and the
+:class:`ExpenseLineAdjustment` model used to add/edit/remove expense lines.
+Includes immutability, reversal and ledger-entry behaviour.
 """
 
 from decimal import Decimal, InvalidOperation
@@ -193,7 +193,7 @@ class InvoiceItemAdjustmentType(models.TextChoices):
     """Per-invoice-item correction directions for PURCHASE / SALE.
 
     Mirrors the ``*_ITEM_*`` values of :class:`AdjustmentType` for
-    :class:`~apps.app_adjustment.models.InvoiceItemAdjustmentLine` records.
+    :class:`~apps.app_adjustment.models.InvoiceItemAdjustment` rows.
     """
 
     PURCHASE_ITEM_INCREASE = "PUR_ITEM_INC", _("Purchase Item: Increase")
@@ -427,17 +427,22 @@ class InvoiceItemAdjustment(
     ReversableModel,
     BaseModel,
 ):
-    """
-    Records a correction to one or more InvoiceItems on a PURCHASE or SALE.
+    """One line-level correction to an InvoiceItem on a PURCHASE or SALE.
 
-    Responsibilities:
-    - Owns the line-level change records (InvoiceItemAdjustmentLine).
-    - Delegates financial bookkeeping by creating an Adjustment in finalize().
+    A single row records exactly one item change (new quantity and/or new unit
+    price) and is linked 1:1 to the accounting :class:`Adjustment` that carries
+    the signed delta into the operation's ``effective_amount`` and the ledger.
+    Several items changed in one UI submit each get their own row and
+    :class:`Adjustment`, share one ``batch_number``, and are applied atomically
+    by :meth:`apply_changes`.
     """
 
     _immutable_fields = {
         "operation": {},
+        "invoice_item": {},
         "type": {},
+        "new_quantity": {},
+        "new_unit_price": {},
     }
 
     operation = models.ForeignKey(
@@ -446,11 +451,16 @@ class InvoiceItemAdjustment(
         related_name="item_adjustments",
         verbose_name=_("operation"),
     )
-    # Populated by finalize() after all lines are saved.
+    invoice_item = models.ForeignKey(
+        "app_inventory.InvoiceItem",
+        on_delete=models.PROTECT,
+        related_name="item_adjustments",
+        verbose_name=_("invoice item"),
+    )
+    # Populated by finalize() after the row is saved.
     adjustment = models.OneToOneField(
         Adjustment,
-        # PROTECT, not SET_NULL: delete() never hard-deletes or nulls, so the
-        # link stays a protected dependency of both records.
+        # PROTECT, not SET_NULL: the link stays a protected dependency.
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -460,6 +470,20 @@ class InvoiceItemAdjustment(
     type = models.CharField(
         _("type"), max_length=20, choices=InvoiceItemAdjustmentType.choices
     )
+    new_quantity = models.DecimalField(
+        _("new quantity"),
+        max_digits=12,
+        decimal_places=QUANTITY_PLACES,
+        null=True,
+        blank=True,
+    )
+    new_unit_price = models.DecimalField(
+        _("new unit price"),
+        max_digits=17,
+        decimal_places=MONEY_PLACES,
+        null=True,
+        blank=True,
+    )
     reason = models.TextField(_("reason"), blank=True)
     date = models.DateField(_("date"))
     officer = models.ForeignKey(
@@ -468,8 +492,8 @@ class InvoiceItemAdjustment(
         related_name="item_adjustments_supervised",
         verbose_name=_("officer"),
     )
-    #: Batch number within the operation: item adjustments created in one
-    #: action share the number (1, 2, 3, ...).
+    #: Batch number within the operation: rows created in one action share
+    #: the number (1, 2, 3, ...).
     batch_number = models.PositiveIntegerField(
         _("batch number"),
         blank=True,
@@ -501,12 +525,7 @@ class InvoiceItemAdjustment(
 
     @classmethod
     def next_batch_number(cls, operation) -> int:
-        """Peek the next free batch number for *operation* (never consumes).
-
-        The persistent counter advances only at save time, so a deleted
-        adjustment's batch number is never reused. Allocation happens in
-        :meth:`_prepare_batch_number`.
-        """
+        """Peek the next free batch number for *operation* (never consumes)."""
         from apps.app_base import counters
         from apps.app_base.models import NumberCounter
 
@@ -555,452 +574,68 @@ class InvoiceItemAdjustment(
         )
 
     def clean(self):
-        """Require a PURCHASE/SALE operation and a matching item type."""
-        # Entry-date floor/lock for both parties (creation / date change).
+        """Require a PURCHASE/SALE operation, matching item type and valid change."""
         from apps.app_entity.models import validate_entry_dates
 
-        _op = self.operation_id and self.operation
-        _parties = (getattr(_op, "source", None), getattr(_op, "destination", None))
-        if self._state.adding:
-            validate_entry_dates(_parties, self.date)
-        elif self.pk and self.date is not None:
-            original_date = (
-                type(self).objects.only("date").get(pk=self.pk).date
-            )
-            if original_date != self.date:
-                validate_entry_dates(_parties, self.date, old_value=original_date)
-        if self.operation.operation_type not in (
-            OperationType.PURCHASE,
-            OperationType.SALE,
-        ):
-            raise ValidationError(
-                _(
-                    "Invoice item adjustments are only allowed on Purchase or Sale operations."
-                )
-            )
-        # A purchase from the World is a fully-settled one-off — no item edits.
-        if (
-            self.operation.operation_type == OperationType.PURCHASE
-            and self.operation.destination.is_world
-        ):
-            raise ValidationError(
-                _("A purchase from the World cannot be adjusted.")
-            )
-        # Validate type matches operation
-        purchase_types = (
-            InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE,
-            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
-        )
-        sale_types = (
-            InvoiceItemAdjustmentType.SALE_ITEM_INCREASE,
-            InvoiceItemAdjustmentType.SALE_ITEM_DECREASE,
-        )
-        if (
-            self.operation.operation_type == OperationType.PURCHASE
-            and self.type not in purchase_types
-        ):
-            raise ValidationError(
-                _("Use a PURCHASE_ITEM_* type for Purchase operations.")
-            )
-        if (
-            self.operation.operation_type == OperationType.SALE
-            and self.type not in sale_types
-        ):
-            raise ValidationError(_("Use a SALE_ITEM_* type for Sale operations."))
-        return super().clean()
-
-    def _reverse_adjustment(self):
-        """Reversal records must not copy the OneToOneField — they have no
-        accounting Adjustment of their own (the counter-transaction lives on
-        the reversed Adjustment)."""
-        return None
-
-    def finalize(self):
-        """
-        Compute the net delta from all lines, create the accounting Adjustment,
-        and link it back. Must be called inside an atomic block, after all lines
-        have been saved.
-        """
-        logger.debug(
-            f"InvoiceItemAdjustment.finalize() called | item_adjustment_pk={self.pk} | "
-            f"type={self.type} | operation_pk={self.operation.pk}"
-        )
-
-        if self.adjustment_id is not None:
-            logger.error(
-                f"Item adjustment already finalized | item_adjustment_pk={self.pk} | "
-                f"adjustment_pk={self.adjustment_id}"
-            )
-            raise ValidationError(_("This item adjustment has already been finalized."))
-
-        lines = self.lines.all()
-        logger.debug(
-            f"Computing net delta from {lines.count()} lines | line_count={lines.count()}"
-        )
-
-        total_delta = sum(line.value_delta for line in lines)
-        logger.debug(
-            f"Net delta computed | total_delta={float(total_delta)} | "
-            f"is_increase={total_delta > 0}"
-        )
-
-        if total_delta == 0:
-            logger.error(f"Net adjustment is zero | line_count={lines.count()}")
-            raise ValidationError(_("Net adjustment is zero — nothing to record."))
-
-        # Direction (increase vs decrease) is encoded in the type, not an effect field.
-        # The sign of the net delta determines which direction type to use.
-        is_increase = total_delta > 0
-        adj_type_map = {
-            InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE: (
-                AdjustmentType.PURCHASE_ITEM_CORRECTION_INCREASE
-                if is_increase
-                else AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE
-            ),
-            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE: (
-                AdjustmentType.PURCHASE_ITEM_CORRECTION_INCREASE
-                if is_increase
-                else AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE
-            ),
-            InvoiceItemAdjustmentType.SALE_ITEM_INCREASE: (
-                AdjustmentType.SALE_ITEM_CORRECTION_INCREASE
-                if is_increase
-                else AdjustmentType.SALE_ITEM_CORRECTION_DECREASE
-            ),
-            InvoiceItemAdjustmentType.SALE_ITEM_DECREASE: (
-                AdjustmentType.SALE_ITEM_CORRECTION_INCREASE
-                if is_increase
-                else AdjustmentType.SALE_ITEM_CORRECTION_DECREASE
-            ),
-        }
-
-        adj_type = adj_type_map[self.type]
-        logger.debug(
-            f"Adjustment type mapped | input_type={self.type} | "
-            f"output_type={adj_type} | is_increase={is_increase}"
-        )
-
-        adj = Adjustment(
-            operation=self.operation,
-            type=adj_type,
-            amount=abs(total_delta).quantize(MONEY_QUANTUM),
-            reason=self.reason,
-            date=self.date,
-            officer=self.officer,
-        )
-        adj.full_clean()
-        logger.debug("Adjustment validation passed")
-        adj.save()  # creates issuance transaction via LinkedIssuanceTransactionMixin
-        logger.debug(f"Adjustment saved | adjustment_pk={adj.pk}")
-
-        self.adjustment = adj
-        self.save(update_fields=["adjustment"])
-        logger.debug(
-            f"InvoiceItemAdjustment finalized | item_adjustment_pk={self.pk} | "
-            f"adjustment_pk={adj.pk}"
-        )
-
-    @classmethod
-    def create_from_item_changes(
-        cls, operation, changed_items_data, reason, date, officer
-    ):
-        """
-        Create an ``InvoiceItemAdjustment`` (and its lines) from a list of
-        changed-item dicts, then finalize it.
-
-        ``changed_items_data`` entries are dicts with ``item``,
-        ``new_quantity`` and ``new_unit_price`` (either may be ``None`` when the
-        other field changed). Must be called inside an atomic block. Returns the
-        created ``InvoiceItemAdjustment``.
-        """
-        # Determine the item adjustment type based on operation type
-        if operation.operation_type == OperationType.PURCHASE:
-            item_adj_type = InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE
-        else:  # SALE
-            item_adj_type = InvoiceItemAdjustmentType.SALE_ITEM_INCREASE
-
-        item_adj = cls(
-            operation=operation,
-            type=item_adj_type,
-            reason=reason,
-            date=date,
-            officer=officer,
-        )
-        item_adj.full_clean()
-        item_adj.save()
-
-        # All lines are written by the same action that created the item
-        # adjustment — one shared batch, origin AUTO.
-        line_batch = InvoiceItemAdjustmentLine.next_batch_number(item_adj)
-        for changed_item_data in changed_items_data:
-            line = InvoiceItemAdjustmentLine(
-                adjustment=item_adj,
-                invoice_item=changed_item_data["item"],
-                new_quantity=changed_item_data["new_quantity"],
-                new_unit_price=changed_item_data["new_unit_price"],
-                batch_number=line_batch,
-                origin=Origin.AUTO,
-            )
-            line.full_clean()
-            line.save()
-
-        # Finalize: creates the accounting Adjustment and transaction
-        item_adj.finalize()
-        return item_adj
-
-    def reverse(self, officer, date, reason=""):
-        """
-        Reverse the item adjustment:
-        1. Reverse the linked Adjustment (counter-transaction).
-        2. Mark this record as reversed via ReversableModel.
-        """
-        logger.debug(
-            f"InvoiceItemAdjustment.reverse() called | item_adjustment_pk={self.pk} | "
-            f"adjustment_pk={self.adjustment_id} | officer={officer} | date={date}"
-        )
-
-        if self.adjustment is None:
-            logger.error(
-                f"Cannot reverse un-finalized item adjustment | item_adjustment_pk={self.pk}"
-            )
-            raise ValidationError(_("Cannot reverse an un-finalized item adjustment."))
-
-        with db_transaction.atomic():
-            logger.debug("Reversing linked Adjustment")
-            self.adjustment.reverse(
-                officer=officer,
-                date=date,
-                reason=reason,
-                _from_item_adjustment=True,
-            )
-            logger.debug("Linked Adjustment reversed")
-
-            result = super().reverse(officer=officer, date=date, reason=reason)
-            logger.debug("InvoiceItemAdjustment reversed successfully")
-            return result
-
-    class Meta:
-        verbose_name = _("invoice item adjustment")
-        verbose_name_plural = _("invoice item adjustments")
-
-
-class InvoiceItemAdjustmentLine(
-    ImmutableMixin,
-    BaseModel,
-):
-    """
-    One line of an InvoiceItemAdjustment.
-
-    Records how a single InvoiceItem was changed: price, quantity, or removal.
-    The effective quantity/value deltas are computed on the fly.
-    """
-
-    _immutable_fields = {
-        "adjustment": {},
-        "invoice_item": {},
-        "new_quantity": {},
-        "new_unit_price": {},
-    }
-
-    adjustment = models.ForeignKey(
-        InvoiceItemAdjustment,
-        # PROTECT, not CASCADE: delete() only soft-deletes, so the parent item
-        # adjustment can't be removed while its lines still exist.
-        on_delete=models.PROTECT,
-        related_name="lines",
-        verbose_name=_("item adjustment"),
-    )
-    invoice_item = models.ForeignKey(
-        "app_inventory.InvoiceItem",
-        on_delete=models.PROTECT,
-        related_name="item_adjustment_lines",
-        verbose_name=_("invoice item"),
-    )
-    new_quantity = models.DecimalField(
-        _("new quantity"),
-        max_digits=12,
-        decimal_places=QUANTITY_PLACES,
-        null=True,
-        blank=True,
-    )
-    new_unit_price = models.DecimalField(
-        _("new unit price"),
-        max_digits=17,
-        decimal_places=MONEY_PLACES,
-        null=True,
-        blank=True,
-    )
-
-    #: Batch number within the item adjustment: lines created in one action
-    #: share the number (1, 2, 3, ...).
-    batch_number = models.PositiveIntegerField(
-        _("batch number"),
-        blank=True,
-        editable=False,
-        help_text=_(
-            "Sequential batch number within the item adjustment (1, 2, 3, ...). "
-            "Lines created in one action share the number; one created on "
-            "its own is a batch of one."
-        ),
-    )
-    #: AUTO = written with the item adjustment, MANUAL = a later action.
-    origin = models.CharField(
-        _("origin"),
-        max_length=8,
-        choices=Origin.choices,
-        blank=True,
-        editable=False,
-        help_text=_(
-            "AUTO when written with the item adjustment, MANUAL for later actions."
-        ),
-    )
-
-    @classmethod
-    def _live_next_batch_number(cls, item_adjustment) -> int:
-        from django.db.models import Max
-
-        highest = cls.objects.filter(adjustment=item_adjustment).aggregate(
-            value=Max("batch_number")
-        )["value"]
-        return (highest or 0) + 1
-
-    @classmethod
-    def next_batch_number(cls, item_adjustment) -> int:
-        """Peek the next free batch number for *item_adjustment* (never consumes)."""
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        return counters.peek_number(
-            counters.concrete_ct_id(type(item_adjustment)),
-            item_adjustment.pk,
-            0,
-            NumberCounter.Kind.ITEM_ADJUSTMENT_LINE_BATCH,
-            live_next=cls._live_next_batch_number(item_adjustment),
-        )
-
-    def _prepare_batch_number(self) -> None:
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        if self.adjustment_id is None:
-            return
-        ct_id = counters.concrete_ct_id(type(self.adjustment))
-        if self.batch_number is None:
+        if self.operation_id:
+            op = self.operation
+            parties = (getattr(op, "source", None), getattr(op, "destination", None))
             if self._state.adding:
-                self.batch_number = counters.allocate_number(
-                    ct_id,
-                    self.adjustment_id,
-                    0,
-                    NumberCounter.Kind.ITEM_ADJUSTMENT_LINE_BATCH,
-                    live_next=type(self)._live_next_batch_number(self.adjustment),
+                if self.date is not None:
+                    validate_entry_dates(parties, self.date)
+            elif self.pk and self.date is not None:
+                original_date = (
+                    type(self).objects.only("date").get(pk=self.pk).date
                 )
-        else:
-            counters.sync_number(
-                ct_id,
-                self.adjustment_id,
-                0,
-                NumberCounter.Kind.ITEM_ADJUSTMENT_LINE_BATCH,
-                self.batch_number,
+                if original_date != self.date:
+                    validate_entry_dates(parties, self.date, old_value=original_date)
+            if op.operation_type not in (
+                OperationType.PURCHASE,
+                OperationType.SALE,
+            ):
+                raise ValidationError(
+                    _(
+                        "Invoice item adjustments are only allowed on Purchase or Sale operations."
+                    )
+                )
+            # A purchase from the World is a fully-settled one-off — no item edits.
+            if (
+                op.operation_type == OperationType.PURCHASE
+                and op.destination.is_world
+            ):
+                raise ValidationError(
+                    _("A purchase from the World cannot be adjusted.")
+                )
+            purchase_types = (
+                InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE,
+                InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
             )
-
-    def full_clean(
-        self, exclude=None, validate_unique=True, validate_constraints=True
-    ):
-        """Default the origin before validating (batch allocates at save)."""
-        if not self.origin:
-            self.origin = Origin.MANUAL
-        super().full_clean(
-            exclude=exclude,
-            validate_unique=validate_unique,
-            validate_constraints=validate_constraints,
-        )
-
-    @property
-    def quantity_delta(self) -> Decimal:
-        """Change from the before-effective quantity (previous adjustments
-        applied) to the new quantity, or zero if quantity unchanged."""
-        if self.new_quantity is None:
-            return Decimal("0")
-        before = self._before_effective_quantity()
-        return self.new_quantity - before
-
-    @property
-    def value_delta(self) -> Decimal:
-        """Positive = invoice total increased; negative = decreased.
-
-        Calculated from the before-effective state (prior adjustments
-        applied) rather than the original invoice item values, so that
-        multiple sequential adjustments each report only their own
-        incremental change.
-        """
-        item = self.invoice_item
-        before_qty = self._before_effective_quantity()
-        before_price = self._before_effective_unit_price()
-        new_qty = self.new_quantity if self.new_quantity is not None else before_qty
-        new_price = (
-            self.new_unit_price if self.new_unit_price is not None else before_price
-        )
-        return (new_qty * new_price) - (before_qty * before_price)
-
-    # ------------------------------------------------------------------
-    # Helpers: before-effective values (state prior to this adjustment)
-    # ------------------------------------------------------------------
-
-    def _before_effective_quantity(self) -> Decimal:
-        """The effective quantity on the invoice item **before** this adjustment
-        line is applied — i.e. the most recent ``new_quantity`` from a
-        non-reversed adjustment line that was created *before* this one, or
-        the original ``invoice_item.quantity`` if none."""
-        qs = self.invoice_item.item_adjustment_lines.filter(
-            adjustment__reversed_by__isnull=True,
-            new_quantity__isnull=False,
-        )
-        # A brand-new (unsaved) line has pk=None; it is not yet in the DB,
-        # so the pk__lt filter must be omitted to avoid "Cannot use None as
-        # a query value".
-        if self.pk is not None:
-            qs = qs.filter(pk__lt=self.pk)
-        last_qty = qs.order_by("-pk").values_list("new_quantity", flat=True).first()
-        return last_qty if last_qty is not None else self.invoice_item.quantity
-
-    def _before_effective_unit_price(self) -> Decimal:
-        """The effective unit price on the invoice item **before** this adjustment
-        line is applied — i.e. the most recent ``new_unit_price`` from a
-        non-reversed adjustment line that was created *before* this one, or
-        the original ``invoice_item.unit_price`` if none."""
-        qs = self.invoice_item.item_adjustment_lines.filter(
-            adjustment__reversed_by__isnull=True,
-            new_unit_price__isnull=False,
-        )
-        # See _before_effective_quantity(): pk is None on a new, unsaved line.
-        if self.pk is not None:
-            qs = qs.filter(pk__lt=self.pk)
-        last_price = qs.order_by("-pk").values_list("new_unit_price", flat=True).first()
-        return last_price if last_price is not None else self.invoice_item.unit_price
-
-    def clean(self):
-        """Validate the line fields and enforce the VA3 moved-quantity guard."""
-        # Sale/Purchase spec VA3 — "new qty ≥ already moved": an item may not be
-        # shrunk below the quantity that has already been moved (delivered for
-        # SALE, received for PURCHASE). Item adjustments remain purely financial
-        # (no product/movement re-sync since the "Flatten products / Deferred
-        # movement" refactor), so the moved quantity is read from the active
-        # movement lines only — see ``Operation.get_items_data``.
+            sale_types = (
+                InvoiceItemAdjustmentType.SALE_ITEM_INCREASE,
+                InvoiceItemAdjustmentType.SALE_ITEM_DECREASE,
+            )
+            if op.operation_type == OperationType.PURCHASE and self.type not in purchase_types:
+                raise ValidationError(
+                    _("Use a PURCHASE_ITEM_* type for Purchase operations.")
+                )
+            if op.operation_type == OperationType.SALE and self.type not in sale_types:
+                raise ValidationError(
+                    _("Use a SALE_ITEM_* type for Sale operations.")
+                )
+        if (
+            self.invoice_item_id
+            and self.operation_id
+            and self.invoice_item.operation_id != self.operation_id
+        ):
+            raise ValidationError(
+                _("The invoice item does not belong to the adjustment's operation.")
+            )
         if self.new_quantity is None and self.new_unit_price is None:
             raise ValidationError(
                 _("At least one of new_quantity or new_unit_price must be set.")
             )
-        # Ensure the item belongs to the same operation
-        try:
-            item_op = self.invoice_item.operation
-        except Exception:
-            item_op = None
-        if item_op is not None and item_op != self.adjustment.operation:
-            raise ValidationError(
-                _("The invoice item does not belong to the adjustment's operation.")
-            )
         # VA3: new quantity must not be less than the already-moved quantity.
-        if self.new_quantity is not None:
+        if self.new_quantity is not None and self.invoice_item_id:
             from django.db.models import Sum
 
             from apps.app_inventory.stock import active_lines_for_item
@@ -1025,19 +660,217 @@ class InvoiceItemAdjustmentLine(
                 )
         return super().clean()
 
-    def save(self, *args, **kwargs):
-        """Save the adjustment line with debug logging."""
-        logger.debug(
-            f"InvoiceItemAdjustmentLine.save() | pk={self.pk} | "
-            f"adjustment_pk={self.adjustment_id} | invoice_item_pk={self.invoice_item_id} | "
-            f"quantity_delta={(float(self.quantity_delta) if self.quantity_delta else None)} | "
-            f"value_delta={(float(self.value_delta) if self.value_delta else None)}"
+    @property
+    def quantity_delta(self) -> Decimal:
+        """Change from the before-effective quantity to the new quantity, or zero."""
+        if self.new_quantity is None:
+            return Decimal("0")
+        before = self._before_effective_quantity()
+        return self.new_quantity - before
+
+    @property
+    def value_delta(self) -> Decimal:
+        """Positive = invoice total increased; negative = decreased.
+
+        Calculated from the before-effective state (prior active adjustments
+        applied) rather than the original invoice item values, so sequential
+        adjustments each report only their own incremental change.
+        """
+        before_qty = self._before_effective_quantity()
+        before_price = self._before_effective_unit_price()
+        new_qty = self.new_quantity if self.new_quantity is not None else before_qty
+        new_price = (
+            self.new_unit_price if self.new_unit_price is not None else before_price
         )
-        super().save(*args, **kwargs)
+        return (new_qty * new_price) - (before_qty * before_price)
+
+    # ------------------------------------------------------------------
+    # Helpers: before-effective values (state prior to this adjustment)
+    # ------------------------------------------------------------------
+
+    def _before_effective_quantity(self) -> Decimal:
+        """Effective quantity before this row: latest prior active row, else original."""
+        qs = self.invoice_item.item_adjustments.filter(
+            reversed_by__isnull=True,
+            reversal_of__isnull=True,
+            new_quantity__isnull=False,
+        )
+        if self.pk is not None:
+            qs = qs.filter(pk__lt=self.pk)
+        last_qty = qs.order_by("-pk").values_list("new_quantity", flat=True).first()
+        return last_qty if last_qty is not None else self.invoice_item.quantity
+
+    def _before_effective_unit_price(self) -> Decimal:
+        """Effective unit price before this row: latest prior active row, else original."""
+        qs = self.invoice_item.item_adjustments.filter(
+            reversed_by__isnull=True,
+            reversal_of__isnull=True,
+            new_unit_price__isnull=False,
+        )
+        if self.pk is not None:
+            qs = qs.filter(pk__lt=self.pk)
+        last_price = qs.order_by("-pk").values_list("new_unit_price", flat=True).first()
+        return last_price if last_price is not None else self.invoice_item.unit_price
+
+    def finalize(self):
+        """Create the linked accounting :class:`Adjustment` for this row."""
+        logger.debug(
+            f"InvoiceItemAdjustment.finalize() called | item_adjustment_pk={self.pk} | "
+            f"type={self.type} | operation_pk={self.operation.pk}"
+        )
+        if self.adjustment_id is not None:
+            logger.error(
+                f"Item adjustment already finalized | item_adjustment_pk={self.pk} | "
+                f"adjustment_pk={self.adjustment_id}"
+            )
+            raise ValidationError(_("This item adjustment has already been finalized."))
+
+        total_delta = self.value_delta
+        logger.debug(
+            f"Delta computed | item_adjustment_pk={self.pk} | total_delta={float(total_delta)}"
+        )
+        if total_delta == 0:
+            logger.error(f"Net adjustment is zero | item_adjustment_pk={self.pk}")
+            raise ValidationError(_("Net adjustment is zero — nothing to record."))
+
+        is_increase = total_delta > 0
+        if self.operation.operation_type == OperationType.PURCHASE:
+            adj_type = (
+                AdjustmentType.PURCHASE_ITEM_CORRECTION_INCREASE
+                if is_increase
+                else AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE
+            )
+        else:
+            adj_type = (
+                AdjustmentType.SALE_ITEM_CORRECTION_INCREASE
+                if is_increase
+                else AdjustmentType.SALE_ITEM_CORRECTION_DECREASE
+            )
+
+        adj = Adjustment(
+            operation=self.operation,
+            type=adj_type,
+            amount=abs(total_delta).quantize(MONEY_QUANTUM),
+            reason=self.reason,
+            date=self.date,
+            officer=self.officer,
+        )
+        adj.full_clean()
+        adj.save()  # creates issuance transaction via LinkedIssuanceTransactionMixin
+        self.adjustment = adj
+        self.save(update_fields=["adjustment"])
+        logger.debug(
+            f"InvoiceItemAdjustment finalized | item_adjustment_pk={self.pk} | "
+            f"adjustment_pk={adj.pk}"
+        )
+
+    @classmethod
+    def _validate_operation(cls, operation):
+        if operation.operation_type not in (OperationType.PURCHASE, OperationType.SALE):
+            raise ValidationError(
+                _(
+                    "Invoice item adjustments are only allowed on Purchase or Sale operations."
+                )
+            )
+        if getattr(operation, "is_reversed", False) or getattr(
+            operation, "is_reversal", False
+        ):
+            raise ValidationError(
+                _("Cannot adjust items of a reversed or reversal operation.")
+            )
+        if (
+            operation.operation_type == OperationType.PURCHASE
+            and operation.destination.is_world
+        ):
+            raise ValidationError(_("A purchase from the World cannot be adjusted."))
+
+    @classmethod
+    def apply_changes(
+        cls, operation, changed_items_data, reason="", date=None, officer=None
+    ):
+        """Apply one or more item changes atomically.
+
+        Each entry is a dict with ``item``, ``new_quantity`` and/or
+        ``new_unit_price`` (either may be ``None`` when the other changed). Each
+        changed item creates its own ``InvoiceItemAdjustment`` row and linked
+        accounting ``Adjustment``; all rows share one ``batch_number``.
+        """
+        cls._validate_operation(operation)
+        changes = list(changed_items_data)
+        if not changes:
+            raise ValidationError(_("At least one item change is required."))
+        date = date or timezone.now().date()
+        if operation.operation_type == OperationType.PURCHASE:
+            row_type = InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE
+        else:
+            row_type = InvoiceItemAdjustmentType.SALE_ITEM_INCREASE
+
+        with db_transaction.atomic():
+            batch_number = cls.next_batch_number(operation)
+            rows = []
+            for changed in changes:
+                row = cls(
+                    operation=operation,
+                    invoice_item=changed["item"],
+                    type=row_type,
+                    new_quantity=changed.get("new_quantity"),
+                    new_unit_price=changed.get("new_unit_price"),
+                    reason=reason,
+                    date=date,
+                    officer=officer,
+                    batch_number=batch_number,
+                )
+                row.save()
+                row.finalize()
+                rows.append(row)
+            return rows
+
+    @classmethod
+    def create_from_item_changes(
+        cls, operation, changed_items_data, reason, date, officer
+    ):
+        """Backward-compatible alias for :meth:`apply_changes` (returns rows)."""
+        return cls.apply_changes(
+            operation,
+            changed_items_data,
+            reason=reason,
+            date=date,
+            officer=officer,
+        )
+
+    def _reverse_adjustment(self):
+        """Reversal mirrors have no accounting Adjustment of their own."""
+        return None
+
+    def reverse(self, officer, date=None, reason=""):
+        """Reverse the linked accounting adjustment then this row."""
+        logger.debug(
+            f"InvoiceItemAdjustment.reverse() called | item_adjustment_pk={self.pk} | "
+            f"adjustment_pk={self.adjustment_id} | officer={officer}"
+        )
+        if self.adjustment_id is None:
+            logger.error(
+                f"Cannot reverse un-finalized item adjustment | item_adjustment_pk={self.pk}"
+            )
+            raise ValidationError(_("Cannot reverse an un-finalized item adjustment."))
+        date = date or timezone.now().date()
+        with db_transaction.atomic():
+            self.adjustment.reverse(
+                officer=officer,
+                date=date,
+                reason=reason or "",
+                _from_item_adjustment=True,
+            )
+            result = super().reverse(officer=officer, date=date, reason=reason)
+            logger.debug("InvoiceItemAdjustment reversed successfully")
+            return result
+
+    def __str__(self):
+        return f"Invoice item adjustment #{self.pk} ({self.type})"
 
     class Meta:
-        verbose_name = _("invoice item adjustment line")
-        verbose_name_plural = _("invoice item adjustment lines")
+        verbose_name = _("invoice item adjustment")
+        verbose_name_plural = _("invoice item adjustments")
 
 
 # ---------------------------------------------------------------------------

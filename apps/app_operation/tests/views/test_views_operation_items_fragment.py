@@ -98,7 +98,6 @@ class OperationItemsFragmentTest(TestCase):
         """Adjusted quantity/price from active item adjustments are shown."""
         from apps.app_adjustment.models import (
             InvoiceItemAdjustment,
-            InvoiceItemAdjustmentLine,
             InvoiceItemAdjustmentType,
         )
 
@@ -106,17 +105,14 @@ class OperationItemsFragmentTest(TestCase):
         item = make_invoice_item(
             purchase, self.template, Decimal("5.00"), Decimal("100.00")
         )
-        adjustment = InvoiceItemAdjustment.objects.create(
+        InvoiceItemAdjustment.objects.create(
             operation=purchase,
+            invoice_item=item,
             type=InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            new_quantity=Decimal("3.00"),
             reason="test",
             date=datetime.date.today(),
             officer=self.officer,
-        )
-        InvoiceItemAdjustmentLine.objects.create(
-            adjustment=adjustment,
-            invoice_item=item,
-            new_quantity=Decimal("3.00"),
         )
 
         response = self.client.get(self._fragment_url(purchase))

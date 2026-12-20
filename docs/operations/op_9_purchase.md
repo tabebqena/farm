@@ -311,24 +311,24 @@ Receiving goods into project inventory — from the wizard (step 4), later from 
 
 ### 5.5 `adjust items`
 
-Invoice-item correction (qty / unit price) via `record_item_adjustment`. This is the sanctioned way to change the purchase issuance amount.
+Invoice-item correction (qty / unit price) via `record_item_adjustment`. This is the sanctioned way to change the purchase issuance amount. Each changed item creates **one** `InvoiceItemAdjustment` row linked 1:1 to an accounting `Adjustment`; a submit changing several items creates one row/Adjustment/transaction per item, shares one `batch_number`, and is atomic (any invalid item rolls the whole submit back). Only existing invoice items can be adjusted.
 
 #### 5.5.1 Validation branches
 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | VA1 | Adjustable + not reversed / not a reversal | `is_items_adjustable=True`; no active reversal | `ValidationError` | — | `InvoiceItemAdjustment` | `ValidationTest.test_item_adjustment_requires_purchase_or_sale` · `test_type_must_match_operation` |
-| VA2 | ≥ 1 item changed; qty/price parse | at least one delta, valid decimal | `ValidationError` | — | item-adjustment finalize | `ValidationTest.test_line_requires_at_least_one_change_field` · `test_line_must_belong_to_same_operation` |
-| VA3 | New qty ≥ already moved | `new_qty ≥ moved_qty` | `ValidationError` | — | `InvoiceItemAdjustmentLine.clean` | `DecreaseWithMovementsTest.test_decrease_below_moved_quantity_raises` · `test_decrease_to_moved_quantity_succeeds` (see note in Sale spec) |
+| VA2 | ≥ 1 item changed; qty/price parse | at least one delta, valid decimal, each row non-zero and belonging to the operation | `ValidationError` | — | `InvoiceItemAdjustment.clean` / `apply_changes` / `finalize` | `ValidationTest.test_row_requires_at_least_one_change_field` · `test_row_must_belong_to_same_operation` · `test_apply_changes_rejects_empty_and_reversed_operation` · `FinalizationTest.test_apply_changes_rolls_back_all_rows_on_failure` |
+| VA3 | New qty ≥ already moved | `new_qty ≥ moved_qty` | `ValidationError` | — | `InvoiceItemAdjustment.clean` | `DecreaseWithMovementsTest.test_decrease_below_moved_quantity_raises` · `test_decrease_to_moved_quantity_succeeds` (see note in Sale spec) |
 | VA8 | Not a World purchase | `not operation.counterparty_is_world` | `ValidationError` | `"A purchase from the World cannot be adjusted."` | `InvoiceItemAdjustment.clean` + `RecordItemAdjustmentView` guard | `WorldPurchaseAdjustmentBlockTest.test_item_adjustment_blocked` |
 
 #### 5.5.2 Success effects
 
 | # | Effect | Detail / invariant | Implemented by | Verified by |
 |---|--------|--------------------|----------------|-------------|
-| SA1 | Item adjustment + lines | `InvoiceItemAdjustment` + lines; item adjusted qty/price | `record_item_adjustment` | `FinalizationTest.test_finalize_purchase_decrease_creates_correct_adjustment` · `test_finalize_purchase_increase_creates_correct_adjustment` |
-| SA2 | Accounting `Adjustment` + tx | `*_ADJUSTMENT` transaction (non-cash) | `record_item_adjustment` | `FinalizationTest.test_finalize_creates_issuance_transaction` · `test_finalize_reflects_in_effective_amount` |
-| SA3 | Inventory ledger entries | `*_ADJUSTMENT` ledger entries | `InvoiceItemAdjustment.finalize()` | `LedgerEntryTest.test_purchase_price_decrease_ledger_entry` · `test_purchase_quantity_decrease_ledger_entry` · `test_purchase_removal_ledger_entry` |
+| SA1 | One row per changed item | each changed item gets its own `InvoiceItemAdjustment` row / qty-price change; multi-item submit shares `batch_number` and rolls back together | `record_item_adjustment` / `apply_changes` | `FinalizationTest.test_finalize_purchase_decrease_creates_correct_adjustment` · `test_finalize_purchase_increase_creates_correct_adjustment` · `test_apply_changes_multiple_items_creates_one_row_and_adjustment_each` |
+| SA2 | Accounting `Adjustment` + tx | one `*_ADJUSTMENT` transaction per changed item (non-cash) | `InvoiceItemAdjustment.finalize()` | `FinalizationTest.test_finalize_creates_issuance_transaction` · `test_finalize_reflects_in_effective_amount` |
+| SA3 | Inventory ledger entries | each row's effective qty/value deltas (`quantity_delta` / `value_delta`) | `InvoiceItemAdjustment` | `LedgerEntryTest.test_purchase_price_decrease_ledger_entry` · `test_purchase_quantity_decrease_ledger_entry` · `test_purchase_removal_ledger_entry` |
 
 ### 5.6 `adjust`
 
@@ -419,7 +419,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 
 **move items — effects:** SM1 movement lines + ledger · SM2 individual → one line per head · SM3 commodity → one line full qty · SM4 lazy products, remaining ↓ · SM5 movement reversible
 
-**adjust items — validation:** VA1 adjustable + not reversed · VA2 ≥1 changed · VA3 qty ≥ moved · VA8 not a World purchase · **effects:** SA1 item adjustment + lines · SA2 accounting adj + tx · SA3 ledger entries
+**adjust items — validation:** VA1 adjustable + not reversed · VA2 ≥1 changed (per-row, atomic, non-zero) · VA3 qty ≥ moved · VA8 not a World purchase · **effects:** SA1 one row per changed item · SA2 accounting adj + tx per item · SA3 ledger entries
 
 **adjust — validation:** VA4 adjustable + not reversed · VA5 type allowed · VA6 amount>0/staff · VA7 reduction ≥ 0 · VA9 not a World purchase · **effects:** SA4 `effective_amount` delta (non-cash)
 

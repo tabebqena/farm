@@ -325,9 +325,26 @@ class WorldPurchaseAdjustmentBlockTest(BaseOperationTestCase):
             adj.full_clean()
 
     def test_item_adjustment_blocked(self):
+        from apps.app_inventory.models import InvoiceItem, ProductTemplate
+
+        template = ProductTemplate.objects.create(
+            name="World Purchase Cow",
+            nature=ProductTemplate.Nature.ANIMAL,
+            sub_category="Cattle",
+            tracking_mode=ProductTemplate.TrackingMode.INDIVIDUAL,
+            default_unit="Head",
+        )
+        item = InvoiceItem.objects.create(
+            operation=self.op,
+            product_template=template,
+            quantity=Decimal("1"),
+            unit_price=Decimal("10.00"),
+        )
         item_adj = InvoiceItemAdjustment(
             operation=self.op,
+            invoice_item=item,
             type=InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE,
+            new_unit_price=Decimal("11.00"),
             date=date.today(),
             officer=self.officer,
         )

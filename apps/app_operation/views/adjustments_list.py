@@ -49,11 +49,17 @@ class AdjustmentsListView(View):
             f"operation_id={operation.pk}"
         )
 
-        # All item adjustments (including reversed)
+        # All item adjustments (including reversed); one row per changed item
         item_adjustments = (
             InvoiceItemAdjustment.objects.filter(operation=operation)
-            .select_related("officer", "adjustment", "reversal_of", "reversed_by")
-            .prefetch_related("lines__invoice_item__product_template")
+            .select_related(
+                "officer",
+                "adjustment",
+                "reversal_of",
+                "reversed_by",
+                "invoice_item",
+                "invoice_item__product_template",
+            )
             .order_by("-date", "-pk")
         )
         logger.debug(

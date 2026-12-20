@@ -15,6 +15,40 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — Single-row item adjustments (Purchase & Sale) (2.19.0)
+
+### Changed
+- **`InvoiceItemAdjustment` is now one row per changed invoice item** — same
+  design as `ExpenseLineAdjustment`: `invoice_item`, `new_quantity`,
+  `new_unit_price`, `type`, `batch_number`/`origin`, `ReversableModel`
+  reversal, and a 1:1 linked accounting `Adjustment`
+  (`related_name="item_adjustment"`). The header model and
+  `InvoiceItemAdjustmentLine` are removed.
+- **`InvoiceItemAdjustment.apply_changes()`** records multiple item changes in
+  one atomic submit: one row + one `Adjustment` + one transaction per changed
+  item, sharing one `batch_number`. Only existing invoice items are adjustable
+  (quantity/price; qty `0` remains financial removal). `create_from_item_changes`
+  is kept as a thin compatibility alias returning the rows.
+- `quantity_delta` / `value_delta` are computed on the single row from prior
+  **active, non-mirror** rows (`reversed_by__isnull`, `reversal_of__isnull`);
+  `InvoiceItem.adjusted_*` and `has_adjustments` read `item_adjustments` with
+  the same mirror-safe filter.
+- UI/list views updated: item adjustment form still edits several items in one
+  submit; `adjustments_list.html`, `invoice_items_list.html` and
+  `reverse_item_adjustment.html` render each row individually (no header/child
+  grouping). `InvoiceItemAdjustment` admin/export/scope/cache references
+  cleaned of the removed line model.
+- **Migration** `app_adjustment.0012_single_row_invoiceitemadjustment` drops the
+  old header/lines schema and creates the single-row model (no legacy item
+  adjustments existed to preserve). The local `db.sqlite3` still needs
+  `manage.py migrate`.
+- Specs updated: `docs/operations/op_9_purchase.md` / `op_10_sale.md` §5.5 and
+  branch catalogs; `docs/features/adjustment.md`; `docs/guides/MONEY_PRECISION.md`.
+- Tests rewritten for the single-row model, plus a multi-item view/reversal test
+  in `apps/app_operation/tests/views/test_views_item_adjustment.py`.
+
+---
+
 ## 2026-12-20 — Expense line adjustments (`ExpenseLineAdjustment`) (2.18.0)
 
 ### Added

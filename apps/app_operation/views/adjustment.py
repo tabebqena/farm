@@ -321,9 +321,9 @@ class RecordItemAdjustmentView(View):
 
         try:
             with db_transaction.atomic():
-                # Creation + finalization of the adjustment and its lines live on
-                # the model so the view only parses the request.
-                InvoiceItemAdjustment.create_from_item_changes(
+                # One row (and one accounting Adjustment) per changed item lives
+                # on the model; the view only parses the request.
+                rows = InvoiceItemAdjustment.apply_changes(
                     operation=operation,
                     changed_items_data=changed_items_data,
                     reason=reason,
@@ -333,7 +333,7 @@ class RecordItemAdjustmentView(View):
 
             messages.success(
                 request,
-                _("Invoice item adjustment recorded successfully."),
+                _("Item adjustments recorded: %(count)s.") % {"count": len(rows)},
             )
             return redirect("operation_detail_view", pk=pk)
 

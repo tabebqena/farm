@@ -491,10 +491,12 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
     @property
     def adjusted_quantity(self) -> Decimal:
         """Effective quantity = most recent ``new_quantity`` from active
-        (non-reversed) adjustment lines, or original if none."""
+        (non-reversed, non-mirror) item adjustments, or original if none."""
         last_qty = (
-            self.item_adjustment_lines.filter(
-                adjustment__reversed_by__isnull=True, new_quantity__isnull=False
+            self.item_adjustments.filter(
+                reversed_by__isnull=True,
+                reversal_of__isnull=True,
+                new_quantity__isnull=False,
             )
             .order_by("-pk")
             .values_list("new_quantity", flat=True)
@@ -505,10 +507,12 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
     @property
     def adjusted_unit_price(self) -> Decimal:
         """Effective unit price = most recent ``new_unit_price`` from active
-        (non-reversed) adjustment lines, or original if none."""
+        (non-reversed, non-mirror) item adjustments, or original if none."""
         last_price = (
-            self.item_adjustment_lines.filter(
-                adjustment__reversed_by__isnull=True, new_unit_price__isnull=False
+            self.item_adjustments.filter(
+                reversed_by__isnull=True,
+                reversal_of__isnull=True,
+                new_unit_price__isnull=False,
             )
             .order_by("-pk")
             .values_list("new_unit_price", flat=True)
@@ -533,9 +537,9 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
 
     @property
     def has_adjustments(self) -> bool:
-        """Whether any active (non-reversed) adjustment lines exist for this item."""
-        return self.item_adjustment_lines.filter(
-            adjustment__reversed_by__isnull=True
+        """Whether any active (non-reversed, non-mirror) item adjustments exist."""
+        return self.item_adjustments.filter(
+            reversed_by__isnull=True, reversal_of__isnull=True
         ).exists()
 
     def clean_unit_price(self):

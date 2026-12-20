@@ -35,7 +35,6 @@ SCOPED_MODEL_LABELS = (
     "app_adjustment.Adjustment",
     "app_adjustment.ExpenseLineAdjustment",
     "app_adjustment.InvoiceItemAdjustment",
-    "app_adjustment.InvoiceItemAdjustmentLine",
     "app_inventory.ProductTemplate",
     "app_inventory.Product",
     "app_inventory.InvoiceItem",
@@ -92,7 +91,6 @@ def build_entity_scope(entity_id: int) -> EntityScope:
         Adjustment,
         ExpenseLineAdjustment,
         InvoiceItemAdjustment,
-        InvoiceItemAdjustmentLine,
     )
     from apps.app_animal.models import MedicalRecord
     from apps.app_entity.models import (
@@ -204,17 +202,6 @@ def build_entity_scope(entity_id: int) -> EntityScope:
     item_adj_ids = {r["pk"] for r in item_adj_rows}
     _add_all(ids, "app_adjustment.InvoiceItemAdjustment", item_adj_ids)
     _add_all(ids, "app_base.User", [r["officer_id"] for r in item_adj_rows])
-
-    item_adj_line_ids = set(
-        InvoiceItemAdjustmentLine.objects.filter(
-            adjustment_id__in=item_adj_ids
-        ).values_list("pk", flat=True)
-    )
-    _add_all(
-        ids,
-        "app_adjustment.InvoiceItemAdjustmentLine",
-        item_adj_line_ids,
-    )
 
     expense_line_adj_rows = list(
         ExpenseLineAdjustment.objects.filter(operation_id__in=op_ids).values(

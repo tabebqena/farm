@@ -31,6 +31,29 @@ Adjustments are typed and the type implicitly determines the effect (INCREASE or
 
 ---
 
+## Invoice item adjustments
+
+`InvoiceItemAdjustment` records exactly one changed existing invoice item on a
+PURCHASE or SALE (new quantity and/or new unit price; quantity `0` is a financial
+removal). Each row links 1:1 to an accounting `Adjustment`
+(`related_name="item_adjustment"`).
+
+- The record item-adjustment screen can change several items in one submit:
+  `InvoiceItemAdjustment.apply_changes()` creates one row + one `Adjustment` +
+  one transaction per changed item, shares one `batch_number`, and is atomic
+  (all-or-nothing).
+- `quantity_delta` / `value_delta` are computed from the item's before-effective
+  state (latest prior active, non-mirror row), so sequential rows each report
+  only their own incremental delta.
+- `InvoiceItem.adjusted_quantity`, `adjusted_unit_price`,
+  `adjusted_total_price` and `has_adjustments` read active non-reversed,
+  non-mirror rows.
+- Reversing the linked `Adjustment` delegates to
+  `InvoiceItemAdjustment.reverse()` (and vice versa), restoring the previous
+  effective values.
+
+---
+
 ## Expense line adjustments
 
 `ExpenseLineAdjustment` is the expense counterpart of `InvoiceItemAdjustment`: one

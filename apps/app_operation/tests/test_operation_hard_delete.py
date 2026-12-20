@@ -195,9 +195,24 @@ class OperationHardDeleteTests(TestCase):
 
     def test_item_adjustment_blocks_delete(self):
         op = self._purchase()
+        template = ProductTemplate.objects.create(
+            name="Delete Guard Cow",
+            nature=ProductTemplate.Nature.ANIMAL,
+            sub_category="Cattle",
+            tracking_mode=ProductTemplate.TrackingMode.INDIVIDUAL,
+            default_unit="Head",
+        )
+        item = InvoiceItem.objects.create(
+            operation=op,
+            product_template=template,
+            quantity=Decimal("1"),
+            unit_price=Decimal("10.00"),
+        )
         InvoiceItemAdjustment(
             operation=op,
+            invoice_item=item,
             type=InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE,
+            new_unit_price=Decimal("11.00"),
             date=TODAY,
             officer=self.officer,
         ).save()

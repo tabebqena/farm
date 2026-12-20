@@ -15,7 +15,6 @@ from django.views import View
 from apps.app_adjustment.models import (
     ExpenseLineAdjustment,
     InvoiceItemAdjustment,
-    InvoiceItemAdjustmentLine,
 )
 from apps.app_base.logging_utils import logger
 from apps.app_operation.models import Operation
@@ -46,58 +45,57 @@ class InvoiceItemsListView(View):
             )
         return capital_valuations
 
-    def _fetch_item_adjustment_lines(self, operation):
-        """Prefetch active item-adjustment lines and group them by invoice item."""
+    def _fetch_active_item_adjustments(self, operation):
+        """Prefetch active item adjustments and group them by invoice item."""
         item_adjustments = (
-            InvoiceItemAdjustmentLine.objects.filter(
+            InvoiceItemAdjustment.objects.filter(
                 invoice_item__operation=operation,
-                adjustment__reversed_by__isnull=True,
+                reversed_by__isnull=True,
+                reversal_of__isnull=True,
             )
-            .select_related("adjustment", "adjustment__officer")
-            .order_by("-adjustment__date", "-adjustment__pk")
+            .select_related("adjustment", "officer", "invoice_item")
+            .order_by("-date", "-pk")
         )
         logger.debug(
-            f"Item adjustment lines fetched | count={len(item_adjustments)} | "
+            f"Active item adjustments fetched | count={len(item_adjustments)} | "
             f"operation_id={operation.pk}"
         )
         return self._group_by_item(item_adjustments, operation)
 
-    def _group_by_item(self, lines, operation):
-        """Group adjustment lines by invoice_item_id for quick lookup."""
-        adj_lines_by_item: dict[int, list[InvoiceItemAdjustmentLine]] = defaultdict(
-            list
-        )
-        for line in lines:
-            adj_lines_by_item[line.invoice_item_id].append(line)
+    def _group_by_item(self, rows, operation):
+        """Group item adjustments by invoice_item_id for quick lookup."""
+        adjustments_by_item: dict[int, list[InvoiceItemAdjustment]] = defaultdict(list)
+        for row in rows:
+            adjustments_by_item[row.invoice_item_id].append(row)
         logger.debug(
-            f"Adjustment lines grouped by invoice item | "
-            f"items_with_adj={len(adj_lines_by_item)} | operation_id={operation.pk}"
+            f"Item adjustments grouped by invoice item | "
+            f"items_with_adj={len(adjustments_by_item)} | operation_id={operation.pk}"
         )
-        return adj_lines_by_item
+        return adjustments_by_item
 
     def _fetch_grouped_adjustments(self, operation):
-        """Fetch item adjustments (for reversed/original info per adjustment group)."""
-        item_adjustments_grouped = (
+        """Fetch all item adjustments (for reversal/original history)."""
+        item_adjustments = (
             InvoiceItemAdjustment.objects.filter(
                 operation=operation,
             )
-            .select_related("officer", "adjustment")
+            .select_related("officer", "adjustment", "invoice_item")
             .order_by("-date", "-pk")
         )
         logger.debug(
-            f"Item adjustments (grouped) fetched | count={len(item_adjustments_grouped)} | "
+            f"Item adjustments (grouped) fetched | count={len(item_adjustments)} | "
             f"operation_id={operation.pk}"
         )
-        return item_adjustments_grouped
+        return item_adjustments
 
-    def _merge_items(self, items, adj_lines_by_item, items_data_by_pk):
-        """Merge items with their adjustment lines and movement data."""
+    def _merge_items(self, items, adjustments_by_item, items_data_by_pk):
+        """Merge items with their adjustment history and movement data."""
         merged_items = []
         for item in items:
             merged_items.append(
                 {
                     "item": item,
-                    "adjustment_lines": adj_lines_by_item.get(item.pk, []),
+                    "adjustment_lines": adjustments_by_item.get(item.pk, []),
                     "movement_data": items_data_by_pk.get(item.pk),
                 }
             )
@@ -130,7 +128,7 @@ class InvoiceItemsListView(View):
         )
 
         capital_valuations = self._fetch_capital_valuations(operation)
-        adj_lines_by_item = self._fetch_item_adjustment_lines(operation)
+        adj_lines_by_item = self._fetch_active_item_adjustments(operation)
         item_adjustments_grouped = self._fetch_grouped_adjustments(operation)
 
         items_data = operation.get_items_data()

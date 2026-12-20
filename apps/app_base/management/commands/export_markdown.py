@@ -124,7 +124,6 @@ MODEL_ORDER = {
         "Adjustment",
         "ExpenseLineAdjustment",
         "InvoiceItemAdjustment",
-        "InvoiceItemAdjustmentLine",
     ],
 }
 
@@ -845,7 +844,7 @@ class Command(BaseCommand):
             "| `ExpenseLine.category` | → `FinancialCategory` | what the money bought | N:1 | with the line |",
             "| `Adjustment.operation` | → `Operation` | the corrected operation | N:1 | on correction |",
             "| `InvoiceItemAdjustment.adjustment` | → `Adjustment` | the financial side of an item correction | 1:1 | when the item correction is finalised |",
-            "| `InvoiceItemAdjustmentLine.invoice_item` | → `InvoiceItem` | the corrected line | N:1 | with the item correction |",
+            "| `InvoiceItemAdjustment.invoice_item` | → `InvoiceItem` | the corrected line | N:1 | with the item correction |",
             "| `Product.entity` | → `Entity` | owner of the stock | N:1, optional | when the product is materialised |",
             "| `Product.product_template` | → `ProductTemplate` | catalog entry | N:1 | when the product is materialised |",
             "| `Product.mother` | → `Product` | dam of an animal | N:1, optional | on birth |",

@@ -9706,3 +9706,21 @@ msgstr "المبلغ الجديد"
 
 msgid "previous amount"
 msgstr "المبلغ السابق"
+
+msgid "At least one item change is required."
+msgstr "مطلوب تغيير واحد على الأقل في بند الفاتورة."
+
+msgid "Cannot adjust items of a reversed or reversal operation."
+msgstr "لا يمكن تعديل بنود عملية معكوسة أو عملية عكسية."
+
+msgid "Invoice Item:"
+msgstr "بند الفاتورة:"
+
+msgid "Item adjustments recorded: %(count)s."
+msgstr "تم تسجيل تسويات البنود: %(count)s."
+
+msgid "New Quantity:"
+msgstr "الكمية الجديدة:"
+
+msgid "New Unit Price:"
+msgstr "سعر الوحدة الجديد:"

@@ -1,374 +1,169 @@
-"""
-Tests for InvoiceItemAdjustment and InvoiceItemAdjustmentLine.
-
-Concern breakdown:
-  - InvoiceItemAdjustment  → item-level changes
-  - Adjustment             → financial transactions (created by finalize())
-"""
+"""Reversal tests for single-row ``InvoiceItemAdjustment``."""
 
 from datetime import date
 from decimal import Decimal
 
-from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from apps.app_adjustment.models import (
-    InvoiceItemAdjustment,
-    InvoiceItemAdjustmentLine,
-    InvoiceItemAdjustmentType,
+from apps.app_adjustment.models import InvoiceItemAdjustmentType
+
+from .item_adjustment_helpers import (
+    link_vendor,
+    make_invoice_with_item,
+    make_item_adj,
+    make_officer,
+    make_product_for_item,
+    make_product_template,
+    make_project,
+    make_purchase_op,
+    make_vendor,
 )
-from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
-from apps.app_inventory.models import (
-    InvoiceItem,
-    Product,
-    ProductTemplate,
-)
-from apps.app_operation.models.operation_type import OperationType
-from apps.app_operation.models.proxies import PurchaseOperation, SaleOperation
-
-User = get_user_model()
-
-
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(username=username, password="x", is_staff=True)
-
-
-def _make_project(name="Farm"):
-    return Entity.create(EntityType.PROJECT, name=name)
-
-
-def _make_vendor(name="Vendor"):
-    return Entity.create(EntityType.PERSON, name=name, is_vendor=True)
-
-
-def _make_client(name="Client"):
-    return Entity.create(EntityType.PROJECT, name=name, is_client=True)
-
-
-def _link_vendor(project_entity, vendor_entity):
-    sh = Stakeholder(
-        parent=project_entity,
-        target=vendor_entity,
-        role=StakeholderRole.VENDOR,
-        active=True,
-    )
-    sh.save()
-
-
-def _link_client(project_entity, client_entity):
-    sh = Stakeholder(
-        parent=project_entity,
-        target=client_entity,
-        role=StakeholderRole.CLIENT,
-        active=True,
-    )
-    sh.save()
-
-
-def _make_purchase_op(
-    project_entity, vendor_entity, officer, amount=Decimal("1000.00")
-):
-    op = PurchaseOperation.objects.create(
-        source=project_entity,
-        destination=vendor_entity,
-        amount=amount,
-        operation_type=OperationType.PURCHASE,
-        date=date.today(),
-        officer=officer,
-    )
-    return op
-
-
-def _make_sale_op(client_entity, project_entity, officer, amount=Decimal("1000.00")):
-    op = SaleOperation.objects.create(
-        source=client_entity,
-        destination=project_entity,
-        amount=amount,
-        operation_type=OperationType.SALE,
-        date=date.today(),
-        officer=officer,
-    )
-    return op
-
-
-def _make_product_template(name="Cattle"):
-    return ProductTemplate.objects.create(
-        name=name,
-        nature=ProductTemplate.Nature.ANIMAL,
-        tracking_mode=ProductTemplate.TrackingMode.INDIVIDUAL,
-        default_unit="Head",
-    )
-
-
-def _make_invoice_with_item(operation, template, quantity, unit_price):
-    item = InvoiceItem.objects.create(
-        operation=operation,
-        product_template=template,
-        quantity=quantity,
-        unit_price=unit_price,
-    )
-    return item
-
-
-def _make_product_for_item(template, item, unit_price, quantity=1):
-    product = Product.objects.create(
-        product_template=template, unit_price=unit_price, quantity=quantity
-    )
-    product.invoice_items.add(item)
-    return product
-
-
-def _make_item_adj(operation, adj_type, officer, reason=""):
-    ia = InvoiceItemAdjustment(
-        operation=operation,
-        type=adj_type,
-        date=date.today(),
-        officer=officer,
-        reason=reason,
-    )
-    ia.full_clean()
-    ia.save()
-    return ia
-
-
-def _make_line(item_adj, invoice_item, **kwargs):
-    line = InvoiceItemAdjustmentLine(
-        adjustment=item_adj, invoice_item=invoice_item, **kwargs
-    )
-    line.full_clean()
-    line.save()
-    return line
-
-
-# ---------------------------------------------------------------------------
-# FinalizationTest
-# ---------------------------------------------------------------------------
 
 
 class ReversalTest(TestCase):
-    """Reversing an InvoiceItemAdjustment creates counter-transactions and
-    restores the operation's effective amount."""
+    """Reversing a row creates a counter-transaction and restores values."""
 
     def setUp(self):
-        self.officer = _make_officer()
-        self.project = _make_project()
-        self.vendor = _make_vendor()
-        _link_vendor(self.project, self.vendor)
-        self.template = _make_product_template()
+        self.officer = make_officer()
+        self.project = make_project()
+        self.vendor = make_vendor()
+        link_vendor(self.project, self.vendor)
+        self.template = make_product_template()
+
+    def _finalized(self, qty=Decimal("10"), price=Decimal("100.00"), new_price=Decimal("90.00")):
+        op = make_purchase_op(
+            self.project, self.vendor, self.officer, qty * price
+        )
+        item = make_invoice_with_item(op, self.template, qty, price)
+        make_product_for_item(self.template, item, price)
+        row = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=new_price,
+        )
+        row.finalize()
+        return op, item, row
 
     def test_reversal_creates_counter_transaction(self):
-        op = _make_purchase_op(
-            self.project, self.vendor, self.officer, Decimal("1000.00")
-        )
-        item = _make_invoice_with_item(
-            op, self.template, Decimal("10"), Decimal("100.00")
-        )
-        _make_product_for_item(self.template, item, Decimal("100.00"))
+        op, item, row = self._finalized()
+        row.reverse(officer=self.officer, date=date.today(), reason="mistake")
 
-        ia = _make_item_adj(
-            op, InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE, self.officer
-        )
-        _make_line(ia, item, new_unit_price=Decimal("90.00"))
-        ia.finalize()
-
-        ia.reverse(officer=self.officer, date=date.today(), reason="mistake")
-
-        # The accounting adjustment should be reversed
-        adj = ia.adjustment
+        adj = row.adjustment
         self.assertTrue(adj.is_reversed)
+        self.assertTrue(row.is_reversed)
 
     def test_reversal_creates_negating_ledger_entry(self):
-        op = _make_purchase_op(
-            self.project, self.vendor, self.officer, Decimal("500.00")
+        op, item, row = self._finalized(
+            qty=Decimal("5"), price=Decimal("100.00"), new_price=Decimal("80.00")
         )
-        item = _make_invoice_with_item(
-            op, self.template, Decimal("5"), Decimal("100.00")
-        )
-        product = _make_product_for_item(self.template, item, Decimal("100.00"))
-
-        ia = _make_item_adj(
-            op, InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE, self.officer
-        )
-        _make_line(ia, item, new_unit_price=Decimal("80.00"))
-        ia.finalize()
         self.assertEqual(op.effective_amount, Decimal("400.00"))
+        row.reverse(officer=self.officer, date=date.today(), reason="cancel")
 
-        ia.reverse(officer=self.officer, date=date.today(), reason="cancel")
-
-        # The reversal negates the adjustment's effect and restores the amount.
-        self.assertTrue(ia.adjustment.is_reversed)
+        self.assertTrue(row.adjustment.is_reversed)
         op.refresh_from_db()
         self.assertEqual(op.effective_amount, Decimal("500.00"))
+        item.refresh_from_db()
+        self.assertEqual(item.adjusted_unit_price, Decimal("100.00"))
 
     def test_reversal_restores_effective_amount(self):
-        op = _make_purchase_op(
-            self.project, self.vendor, self.officer, Decimal("1000.00")
-        )
-        item = _make_invoice_with_item(
-            op, self.template, Decimal("10"), Decimal("100.00")
-        )
-        _make_product_for_item(self.template, item, Decimal("100.00"))
-
-        ia = _make_item_adj(
-            op, InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE, self.officer
-        )
-        _make_line(ia, item, new_unit_price=Decimal("90.00"))
-        ia.finalize()
-
+        op, item, row = self._finalized()
         self.assertEqual(op.effective_amount, Decimal("900.00"))
-
-        ia.reverse(officer=self.officer, date=date.today(), reason="cancel")
+        row.reverse(officer=self.officer, date=date.today(), reason="cancel")
         op.refresh_from_db()
         self.assertEqual(op.effective_amount, Decimal("1000.00"))
 
-
-# ---------------------------------------------------------------------------
-# DirectAdjustmentReversalDelegationTest
-# ---------------------------------------------------------------------------
+    def test_reversed_row_does_not_affect_adjusted_values(self):
+        op, item, row = self._finalized()
+        self.assertEqual(item.adjusted_unit_price, Decimal("90.00"))
+        row.reverse(officer=self.officer, date=date.today(), reason="cancel")
+        item.refresh_from_db()
+        self.assertEqual(item.adjusted_quantity, Decimal("10"))
+        self.assertEqual(item.adjusted_unit_price, Decimal("100.00"))
+        self.assertEqual(item.adjusted_total_price, Decimal("1000.00"))
+        self.assertFalse(item.has_adjustments)
 
 
 class DirectAdjustmentReversalDelegationTest(TestCase):
-    """
-    Reversing an Adjustment directly (not through InvoiceItemAdjustment)
-    must delegate to InvoiceItemAdjustment.reverse() when one exists,
-    ensuring both financial and inventory sides are properly reversed.
-    """
+    """Reversing the linked Adjustment directly also reverses the row."""
 
     def setUp(self):
-        self.officer = _make_officer()
-        self.project = _make_project()
-        self.vendor = _make_vendor()
-        _link_vendor(self.project, self.vendor)
-        self.template = _make_product_template()
+        self.officer = make_officer()
+        self.project = make_project()
+        self.vendor = make_vendor()
+        link_vendor(self.project, self.vendor)
+        self.template = make_product_template()
+
+    def _finalized(self, qty=Decimal("10"), price=Decimal("100.00"), new_price=Decimal("90.00")):
+        op = make_purchase_op(
+            self.project, self.vendor, self.officer, qty * price
+        )
+        item = make_invoice_with_item(op, self.template, qty, price)
+        make_product_for_item(self.template, item, price)
+        row = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=new_price,
+        )
+        row.finalize()
+        return op, item, row
 
     def test_direct_reversal_delegates_to_item_adjustment(self):
-        """Reversing Adjustment directly must also reverse the InvoiceItemAdjustment."""
-        op = _make_purchase_op(
-            self.project, self.vendor, self.officer, Decimal("1000.00")
+        op, item, row = self._finalized()
+        row.adjustment.reverse(
+            officer=self.officer, date=date.today(), reason="direct"
         )
-        item = _make_invoice_with_item(
-            op, self.template, Decimal("10"), Decimal("100.00")
-        )
-        _make_product_for_item(self.template, item, Decimal("100.00"))
-
-        ia = _make_item_adj(
-            op, InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE, self.officer
-        )
-        _make_line(ia, item, new_unit_price=Decimal("90.00"))
-        ia.finalize()
-
-        # Reverse the Adjustment directly (not through InvoiceItemAdjustment)
-        ia.adjustment.reverse(officer=self.officer, date=date.today(), reason="direct")
-
-        # Both must be marked as reversed
-        ia.refresh_from_db()
-        self.assertTrue(
-            ia.is_reversed,
-            "InvoiceItemAdjustment must be reversed when its linked Adjustment is reversed directly",
-        )
-        self.assertTrue(
-            ia.adjustment.is_reversed,
-            "Adjustment must be reversed",
-        )
+        row.refresh_from_db()
+        self.assertTrue(row.is_reversed)
+        self.assertTrue(row.adjustment.is_reversed)
 
     def test_direct_reversal_creates_negating_ledger_entries(self):
-        """Direct reversal of Adjustment negates the adjustment's effect."""
-        op = _make_purchase_op(
-            self.project, self.vendor, self.officer, Decimal("500.00")
+        op, item, row = self._finalized(
+            qty=Decimal("5"), price=Decimal("100.00"), new_price=Decimal("80.00")
         )
-        item = _make_invoice_with_item(
-            op, self.template, Decimal("5"), Decimal("100.00")
-        )
-        product = _make_product_for_item(self.template, item, Decimal("100.00"))
-
-        ia = _make_item_adj(
-            op, InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE, self.officer
-        )
-        _make_line(ia, item, new_unit_price=Decimal("80.00"))
-        ia.finalize()
         self.assertEqual(op.effective_amount, Decimal("400.00"))
-
-        # Direct reversal
-        ia.adjustment.reverse(officer=self.officer, date=date.today(), reason="direct")
+        row.adjustment.reverse(
+            officer=self.officer, date=date.today(), reason="direct"
+        )
         op.refresh_from_db()
         self.assertEqual(op.effective_amount, Decimal("500.00"))
 
     def test_direct_reversal_restores_effective_amount(self):
-        """Direct reversal of Adjustment must restore the operation's effective amount."""
-        op = _make_purchase_op(
-            self.project, self.vendor, self.officer, Decimal("1000.00")
-        )
-        item = _make_invoice_with_item(
-            op, self.template, Decimal("10"), Decimal("100.00")
-        )
-        _make_product_for_item(self.template, item, Decimal("100.00"))
-
-        ia = _make_item_adj(
-            op, InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE, self.officer
-        )
-        _make_line(ia, item, new_unit_price=Decimal("90.00"))
-        ia.finalize()
-
+        op, item, row = self._finalized()
         self.assertEqual(op.effective_amount, Decimal("900.00"))
-
-        # Direct reversal
-        ia.adjustment.reverse(officer=self.officer, date=date.today(), reason="direct")
-
+        row.adjustment.reverse(
+            officer=self.officer, date=date.today(), reason="direct"
+        )
         op.refresh_from_db()
         self.assertEqual(op.effective_amount, Decimal("1000.00"))
 
     def test_direct_reversal_creates_counter_transaction(self):
-        """Direct reversal must create a counter-transaction on the Adjustment."""
-        op = _make_purchase_op(
-            self.project, self.vendor, self.officer, Decimal("1000.00")
-        )
-        item = _make_invoice_with_item(
-            op, self.template, Decimal("10"), Decimal("100.00")
-        )
-        _make_product_for_item(self.template, item, Decimal("100.00"))
-
-        ia = _make_item_adj(
-            op, InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE, self.officer
-        )
-        _make_line(ia, item, new_unit_price=Decimal("90.00"))
-        ia.finalize()
-
-        adj = ia.adjustment
+        op, item, row = self._finalized()
+        adj = row.adjustment
         original_tx_count = adj.get_all_transactions().count()
-
-        # Direct reversal
         adj.reverse(officer=self.officer, date=date.today(), reason="direct")
-
         all_txs = adj.get_all_transactions()
-        self.assertEqual(
-            all_txs.count(),
-            original_tx_count + 1,
-            "Direct reversal must create one additional counter-transaction",
-        )
+        self.assertEqual(all_txs.count(), original_tx_count + 1)
 
-    def test_direct_reversal_fails_for_unfinalized_item_adjustment(self):
-        """Reversing an Adjustment whose InvoiceItemAdjustment has no linked
-        Adjustment must fail gracefully."""
-        op = _make_purchase_op(
+    def test_unfinalized_item_adjustment_cannot_be_reversed(self):
+        op = make_purchase_op(
             self.project, self.vendor, self.officer, Decimal("1000.00")
         )
-        item = _make_invoice_with_item(
+        item = make_invoice_with_item(
             op, self.template, Decimal("10"), Decimal("100.00")
         )
-        _make_product_for_item(self.template, item, Decimal("100.00"))
-
-        # Create item adjustment WITHOUT finalizing (no Adjustment created)
-        ia = _make_item_adj(
-            op, InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE, self.officer
+        make_product_for_item(self.template, item, Decimal("100.00"))
+        row = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=Decimal("90.00"),
         )
-        _make_line(ia, item, new_unit_price=Decimal("90.00"))
-
-        # ia.adjustment is None because finalize() was never called
-        # Trying to reverse a standalone Adjustment (not linked) should work normally
-        # But since there's no linked Adjustment, this test verifies nothing breaks
-        self.assertIsNone(ia.adjustment)
+        self.assertIsNone(row.adjustment)
+        with self.assertRaises(ValidationError):
+            row.reverse(officer=self.officer, date=date.today(), reason="x")

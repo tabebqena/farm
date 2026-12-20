@@ -278,15 +278,15 @@
                         <div>{% trans 'Status' %}</div>
                       </div>
                       {% for line in adj_lines %}
-                        <div class="record-row{% if line.adjustment.reversed_by %} is-muted{% endif %}">
+                        <div class="record-row{% if line.is_reversed or line.reversal_of or line.adjustment.is_reversed or line.adjustment.reversal_of_id %} is-muted{% endif %}">
                           <div class="record-cell">
                             <span class="record-label">{% trans 'Date' %}</span>
-                            <div class="record-value">{{ line.adjustment.date }}</div>
+                            <div class="record-value">{{ line.date }}</div>
                           </div>
                           <div class="record-cell">
                             <span class="record-label">{% trans 'Type' %}</span>
                             <div class="record-value">
-                              <span class="badge bg-info bg-opacity-10 text-info">{{ line.adjustment.get_type_display }}</span>
+                              <span class="badge bg-info bg-opacity-10 text-info">{{ line.get_type_display }}</span>
                             </div>
                           </div>
                           <div class="record-cell">
@@ -321,9 +321,9 @@
                           <div class="record-cell">
                             <span class="record-label">{% trans 'Status' %}</span>
                             <div class="record-value">
-                              {% if line.adjustment.reversed_by %}
+                              {% if line.is_reversed or line.adjustment.is_reversed %}
                                 <span class="badge bg-danger bg-opacity-10 text-danger">{% trans 'Reversed' %}</span>
-                              {% elif line.adjustment.reversal_of_id %}
+                              {% elif line.reversal_of or line.adjustment.reversal_of_id %}
                                 <span class="badge bg-secondary bg-opacity-10 text-secondary">{% trans 'Void' %}</span>
                               {% else %}
                                 <span class="badge bg-success bg-opacity-10 text-success">{% trans 'Active' %}</span>

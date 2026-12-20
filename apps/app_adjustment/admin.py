@@ -1,7 +1,7 @@
 """Admin configuration for the adjustment app.
 
 Registers :class:`Adjustment`, :class:`InvoiceItemAdjustment` and
-:class:`InvoiceItemAdjustmentLine`, and provides
+:class:`ExpenseLineAdjustment`, and provides
 :class:`FinancialAdjustmentTypeFilter`, an admin list filter that exposes only
 user-facing financial adjustment types (internal item-correction types are
 hidden).
@@ -17,7 +17,6 @@ from .models import (
     AdjustmentType,
     ExpenseLineAdjustment,
     InvoiceItemAdjustment,
-    InvoiceItemAdjustmentLine,
 )
 
 
@@ -52,31 +51,23 @@ class AdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
 
 @admin.register(InvoiceItemAdjustment)
 class InvoiceItemAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
-    """Admin for :class:`InvoiceItemAdjustment`."""
-
-    list_display = ("id", "operation", "type", "adjustment", "date", "officer")
-    list_filter = ("type", "date")
-    search_fields = ("operation__description", "reason")
-    raw_id_fields = ("operation", "adjustment", "officer")
-    date_hierarchy = "date"
-
-
-@admin.register(InvoiceItemAdjustmentLine)
-class InvoiceItemAdjustmentLineAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
-    """Admin for :class:`InvoiceItemAdjustmentLine`."""
+    """Admin for :class:`InvoiceItemAdjustment` (one row per changed item)."""
 
     list_display = (
         "id",
-        "adjustment",
+        "operation",
         "invoice_item",
+        "type",
         "new_quantity",
         "new_unit_price",
-        "batch_number",
-        "origin",
+        "adjustment",
+        "date",
+        "officer",
     )
-    list_filter = ("origin", "batch_number")
-    search_fields = ("adjustment__reason", "invoice_item__description")
-    raw_id_fields = ("adjustment", "invoice_item")
+    list_filter = ("type", "origin", "date")
+    search_fields = ("operation__description", "reason", "invoice_item__description")
+    raw_id_fields = ("operation", "invoice_item", "adjustment", "officer")
+    date_hierarchy = "date"
 
 
 @admin.register(ExpenseLineAdjustment)

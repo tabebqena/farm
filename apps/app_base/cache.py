@@ -49,7 +49,6 @@ LEDGER_MODEL_LABELS = frozenset(
         "app_adjustment.adjustment",
         "app_adjustment.expenselineadjustment",
         "app_adjustment.invoiceitemadjustment",
-        "app_adjustment.invoiceitemadjustmentline",
         "app_entity.entity",
         "app_inventory.inventorymovementline",
         "app_inventory.invoiceitem",

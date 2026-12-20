@@ -24,7 +24,7 @@ The same value is copied between tables:
 | Ledger amount | `Operation.amount` → `Transaction.amount` |
 | Adjustment amount | `Adjustment.amount` → `Transaction.amount` |
 | Price | `InvoiceItem.unit_price` → `Product.unit_price` |
-| Price correction | `InvoiceItemAdjustmentLine.new_unit_price` → `InvoiceItem.unit_price` |
+| Price correction | `InvoiceItemAdjustment.new_unit_price` → `InvoiceItem.unit_price` |
 | Quantity | `InvoiceItem.quantity` → `InventoryMovementLine.quantity` |
 | Carried value | `ProductCapitalValuation.amount` ↔ `StockLot.amount` |
 

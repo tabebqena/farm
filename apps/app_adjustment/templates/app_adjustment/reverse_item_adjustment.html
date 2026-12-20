@@ -28,11 +28,21 @@
 
             <div class="bg-light p-3 rounded mb-4 border">
               <div class="row g-2">
-                <div class="col-6 small text-muted">{% trans "Items Adjusted:" %}</div>
-                <div class="col-6 small fw-bold text-end">{{ item_adjustment.lines.count }}</div>
+                <div class="col-6 small text-muted">{% trans "Invoice Item:" %}</div>
+                <div class="col-6 small fw-bold text-end">{{ item_adjustment.invoice_item.product_template.name }}</div>
 
                 <div class="col-6 small text-muted">{% trans "Date:" %}</div>
                 <div class="col-6 small text-end">{{ item_adjustment.date }}</div>
+
+                {% if item_adjustment.new_quantity is not None %}
+                  <div class="col-6 small text-muted">{% trans "New Quantity:" %}</div>
+                  <div class="col-6 small fw-bold text-end">{{ item_adjustment.new_quantity }}</div>
+                {% endif %}
+
+                {% if item_adjustment.new_unit_price is not None %}
+                  <div class="col-6 small text-muted">{% trans "New Unit Price:" %}</div>
+                  <div class="col-6 small fw-bold text-end">{{ item_adjustment.new_unit_price|money }}</div>
+                {% endif %}
 
                 {% if item_adjustment.adjustment %}
                   <div class="col-6 small text-muted">{% trans "Financial Impact:" %}</div>
