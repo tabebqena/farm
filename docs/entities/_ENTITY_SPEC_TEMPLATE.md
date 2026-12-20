@@ -17,7 +17,7 @@ Steps to write / widen an entity area:
      domain `clean()`/`save()` hook into §1 (identity) and §2.1/§2.2 (map).
   2. Read the shared app_base machinery the models rely on (BaseModel hard-delete
      delete + delete guard, SafeQuerySet/ActiveManager, ImmutableMixin,
-     BaseModel.delete admin-only policy) and register it in §2.2.
+     BaseModel.delete code-path policy — admin delete banned) and register it in §2.2.
   3. Read the area's views, forms, templates, URL wiring and admin registration
      to register the view contract (§2.4/§2.5) and §7.
   4. Read the cross-app consumers (operations, transactions, reports) that
@@ -58,7 +58,7 @@ Steps to write / widen an entity area:
 | Managers | `objects` (all rows; no `all_objects`) | |
 | Immutable fields | `<field(s)>` via `_immutable_fields` | |
 | Uniqueness (live-only) | `<constraint name>` | |
-| Admin | `<Admin>` registration (admin-only delete) | |
+| Admin | `<Admin>` registration — delete banned (`NoDeleteModelAdminMixin`) | |
 | Hard-delete relations | `<_delete_auto_relations>` (auto) / others (guard-blocked) | |
 
 ---
@@ -153,7 +153,7 @@ The tables below **register every file that implements this area**. The spec is 
 
 (GET contracts: filters, default scope, context, navigation, permission behavior.)
 
-### 5.5 `delete` (admin-only)
+### 5.5 `delete` (code-path hard delete — no admin delete)
 
 `Model.delete()` is a guarded hard delete (master-data models only), and per project policy it is a **code-path-only** action — the project UI must never surface a view/form/button that calls it, and admin delete is banned. Record the guard branches and which dependents block vs auto-collect.
 

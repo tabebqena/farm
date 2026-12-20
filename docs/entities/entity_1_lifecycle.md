@@ -2,7 +2,7 @@
 
 **Epic:** Entity & Stakeholder Management — Foundation
 **Area app:** `app_entity`
-**Actions:** `create`, `edit/update`, `activate`, `deactivate`, `list`, `detail`, `delete (admin-only)`
+**Actions:** `create`, `edit/update`, `activate`, `deactivate`, `list`, `detail`, `delete (code-path hard delete — no admin delete)`
 **Contract status:** v1 (widened) — all branches recorded, business logic registered, test coverage mapped.
 
 > **Primary source of contract.** This document is the authoritative contract for the shared **Entity** foundation of the `app_entity` app — the single `Entity` table (person / project / system / world), its lifecycle, its derived financial read-model, and the two shared views (list, detail) that serve every entity kind.
@@ -20,9 +20,9 @@
 | Type choice-set | `EntityType` — `PERSON`, `PROJECT`, `SYSTEM`, `WORLD` | |
 | Managers | `Entity.objects` (all rows; no `all_objects`) | |
 | Immutable fields | `entity_type`, `user` (via `_immutable_fields`) | |
-| Uniqueness (live-only) | `unique_entity_name_live` — one live `name` per entity | |
+| Uniqueness | `unique_entity_name_live` — one `name` per entity while the row exists (freed by hard delete) | |
 | Virtual singletons | exactly one `SYSTEM`, exactly one `WORLD` (enforced in `clean()` on create) | |
-| Admin | `EntityClass` (registered `Entity`) — admin-only delete | |
+| Admin | `EntityClass` (registered `Entity`) — delete banned (`NoDeleteModelAdminMixin`) | |
 | Hard delete auto relations | `contacts`, `stakeholders`, `memberships`, `financial_categories_entities_relations` | |
 
 **Flat metadata fields:** `name` (required at form layer), `description`, project-only `feasibility_study` / `start_date` / `end_date`, `locked_through` (books-lock cut-off), optional `user` (OneToOne, PROTECT), `is_internal`, role flags `is_vendor` / `is_client` / `is_worker` / `is_shareholder`, `active`.
@@ -39,7 +39,7 @@
 | Role predicates `is_system` / `is_world` / `is_virtual` / `is_project` / `is_person` | |
 | `get_display_name()` / `__str__()` / `get_absolute_url()` (→ `entity_detail`) | |
 | Immutability of `entity_type` + `user` | `_immutable_fields` on `Entity` |
-| Open financial-period sync on activation / deactivation | `Entity.save()` |
+| Activation is plain data state — no period side effects | `Entity.save()` |
 | Hard delete audit override | `Entity.delete()` |
 | Derived financial read-model (`balance_at`, `payables_at`, `receivables_at`, `profit_loss`, `balance`/`payables`/`receivables`, `can_pay`) | |
 
@@ -96,7 +96,7 @@
 - **Virtual singleton clean rules.** On create, `SYSTEM` forces `is_internal=True`; `WORLD` forces `is_internal=False`; a virtual entity clears every role flag (`is_vendor`, `is_worker`, `is_client`, `is_shareholder`). Only one `SYSTEM` and one `WORLD` may ever exist.
 - **Role flags are optional identity, not type.** `is_vendor` / `is_client` / `is_worker` / `is_shareholder` on a person/project are the flat "capability" flags that stakeholder assignment (and operations like Purchase/Sale/Worker Advance) read; they never override `entity_type`.
 - **Hard delete / PROTECT semantics.** `Entity.delete()` is a guarded hard delete (`_hard_delete_allowed`), code-path only (shell); the `BaseModel` guard blocks deletion while **financial-history dependents** exist (products, operations, transactions, files and other records whose FK is PROTECT and which are *not* auto-declared). The *owned light rows* — `contacts`, `stakeholders`, `memberships` (target side), `financial_categories_entities_relations`, `notes` — are declared in `_hard_delete_auto_relations` and are **auto hard-deleted** with the entity (which also breaks circular person↔project links); the feasibility-study file and `(entity, template)` tag counters are cleaned up in the same plan. An `Operation` is never deleted this way (reversal-only, plus the grace-window Undo which removes its ledger `Transaction`s). Admin delete is banned for every model (§5.7); no project UI view/form/button calls `Entity.delete()`.
-- **`Entity.create()` factory is the sanctioned way to create entities** (used by every view, seeder and the wizard): it wraps creation in `transaction.atomic()`, applies canonical names for the singletons, saves once with `active=False`, then re-saves with the requested `active` value, so the open-period logic in `Entity.save()` runs with the final state.
+- **`Entity.create()` factory is the sanctioned way to create entities** (used by every view, seeder and the wizard): it wraps creation in `transaction.atomic()`, applies canonical names for the singletons, saves once with `active=False`, then re-saves with the requested `active` value, so the `active`-dependent logic in `Entity.save()` runs with the final state.
 - **Entry floor & books lock live on `Entity`.** `entry_floor` is the entity's `start_date` (else its creation date); entries dated before it are rejected. `locked_through` (staff-set, forward-only in the UI) rejects entries dated on or before it, and an entry inside the locked zone cannot be re-dated at all. Virtual entities are exempt. See `Entity.validate_writable_date`.
 
 ---
@@ -231,10 +231,10 @@ Admin delete is banned for every model (`NoDeleteModelAdminMixin` + system check
 
 | Route (mounted at `/entities/`) | View | Method(s) | Purpose |
 |----------------------------------|------|-----------|---------|
-| `/entities/` | `EntityListView` | GET | searchable + filterable entity registry (type/deletion/activation/search) |
+| `/entities/` | `EntityListView` | GET | searchable + filterable entity registry (type/activation/search) |
 | `/entities/<int:pk>/` | `EntityDetailView` | GET | entity profile + financial summary + stakeholder/contact/category surfaces; redirect target for most entity flows |
 
-- List defaults to live, active, non-virtual entities and excludes tombstones unless the `deletion=deleted` filter is used.
+- List defaults to live, active, non-virtual entities; hard-deleted rows simply do not exist (there is no deletion filter).
 - Detail shows the current balance / payables / receivables / stock-value card and adapts the Edit link to `project_edit` vs `person_edit` by `entity_type`.
 - Authentication: all pages require a logged-in user; unauthenticated requests are redirected to login.
 
@@ -243,9 +243,9 @@ Admin delete is banned for every model (`NoDeleteModelAdminMixin` + system check
 ## 8. Branch catalog (all possible branches)
 
 - **create — validation:** type required (VC1) · system singleton (VC2) · world singleton (VC3) · virtual role-flag clearing (VC4) · live-name unique (VC5).
-- **create — effects:** atomic persist (SC1) · type stored (SC2) · canonical virtual names (SC3) · flags/active applied (SC4) · open period created (SC5) · virtual no period (SC6).
+- **create — effects:** atomic persist (SC1) · type stored (SC2) · canonical virtual names (SC3) · flags/active applied (SC4) · entry floor from start_date (SC5) · virtual entities exempt from floor/lock (SC6).
 - **update — validation:** entity_type immutable (EU1) · user immutable (EU2) · live-name unique on rename (EU3).
-- **activate/deactivate:** close open period on deactivate (AC1) · open period on activate (AC2) · virtual unaffected (AC3) · inactive can't pay (AC4).
+- **activate/deactivate:** activation is plain data state — no period side effects · virtual unaffected (AC3) · inactive can't pay (AC4).
 - **list:** base objects (LV1) · type (LV2) · activation (LV4) · search (LV5) · combined (LV6) · context (LV7) · auth (LV8).
 - **detail:** load/404 (DV1) · edit target (DV2) · financial summary (DV3) · stakeholders (DV4) · auth (DV5).
 - **delete (code-path hard delete):** blocked by financial dependents (DL1) · no partial auto-delete (DL2) · leaf-up (DL3) · auto-delete owned light rows (DL4) · name reuse (DL6); admin delete banned (§5.7).

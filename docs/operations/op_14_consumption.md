@@ -3,7 +3,7 @@
 **Epic:** Inventory / Livestock — One-Shot (stock event)
 **Type:** Stock event (no accounting transactions), removes assets (`has_invoice=True`)
 **Actions:** `create`, `reverse` (auto `move items`)
-**Contract status:** v3 — Consumption is a **stock event**, not an accounting operation: it creates **no** `Transaction` rows, has no payment/settlement/repayment/adjustment machinery, and is still assigned to a financial period (and blocked inside a closed one).
+**Contract status:** v3 — Consumption is a **stock event**, not an accounting operation: it creates **no** `Transaction` rows, has no payment/settlement/repayment/adjustment machinery, and is **not** assigned to a financial period (period assignment was removed; date gating is the entry floor + books lock only).
 
 > **Primary source of contract.** This document is the authoritative contract for the **Consumption** operation.
 > Every clause below names its implementing code (model → mixin → view) and its pinning test — as plain names, never links, so renames do not break the spec.
@@ -119,7 +119,7 @@ The tables below **register every file that implements this operation**. The spe
 
 | Concern | Test file |
 |---------|-----------|
-| Create branches (movement lines, status, no transactions, period assigned, non-cash) | `test_consumption_consumption_create` (`ConsumptionCreateTest` + `ConsumptionCreateValidationTest`) |
+| Create branches (movement lines, status, no transactions, no period assigned, non-cash) | `test_consumption_consumption_create` (`ConsumptionCreateTest` + `ConsumptionCreateValidationTest`) |
 | Reverse branches (reversal record, no counter-tx, auto lines reversed, ledger negation, status CONSUMED→ACTIVE, VR1/VR2/VR4, SR10) | `test_consumption_consumption_reversal` (`ConsumptionReversalTest`) |
 | Stock detail/history UI branches | `test_consumption_stock_detail` (`ConsumptionStockDetailTest`) |
 | One-step quick-consume branches | `test_quick_consume_from_stock` (`QuickConsumeFromStockTest`) |
@@ -179,6 +179,7 @@ Entry points: model `ConsumptionOperation.save()` (tests) or `Operation.create()
 | SC4 | Auto outbound movement lines | one movement line per item at item qty (shared `group_key`), linked to the selected product, valued at the product's carried cost | `_auto_create_inventory_movements` | `ConsumptionCreateTest.test_create_auto_creates_movement_line` · `test_movement_line_uses_the_selected_product` · `test_movement_line_quantity_matches_invoice_item` · `test_multiple_items_each_get_a_movement_line_with_shared_group` |
 | SC5 | Product status: ACTIVE → CONSUMED at zero on-hand | the consumed product's movement-based `status` derives from the net movement presence: while the remaining on-hand quantity is `> 0` (partial consumption, e.g. 2 of 5) the product stays **ACTIVE**; once the net quantity reaches `0` (fully consumed) the status becomes **CONSUMED**. Physically moved (not obligated-only) | `Product.status` | `ConsumptionCreateTest.test_create_marks_product_consumed` · `test_partial_consumption_keeps_product_active` · `test_consumed_product_is_physically_moved` |
 | SC6 | Inventory value drops once | `inventory_value()` decreases by the carried cost (net presence → 0) | `movement_state` + `inventory_value` | `ConsumptionCreateTest.test_create_writes_movement_and_issuance_ledger_entries` |
+| SC7 | No period assigned | the operation carries **no** financial period (period assignment was removed); date gating is the entry floor + books lock | (periods removed) | `ConsumptionCreateTest.test_no_period_and_no_settlement_machinery` |
 | SC8 | profit_loss unchanged | consumption is not an accounting transaction → `profit_loss()` is unaffected | `Entity.profit_loss` | `ConsumptionCreateTest.test_create_does_not_change_profit_loss` |
 
 #### 5.1.3 `quick-consume` from stock (one-step shortcut)
@@ -279,7 +280,7 @@ reachable.
 | Source selection | the **Project** from the URL (`_source_role="url"`); no picker |
 | Destination selection | locked to the single **System** entity (`_dest_role="system"`); no secondary-entity field |
 | Category | hidden (no category) |
-| Amount | computed from item totals (Σ quantity × unit_price, each line rounded to cents via `line_total`) via `_compute_amount`; validated > 0 at model |
+| Amount | computed from item totals (Σ quantity × unit_price, each line rounded half-up to the money quantum (`0.0001`, four decimals) via `line_total`) via `_compute_amount`; validated > 0 at model |
 | Invoice items | `InvoiceItemSelectFormSet` (`creates_assets=False` → `_build_formset`) — one row per affected product, picking an **existing** product (`selected_product`) owned by the project |
 | Consumable product | the picker offers only the project's products whose template is FEED/MEDICINE **and** `can_be_consumed=True` (`accepts_operation(CONSUMPTION)`) **and** physically on hand as of the form date (`stock.portfolio_queryset`); ANIMAL / non-consumable / zero-stock products are never selectable. Options show the template name + available quantity; the row's qty input is capped at the max allowed and the carried price is prefilled (editable) |
 | One line per product | the same product cannot be selected on two rows (`BaseInvoiceItemSelectFormSet.clean`, VC16); `Add Item` is the multi-line aggregator (one operation per batch) |
@@ -300,7 +301,7 @@ reachable.
 
 **create form — selection:** only consumable, on-hand project products are listed; options carry the max allowed; over-cap, off-increment and duplicate rows are rejected before creation (§5.1.4)
 
-**create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 no cash flow / fund unchanged · SC4 auto outbound lines · SC5 status ACTIVE/CONSUMED · SC6 inventory value ▼ once · SC7 period assigned · SC8 profit_loss unchanged
+**create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 no cash flow / fund unchanged · SC4 auto outbound lines · SC5 status ACTIVE/CONSUMED · SC6 inventory value ▼ once · SC7 no period assigned · SC8 profit_loss unchanged
 
 **quick-consume — guards:** QC1 officer staff · QC2 ownership · QC3 consumable nature + flag · QC4 quantity > 0 · QC5 availability ≤ on-hand · QC6 unit multiple · QC7 date parseable · QC8 system entity present
 
@@ -326,7 +327,7 @@ reachable.
 | No settlement machinery | `ConsumptionCreateTest.test_no_period_and_no_settlement_machinery` | SC2 |
 | No cash flow / fund unchanged | `ConsumptionCreateTest.test_create_does_not_drain_fund_balance` | SC3 |
 | profit_loss unchanged | `ConsumptionCreateTest.test_create_does_not_change_profit_loss` | SC8 |
-| Period assigned | `ConsumptionCreateTest.test_no_period_and_no_settlement_machinery` | SC7 |
+| No period assigned | `ConsumptionCreateTest.test_no_period_and_no_settlement_machinery` | SC7 |
 | Reverse happy path | `ConsumptionReversalTest.test_reverse_creates_reversal_record` | SR1 |
 | Auto lines reversed | `ConsumptionReversalTest.test_reverse_reverses_auto_movement_lines` | SR5, SR6 |
 | Ledger negation | `ConsumptionReversalTest.test_reverse_negates_ledger_entries` · `test_reverse_movement_ledger_negation_exact_set` | SR6 |

@@ -154,7 +154,7 @@ Entry points: model `CashWithdrawalOperation.save()` (tests) or `Operation.creat
 | VC2 | Destination is World | `destination.is_world` | `ValidationError` | `"Cash Withdrawal destination must be the World entity."` | `clean_destination` | `CashWithdrawalCreateTest.test_destination_must_be_world_entity` |
 | VC3 | Source entity active | `source.active` | `ValidationError` | `"Entity '%(name)s' must be active…"` | `Operation.clean()` | `CashWithdrawalCreateTest.test_source_entity_must_be_active` |
 | VC4 | Destination entity active | `destination.active` | `ValidationError` | same as VC3 | `Operation.clean()` | `CashWithdrawalCreateTest.test_destination_entity_must_be_active` |
-| VC5 | Source fund active | `payment_source_fund.active` | `ValidationError` | `"The Payment source entity should be active."` | `SourceFundMixin` | merged with VC3 |
+| VC5 | Source fund active | `payment_source_fund.active` | `ValidationError` | `"The Payment source entity should be active."` | `SourceFundMixin` | `CashWithdrawalCreateTest.test_source_fund_must_be_active` |
 | VC6 | Target fund active | `payment_target_fund.active` | `ValidationError` | `"The Payment target entity should be active."` | `TargetFundMixin` | merged with VC4 (world is always active) |
 | VC7 | Amount positive | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `CashWithdrawalCreateTest.test_amount_zero_raises_validation_error` · `test_amount_negative_raises_validation_error` |
 | VC8 | Officer is staff | `officer.is_staff` | `ValidationError` | `"Officer should be a staff user."` | `OfficerMixin` | `CashWithdrawalCreateTest.test_officer_user_must_be_staff` |
@@ -267,7 +267,7 @@ There is **no standalone pay action** for Cash Withdrawal:
 
 **create — validation:** VC1 source=person · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 balance checked at operation date · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target
 
-**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction person→world · SC5 settled immediately · SC6 person ▼ · SC7 world (virtual) ▲ · SC8 no invoice/movements · SC9 period assigned
+**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction person→world · SC5 settled immediately · SC6 person ▼ · SC7 world (virtual) ▲ · SC8 no invoice/movements
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no explicit txs · VR4 no adjustments (n/a) · VR5 reason required (view)
 

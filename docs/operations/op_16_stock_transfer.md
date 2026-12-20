@@ -35,7 +35,7 @@ a destination cost/payable and a source income/receivable, **no cash flow**.
 | `_issuance_transaction_type` | `STOCK_TRANSFER_ISSUANCE` | one non-cash issuance on create |
 | `_payment_transaction_type` | n/a | no payment/collection |
 | `can_pay` | `False` | no payment UI |
-| `is_partially_payable` | `False` | the transfer itself is complete; the intercompany balance is separate |
+| `is_partially_payable` | `False` | no payment action — the transfer itself is complete; the intercompany balance is separate |
 | `max_payment_transaction_count` | `0` | no payments |
 | `check_balance_on_payment` | `False` | no cash |
 | `has_category` | `False` | no financial category |
@@ -223,7 +223,7 @@ Entry point: the generic create view, then `StockTransferOperation.create()`
 ## 8. Branch catalog
 
 **create — validation:** VC1–VC21.  
-**create — effects:** SC1–SC10.  
+**create — effects:** SC1–SC8, SC10.  
 **reverse:** not reversed · not a reversal · downstream-move guard · movement
 lines reversed · issuance reversed · source ACTIVE · destination REMOVED ·
 payable/receivable cleared · balances unchanged.

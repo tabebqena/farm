@@ -384,8 +384,8 @@ Pure functions in [`stock.py`](../../../apps/app_inventory/stock.py) — no side
 
 - The movement's parties are the parent operation's source and destination; its URL-role entity is `Operation.url_entity`.
 - **Movements** dated before a party's start date or inside its books-lock zone are rejected (RC3/DC3) — enforced by `InventoryMovementLine.clean` via `Entity.validate_writable_date`.
-- **Quick-consume** dates flow through `ConsumptionOperation.create(...)`, so the standard operation period guards apply (covering-period requirement, closed-period rejection, and the new positive-unit-price guard before the pipeline starts).
-- Reversals are exempt from the closed-period check and may land in a different open period (same exemption as operations).
+- **Quick-consume** dates flow through `ConsumptionOperation.create(...)`, so the standard operation date guards apply (entry floor + books-lock rejection, and the positive-unit-price guard before the pipeline starts).
+- Reversals are checked on their own (current) entry date via the same floor/lock validation — there is no closed-period exemption (same rule as operations).
 - **Inventory value as of a boundary** (`inventory_value(entity, as_of)`) applies `as_of` to capital valuations as well as movement lines, so a valuation recorded later cannot change an earlier period's opening/closing inventory value.
 
 ---

@@ -8,7 +8,7 @@
 > **Primary source of contract.** This document is the authoritative contract for **ContactInfo** — the phone/email/address/website records attached to an `Entity` — and its add (`AddContactInfoView`) and edit (`EditContactInfoView`) views.
 > Every clause below names its implementing code (model → view) and its pinning test — as plain names, never links, so renames do not break the spec.
 > Where code and spec disagree, the spec states the *intended* behavior — fix the code, not the spec.
-> ContactInfo rides on the shared Entity lifecycle (soft delete, PROTECT, detail). See the [Entity lifecycle](entity_1_lifecycle.md) contract for the shared foundation.
+> ContactInfo rides on the shared Entity lifecycle (guarded hard delete, PROTECT, detail). See the [Entity lifecycle](entity_1_lifecycle.md) contract for the shared foundation.
 
 ---
 
@@ -112,7 +112,7 @@ Contacts render on the shared `EntityDetailView` through the `contacts` reverse 
 
 ### 5.4 Deletion policy
 
-No contact delete UI exists; a contact is removed by deactivating nothing (no `active` flag) — it is either left in place or removed through the admin/auto-delete path. Deleting the owning entity auto hard deletes its contacts.
+No contact delete UI exists; a contact is removed by deactivating nothing (no `active` flag) — it is either left in place or removed through the code-path entity auto-delete (admin delete is banned). Deleting the owning entity auto hard deletes its contacts.
 
 ---
 

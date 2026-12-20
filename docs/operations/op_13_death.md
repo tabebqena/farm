@@ -107,7 +107,7 @@ The tables below **register every file that implements this operation**. The spe
 
 | Concern | Test file (plain name) |
 |---------|------------------------|
-| Create branches (config, validation, no transactions, no settlement machinery, movement lines, status DEAD, period assigned) | `test_death_death_create` (`DeathCreateTest`, `DeathCreateInventoryTest`) |
+| Create branches (config, validation, no transactions, no settlement machinery, movement lines, status DEAD, no period assigned) | `test_death_death_create` (`DeathCreateTest`, `DeathCreateInventoryTest`) |
 | Reverse branches (reversal record, no counter-tx, auto lines reversed, ledger negation, status DEAD→ACTIVE) | `test_death_death_reversal` (`DeathReversalTest`) |
 | `can_die` gating + animal-template rules | `test_death_death_create` (`DeathCreateInventoryTest.test_non_animal_template_rejected_for_death`), shared `test_animal_attributes` (`AcceptsOperationGatingTest`) |
 | View contract — create route + reverse reason (VR6) | `test_views_death_create_and_reverse` (`DeathCreateViewTest`, `DeathReverseViewTest`) |
@@ -164,9 +164,8 @@ Entry points: model `DeathOperation.save()` (tests) or `Operation.create()` (vie
 | SC3 | Auto outbound movement lines | one movement line per item at item qty, valued at the product's carried cost | `_auto_create_inventory_movements` | `DeathCreateInventoryTest.test_create_auto_creates_outbound_movement_line`, `test_create_multiple_items_each_get_a_movement_line` |
 | SC4 | Status DEAD | the written-off product `status == DEAD` | `Product.status` | `DeathCreateInventoryTest.test_create_marks_product_dead` |
 | SC5 | Inventory value drops once | `inventory_value()` decreases by the carried cost | `movement_state` + `inventory_value` | `DeathCreateInventoryTest.test_create_drops_inventory_value_once`, `test_create_drops_movement_state_to_zero` |
+| SC6 | No period assigned | the operation carries **no** financial period (period assignment was removed); date gating is the entry floor + books lock | (periods removed) | `DeathCreateTest.test_no_period_and_no_settlement_machinery` |
 | SC7 | Fund balance unchanged | `balance_at()` unaffected (no payment) | `Entity.balance_at` | `DeathCreateInventoryTest.test_create_does_not_drain_fund_balance`, `test_create_leaves_payables_receivables_unchanged` |
-| SC8 | Product status DEAD | the written-off product's movement-based `status == DEAD` | `Product.status` | `DeathCreateInventoryTest.test_create_marks_product_dead` |
-| SC9 | Inventory value decreased once | `movement_state(product)` → net outbound; `inventory_value()` drops by the dead value; `end_assets` ▼ once (via inventory, not cash) | `movement_state` + `inventory_value` | `DeathCreateInventoryTest.test_create_drops_inventory_value_once` |
 
 ### 5.2 `reverse`
 
@@ -179,7 +178,7 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 | VR1 | Not already reversed | `reversed_by is None` | `ValidationError` | `"The transaction is already reversed."` | `ReversableModel._validate_can_be_reversed` + view guard | `DeathReversalTest.test_cannot_reverse_already_reversed_operation` |
 | VR2 | Not itself a reversal | `reversal_of is None` | `ValidationError` | `"You can't reverse this record as it is a reversal of …"` | `ReversableModel._validate_can_be_reversed` + view guard | `DeathReversalTest.test_cannot_reverse_a_reversal` |
 | VR3 | No explicit txs to reverse | Death creates no transactions, so `_reversable_transaction_types`/`_implicit_reversable_transaction_types` are empty and `_requires_transaction_reversal` returns `False` | never fails | — | `Operation._reversable_transaction_types` (`getattr`-guarded) + `ReversableModel._requires_transaction_reversal` | `DeathReversalTest.test_reverse_creates_no_transactions` |
-| VR4 | Reversal dependency guard | none of the dead products were moved again in a later non-reversed outbound op | `ValidationError` | `"Cannot reverse this operation: its products were moved again in a later operation."` | `Operation.reverse()` | **Defensive guard (unreachable via normal flows):** there is **no partial death** — a death always writes off the full on-hand quantity of the (INDIVIDUAL) animal, so the dead product becomes terminal (DEAD) and `Product.validate_active()` blocks any later outbound move. The shared guard code path is therefore pinned by the reachable **partial** outbound scenarios in the SALE and CONSUMPTION suites (`test_reversal_blocked_when_product_moved_again_in_later_sale` and `test_reversal_blocked_when_product_moved_again_in_later_consumption`) — the same `Operation.reverse()` clause. |
+| VR4 | Reversal dependency guard | none of the dead products were moved again in a later non-reversed outbound op | `ValidationError` | `"Cannot reverse this operation: its products were moved again in a later operation."` | `Operation.reverse()` | **Reachable only for partial deaths:** an **INDIVIDUAL** animal has quantity 1, so its death always writes off the full on-hand quantity — the product becomes terminal (DEAD) and `Product.validate_active()` blocks any later outbound move, making the guard unreachable for individuals. A **COMMODITY** animal product (e.g. a flock of 10,000 chickens with 100 dying) **can** die partially (VC19 allows `quantity ≤ on-hand`): the product stays ACTIVE with the remaining presence, so a later SALE/CONSUMPTION is possible and the guard **is reachable**. The guard is pinned by the reachable partial-outbound scenarios in the SALE and CONSUMPTION suites (`test_reversal_blocked_when_product_moved_again_in_later_sale` and `test_reversal_blocked_when_product_moved_again_in_later_consumption`) — the same `Operation.reverse()` clause. |
 | VR5 | No non-reversed adjustments | n/a — Death is not adjustable | never fails | — | `is_adjustable=False` | n/a |
 | VR6 | Reason required | `POST['reversal_reason']` non-empty | view redirect + message | `"A reason for reversal is required."` | `operation_reverse_view` | `DeathReverseViewTest.test_reverse_view_rejects_missing_reason` |
 
@@ -233,7 +232,7 @@ does not exist on the class). Payment-related code is never reachable.
 | Source selection | the **Project** from the URL (`_source_role="url"`); no picker |
 | Destination selection | locked to the single **System** entity (`_dest_role="system"`); no secondary-entity field |
 | Category | hidden (no category) |
-| Amount | computed from item totals; raw `amount` POST field validated > 0 at model |
+| Amount | computed from item totals; validated > 0 at model |
 | Invoice items | `InvoiceItemSelectFormSet` (`creates_assets=False`) — one row per affected product, picking an **existing** product (`selected_product`) owned by the project |
 | Die-able product | selection is restricted to **existing** products owned by the project (`InvoiceItemSelectForm` filters `selected_product` by `entity` only). The die-able / active / on-hand pre-filter described by the older draft is **not** applied in the picker — those rules are enforced at the model layer (`InvoiceItem.clean()` → `accepts_operation`, `InventoryMovementLine.clean` → availability/status/ownership). **TODO(code):** pre-filter the picker queryset by `accepts_operation(DEATH)` (ANIMAL **and** `can_die=True`), active status, and on-hand quantity so ineligible rows are not offered. |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) |
@@ -247,7 +246,7 @@ does not exist on the class). Payment-related code is never reachable.
 
 **create — validation:** VC1 source=project · VC2 dest=system · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC10 die-able ANIMAL (`can_die`) · VC11 product linked · VC12 product status ACTIVE (not SOLD/DEAD/CONSUMED/REMOVED) · VC18 ownership · VC19 availability ≤ on-hand · VC20 unit multiple
 
-**create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 auto outbound lines · SC4 status DEAD · SC5 inventory value ▼ once · SC6 period assigned · SC7 fund balance unchanged
+**create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 auto outbound lines · SC4 status DEAD · SC5 inventory value ▼ once · SC6 no period assigned · SC7 fund balance unchanged
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no explicit txs · VR4 reversal dependency guard · VR5 no adjustments (n/a) · VR6 reason required (view)
 
@@ -264,9 +263,9 @@ does not exist on the class). Payment-related code is never reachable.
 | Config flags | `DeathCreateTest.test_has_category_config_is_false`, `test_can_pay_config_is_false`, `test_is_one_shot_operation_config_is_false`, `test_is_partially_payable_config_is_false` | flags |
 | No transactions | `DeathCreateTest.test_save_creates_no_transactions`, `test_no_period_and_no_settlement_machinery` | SC1, SC2 |
 | Auto outbound lines | `DeathCreateInventoryTest.test_create_auto_creates_outbound_movement_line`, `test_create_movement_line_uses_selected_product`, `test_create_multiple_items_each_get_a_movement_line` | SC3 |
-| Status DEAD | `DeathCreateInventoryTest.test_create_marks_product_dead`; `DeathReversalTest.test_death_moves_product_to_dead_status` | SC4, SC8 |
-| Inventory value drops once | `DeathCreateInventoryTest.test_create_drops_inventory_value_once`, `test_create_drops_movement_state_to_zero` | SC5, SC9 |
-| Period assigned | `DeathCreateTest.test_no_period_and_no_settlement_machinery` | SC6, SC10 |
+| Status DEAD | `DeathCreateInventoryTest.test_create_marks_product_dead`; `DeathReversalTest.test_death_moves_product_to_dead_status` | SC4 |
+| Inventory value drops once | `DeathCreateInventoryTest.test_create_drops_inventory_value_once`, `test_create_drops_movement_state_to_zero` | SC5 |
+| No period assigned | `DeathCreateTest.test_no_period_and_no_settlement_machinery` | SC6 |
 | Fund balance unchanged | `DeathCreateInventoryTest.test_create_does_not_drain_fund_balance`, `test_create_leaves_payables_receivables_unchanged` | SC7 |
 | Source validation | `DeathCreateTest.test_source_must_be_a_project_entity`, `test_source_world_entity_raises_validation_error`, `test_source_system_entity_raises_validation_error`, `test_source_must_be_active` | VC1, VC3 |
 | Destination validation | `DeathCreateTest.test_destination_must_be_system_entity`, `test_destination_person_entity_raises_validation_error` | VC2 |

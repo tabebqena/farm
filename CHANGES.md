@@ -15,6 +15,58 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-20 — Spec consistency pass: periods removed, delete policy, adjustment direction, Expense v3 categories (2.16.1)
+
+### Fixed
+- **Financial periods**: all operation contracts updated for the `c0ab191`
+  removal of `FinancialPeriod` assignment. Birth / Death / Consumption /
+  Capital Valuation headers and branch catalogs now state **no period
+  assigned** (date gating = entry floor + `locked_through` books lock), pinned
+  by the existing `test_no_period_*` tests; the stale "period assigned" catalog
+  branches in the one-shot op specs were removed.
+- **Entity lifecycle**: removed the stale period-sync rows (`Entity.save()`
+  open-period logic, AC1/AC2 catalog branches) and the "admin-only delete" /
+  "tombstones + `deletion=deleted` filter" wording; admin delete is banned for
+  every model and hard-deleted rows simply do not exist.
+- **Delete policy wording**: entity_2/3/5/6, the entity spec template and
+  `notes.md` no longer claim "admin-only soft delete"; the correct statement is
+  code-path guarded hard delete, admin delete banned.
+- **Adjustment spec** (`docs/features/adjustment.md`): the DECREASE adjustment
+  direction is now documented as counter-direction (operation's target pays its
+  source — e.g. `PURCHASE_ADJUSTMENT_DECREASE`: vendor → project), matching the
+  operation specs and the reporting contract (R2/R3 target-decrease bucket, R5/
+  R14 opposite-side sums); the officer is a staff `User`, not a Person.
+- **Expense v3 categories**: `entity_6_financial_categories.md` and the
+  operation spec template now document line-level categories
+  (`ExpenseLine.category`) with `Operation.category` / `has_category` as legacy.
+- **One-shot balance re-check parentheticals** removed from op_3/4/5 pay-guard
+  rows (one-shot ops can never receive a second payment; no re-check exists).
+- **Worker Advance** (op_7 SR8): reversal restores the worker fund to its
+  **pre-create baseline**, not "0.00".
+- **Death** (op_13): VR4's reversal-dependency guard is reachable for partial
+  deaths of COMMODITY animal products (e.g. a chicken flock); the
+  "unreachable" claim is now scoped to INDIVIDUAL animals. Duplicate SC8/SC9
+  rows removed, SC6 inverted to "no period assigned".
+- **Financial reports**: a worker who received an advance now sits on the
+  **payables** side (not receivables); `STOCK_TRANSFER_ISSUANCE` added to the
+  payables source-increase bucket (matching op_16 and R14's stock-transfer
+  components).
+- **Stock** (`docs/features/stock.md`): reversals follow the same no-closed-
+  period-exemption rule as operations; stale "covering-period" language removed.
+- **Operation export**: CSV amounts are four fixed decimals (per the money
+  precision guide); the "soft-deleted operations are never exported" claim
+  corrected — reversed/reversal rows are exported with status badges.
+- **AGENTS.md**: `FinancialPeriod` reference replaced with the removal note and
+  the entry-floor / books-lock gating description.
+- Minor cleanups: undefined `SE4` branch id (op_4), "Project ReFunding" label
+  (op_4), garbled settlement sentence (op_4), `max_payment_count` flag name
+  (op_6), loan VR3/VR4 pin attribution (op_6), `not_virtual` duplication (op_6),
+  "rounded to cents" → money quantum (op_14), dangling `(URL )` fragments
+  (op_9/op_10), `max_limit` field shape `Decimal(14, MONEY_PLACES)` (entity_6),
+  and `Templates |.` typo (op_11).
+
+---
+
 ## 2026-12-19 — Export instructions for NotebookLM: roles, System/World, transaction types, computed figures (2.16.0)
 
 ### Changed

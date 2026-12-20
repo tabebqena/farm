@@ -268,7 +268,7 @@ Entry point: model `op.reverse(officer, date, reason)` or view `operation_revers
 | SR5 | Counter-tx for issuance + payment | both implicit types get counter-txs, `worker → project`, same amounts, `reversal_of=original` | `_implicit_reversable_transaction_types` | `WorkerAdvanceReversalTest.test_reverse_creates_counter_transactions_for_issuance_and_payment` |
 | SR6 | Counter-txs flip funds | `counter.source = original.target`, `counter.target = original.source`, same amount | `Transaction.reverse()` | `WorkerAdvanceReversalTest.test_reverse_counter_transactions_flip_funds` |
 | SR7 | Project fund restored | `project.balance` back to pre-create baseline | `balance_at` | `WorkerAdvanceReversalTest.test_project_fund_restored_after_reversal` |
-| SR8 | Worker fund restored | `worker.balance` back to `0.00` | `balance_at` | `WorkerAdvanceReversalTest.test_worker_fund_restored_after_reversal` |
+| SR8 | Worker fund restored | `worker.balance` back to the pre-create baseline (the reversal removes the operation's effect) | `balance_at` | `WorkerAdvanceReversalTest.test_worker_fund_restored_after_reversal` |
 | SR9 | Project receivables restored | `project.receivables == 0` | `receivables_at` | `WorkerAdvanceReversalTest.test_reverse_project_receivables_restored` |
 | SR10 | Worker payables restored | `worker.payables == 0` | `payables_at` | `WorkerAdvanceReversalTest.test_reverse_worker_payables_restored` |
 | SR11 | Project payables unchanged | no payable leak | `payables_at` | `WorkerAdvanceReversalTest.test_reverse_project_payables_unchanged` |

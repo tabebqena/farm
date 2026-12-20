@@ -218,7 +218,7 @@ There is **no standalone pay action** for Project Funding:
 | Branch | Behavior | Enforced by | Pinned by test |
 |--------|----------|-------------|----------------|
 | `process_payment()` called | no-op (returns immediately — `can_pay=False`) | `process_payment` | n/a (covered by `can_pay=False`) |
-| `create_payment_transaction()` called after create | `ValidationError` — one-shot allows a single payment only, amount must equal `op.amount` (balance re-checked first, VC12) | `create_payment_transaction` | `ProjectFundingCreateTest.test_one_shot_prevents_second_payment` |
+| `create_payment_transaction()` called after create | `ValidationError` — one-shot allows a single payment only, amount must equal `op.amount` | `create_payment_transaction` | `ProjectFundingCreateTest.test_one_shot_prevents_second_payment` |
 
 ### 5.4 Immutability
 
@@ -270,7 +270,7 @@ There is **no standalone pay action** for Project Funding:
 
 **create — validation:** VC1 source=person · VC2 dest=project · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 balance checked at operation date (`clean_on_create`) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 source is active shareholder of dest
 
-**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction person→project · SC5 settled immediately · SC6 project ▲ · SC7 funder ▼ · SC8 no invoice/movements · SC9 period assigned
+**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction person→project · SC5 settled immediately · SC6 project ▲ · SC7 funder ▼ · SC8 no invoice/movements
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no explicit txs · VR4 no adjustments (n/a) · VR5 reason required (view)
 

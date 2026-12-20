@@ -1,7 +1,7 @@
 # Notes — feature contract
 
 **App:** `apps.app_note` — mounted at `/notes/`
-**Type:** authenticated free-text records (create / edit only; delete is admin-only)
+**Type:** authenticated free-text records (create / edit only; no delete route — admin delete is banned)
 **Primary implementation:** `apps/app_note/models.py`, `views.py`, `forms.py`
 
 > Where code and this document disagree, this document states the intended
@@ -79,7 +79,7 @@ Lists and the project-detail card never render a full long body:
 ## 6. Tests
 
 - `apps/app_note/tests/test_models.py` — scope/project validation, visibility,
-  truncation helpers, and project-delete auto soft-delete.
+  truncation helpers, and project-delete auto hard-delete.
 - `apps/app_note/tests/test_views.py` — login requirement, create (app/project),
   validation, list privacy, staff visibility, filters, project-detail privacy,
   inline create, edit permissions, no delete endpoint, and the "Show more"

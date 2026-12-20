@@ -221,7 +221,7 @@ There is **no standalone pay action** for Internal Transfer:
 | Branch | Behavior | Enforced by | Pinned by test |
 |--------|----------|-------------|----------------|
 | `process_payment()` called | no-op (returns immediately — `can_pay=False`) | `process_payment` | n/a (covered by `can_pay=False`) |
-| `create_payment_transaction()` called after create | `ValidationError` — one-shot allows a single payment only, amount must equal `op.amount` (balance re-checked first, VC14) | `create_payment_transaction` | `InternalTransferCreateTest.test_one_shot_prevents_second_payment` |
+| `create_payment_transaction()` called after create | `ValidationError` — one-shot allows a single payment only, amount must equal `op.amount` | `create_payment_transaction` | `InternalTransferCreateTest.test_one_shot_prevents_second_payment` |
 
 ### 5.4 Immutability
 
@@ -274,7 +274,7 @@ There is **no standalone pay action** for Internal Transfer:
 
 **create — validation:** VC1 source internal · VC2 dest internal · VC3 source not system/world · VC4 dest not system/world · VC5 source active · VC6 dest active · VC7 source fund active · VC8 target fund active · VC9 amount>0 · VC10 officer staff · VC11 officer active · VC14 balance checked at operation date (`clean_on_create`) · VC15 tx entity-type · VC16 tx op-type · VC17 source≠destination
 
-**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction source→destination · SC5 settled immediately · SC6 source ▼ · SC7 destination ▲ · SC8 no invoice/movements · SC9 period assigned
+**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction source→destination · SC5 settled immediately · SC6 source ▼ · SC7 destination ▲ · SC8 no invoice/movements
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no explicit txs · VR4 no adjustments (n/a) · VR5 reason required (view)
 

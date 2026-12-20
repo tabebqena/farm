@@ -100,7 +100,7 @@ The tables below **register every file that implements this operation**. The spe
 |---------|-------------------|
 | Create view (generic, resolves URL project source + world destination, category dropdown) | `OperationCreateView` |
 | POST parsing/validation (date, description, category, amount) | `OperationDataValidator` |
-| Amount computation (raw POST field — no invoice formset) | `_compute_amount` |
+| Amount computation (sum of the submitted line totals, read-only field — no raw amount input) | `_compute_amount` |
 | Category passed into `Operation.create()` | |
 | Standalone pay view | `record_transaction_payment` |
 | Adjust view (accounting adjustment for PURCHASE/SALE/EXPENSE) | `record_accounting_adjustment` |
@@ -154,6 +154,8 @@ Derived from `LinkedPaymentTransactionMixin` using **payment-type** transactions
 | `is_fully_settled` | `False` | `False` | `True` | `False` |
 
 Because the operation is **not one-shot**, settlement is driven by the standalone **pay** action — payments can be made in multiple partial installments up to `amount_remaining_to_settle`, each guarded by `check_balance_on_payment=True`.
+
+> **After-reverse column:** reversal is blocked while any payment exists (VR3), so the "After reverse" values equal the after-create state — reversal itself clears no settlement (the payments were already absent).
 
 ---
 
@@ -218,7 +220,7 @@ Entry points: model `op.create_payment_transaction(amount, officer, date)` or vi
 | VP2 | Amount > 0 | `amount > 0` | `ValidationError` | `"Amount should be positive, got …"` | `AmountCleanMixin` | `ExpensePaymentTest.test_zero_payment_raises_validation_error` · `test_negative_payment_raises_validation_error` |
 | VP3 | Amount ≤ remaining (over-payment guard) | `amount ≤ amount_remaining_to_settle` | `ValidationError` | over-payment rejected | `LinkedPaymentTransactionMixin` | `ExpensePaymentTest.test_payment_exceeding_operation_amount_raises_validation_error` · `test_partial_payment_then_over_payment_raises_validation_error` |
 | VP4 | Partial allowed | multiple payments accumulate | — | — | `is_partially_payable=True`, `max_payment_transaction_count=-1` | `ExpensePaymentTest.test_multiple_partial_payments_are_allowed` |
-| VP5 | Tx entity/op-type contract | `source.is_project`, `target.is_world`, document is `EXPENSE` | `ValidationError` | tx-type guards | `Transaction.create()` + maps / | implied by model clean |
+| VP5 | Tx entity/op-type contract | `source.is_project`, `target.is_world`, document is `EXPENSE` | `ValidationError` | tx-type guards | `Transaction.create()` + transaction-type maps | implied by model clean |
 
 #### 5.2.2 Success effects
 
@@ -339,7 +341,7 @@ Entry points: model `op.reverse(officer, date, reason)` or view `operation_rever
 
 **create — validation:** VC1 source=project · VC2 dest=world · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 issuance balance exempt · VC13 ≥1 line · VC13a line amount>0 · VC13b line category required · VC13c line description required · VC13d Σ lines == amount · VC14 tx entity-type · VC15 tx op-type · VC16 source≠target
 
-**create — effects:** SC1 issuance tx · SC2 no payment on save · SC3 amounts equal · SC4 direction project→world · SC5 non-cash (fund unchanged) · SC6 remaining == amount · SC7 not fully settled · SC8 payables ▲ · SC9 receivables unchanged · SC10 line rows created · SC11 no invoice/movements · SC12 period assigned · SC13 lines atomic with op · SC14 lines immutable · SC15 lines removed on hard delete
+**create — effects:** SC1 issuance tx · SC2 no payment on save · SC3 amounts equal · SC4 direction project→world · SC5 non-cash (fund unchanged) · SC6 remaining == amount · SC7 not fully settled · SC8 payables ▲ · SC9 receivables unchanged · SC10 line rows created · SC11 no invoice/movements · SC13 lines atomic with op · SC14 lines immutable · SC15 lines removed on hard delete
 
 **pay — validation:** VP1 balance per payment · VP2 amount>0 · VP3 amount ≤ remaining (over-payment guard) · VP4 partial allowed · VP5 tx entity/op-type
 

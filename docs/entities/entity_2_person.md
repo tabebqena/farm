@@ -38,7 +38,7 @@
 | Person = `Entity` row with type PERSON | `Entity.create(entity_type=PERSON, …)` |
 | Role predicates | `Entity.is_person` (+ the `is_vendor` / `is_client` / `is_worker` / `is_shareholder` flags) |
 | Creation factory with proper defaults | `Entity.create` |
-| Open financial-period auto-creation | `Entity.save()` |
+| Activation is plain data state — no period side effects | `Entity.save()` |
 | Type/immutability/name/hard delete foundation | see [Entity lifecycle](entity_1_lifecycle.md) |
 
 ### 2.2 Form layer
@@ -82,7 +82,7 @@
 - A person may carry any combination of the flat capability flags (`is_worker`, `is_vendor`, `is_client`, `is_shareholder`, `is_internal`) and `active`. These flags decide which stakeholder roles the person is eligible for and which operation roles the person can play.
 - Name is required and must be unique among **live** entities (excluding the person being edited); `entity_type`/`user` are immutable.
 - Creating a person sets its entry floor from `start_date` (default today); staff may later set `locked_through` to lock early books (see lifecycle contract).
-- There is no delete UI for persons in the project — removal is an admin-only soft delete guarded by live dependents (lifecycle contract §5.5).
+- There is no delete UI for persons in the project — removal is a code-path guarded hard delete guarded by live dependents (lifecycle contract §5.5); admin delete is banned.
 
 ---
 
@@ -144,7 +144,7 @@ Person detail is the shared `EntityDetailView` (financial summary + stakeholder/
 
 ### 5.4 Deletion policy
 
-No person delete UI exists; admin-only soft delete with dependents guard (lifecycle §5.5).
+No person delete UI exists; removal is a code-path guarded hard delete with dependents guard (lifecycle §5.5) — admin delete is banned.
 
 ---
 
@@ -172,7 +172,7 @@ No person delete UI exists; admin-only soft delete with dependents guard (lifecy
 ## 8. Branch catalog (all possible branches)
 
 - **create — validation:** name required (PC1) · live-name unique (PC2) · auth (PC3) · input preserved on error (PC4).
-- **create — effects:** entity created atomically (PS1) · type PERSON (PS2) · role flags (PS3) · description (PS4) · active (PS5) · open period (PS6) · audit+message+redirect (PS7).
+- **create — effects:** entity created atomically (PS1) · type PERSON (PS2) · role flags (PS3) · description (PS4) · active (PS5) · entry floor (PS6) · audit+message+redirect (PS7).
 - **edit — validation:** 404 (PE1) · type guard (PE2) · name required (PE3) · live-name unique excl. self (PE4) · auth (PE5).
 - **edit — effects:** update (PS2E1) · roles (PS2E2) · audit+message+redirect (PS2E3).
 
@@ -192,4 +192,4 @@ No person delete UI exists; admin-only soft delete with dependents guard (lifecy
 | Edit POST — validation | `test_invalid_form_missing_name` · `test_invalid_form_duplicate_name` · `test_person_can_use_own_name` | PE3, PE4 |
 | Edit POST — type/auth/404 | `test_edit_non_person_entity_shows_error` · `test_unauthenticated_user_redirected` · `test_nonexistent_entity_returns_404` | PE2, PE5, PE1 |
 
-**Known coverage gaps:** no dedicated test pins the person **deactivation → period close** path or the `entity_type` immutability guard at the person layer (both covered generically by the lifecycle contract gaps).
+**Known coverage gaps:** no dedicated test pins the person **deactivation** path or the `entity_type` immutability guard at the person layer (both covered generically by the lifecycle contract gaps).

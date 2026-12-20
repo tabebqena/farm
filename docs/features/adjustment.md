@@ -32,8 +32,8 @@ Adjustments are typed and the type implicitly determines the effect (INCREASE or
 ## Transaction flow
 
 - The adjustment reuses the linked operation's `payment_source_fund` and `payment_target_fund`.
-- A DECREASE adjustment creates a transaction in the same direction as the original, but with type `*_ADJUSTMENT_DECREASE` — effectively recording a credit against the obligation.
-- An INCREASE adjustment creates a transaction with type `*_ADJUSTMENT_INCREASE`.
+- A DECREASE adjustment creates a **counter-direction** transaction — the operation's target becomes the source and vice versa (e.g. `PURCHASE_ADJUSTMENT_DECREASE`: vendor → project; `SALE_ADJUSTMENT_DECREASE`: project → client; `EXPENSE_ADJUSTMENT_DECREASE`: world → project) — with type `*_ADJUSTMENT_DECREASE`, effectively recording a credit against the obligation. This flipped direction is what the reporting contract depends on: the decrease types sit in the payables/receivables **target-side decrease** bucket (financial_reports §3.2) and are summed on the **opposite side** of the increases in P&L and Basic Numbers (financial_reports §3.3/§3.9) — summing them on the increase side would invert their P&L effect or miss expense rebates entirely.
+- An INCREASE adjustment keeps the operation's direction, with type `*_ADJUSTMENT_INCREASE`.
 - The `effect` field (`INCREASE`/`DECREASE`) is auto-set from the type during `clean()`.
 
 ---
@@ -44,7 +44,7 @@ Adjustments are typed and the type implicitly determines the effect (INCREASE or
 - `type` must match the operation's operation_type (Purchase types on Purchase ops, etc.)
 - General adjustment types (`*_GENERAL_INCREASE` / `*_GENERAL_REDUCTION`) require a non-empty `reason`
 - `amount` must be positive
-- `officer` must be a Person with `auth_user`, `auth_user.is_staff=True`, and `active=True`
+- `officer` must be a staff, active `User` (`OfficerMixin`: `officer.is_staff=True` and `officer.is_active=True`)
 
 **Immutability:** `operation`, `type`, `amount`, `effect` cannot be changed after save
 

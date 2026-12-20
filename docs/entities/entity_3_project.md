@@ -8,7 +8,7 @@
 > **Primary source of contract.** This document is the authoritative contract for the **Project** entity (`Entity` with `entity_type=PROJECT`): the edit view (`ProjectEditView` / `ProjectForm`) and the create-only **7-step setup wizard** (`project_setup_wizard_view`) that defers creation to a session draft and commits atomically on the Summary step.
 > Every clause below names its implementing code (model → form/wizard → view) and its pinning test — as plain names, never links, so renames do not break the spec.
 > Where code and spec disagree, the spec states the *intended* behavior — fix the code, not the spec.
-> Project reuses the shared Entity foundation (type/immutability/name-uniqueness/hard delete/period-sync) — see the [Entity lifecycle](entity_1_lifecycle.md) contract. Stakeholder links are specified in the [Stakeholder](entity_4_stakeholder.md) contract; category relations in the [Financial Categories](entity_6_financial_categories.md) contract.
+> Project reuses the shared Entity foundation (type/immutability/name-uniqueness/hard delete) — see the [Entity lifecycle](entity_1_lifecycle.md) contract. Stakeholder links are specified in the [Stakeholder](entity_4_stakeholder.md) contract; category relations in the [Financial Categories](entity_6_financial_categories.md) contract.
 
 ---
 
@@ -39,7 +39,7 @@
 |---------|-------------------|
 | Project = `Entity` row with type PROJECT | `Entity.create(entity_type=PROJECT, …)` |
 | Project-only derived financials (`profit_loss`, inventory, end-assets) | lifecycle contract §4 + `app_inventory` / `app_report` |
-| Open financial-period auto-creation | `Entity.save()` |
+| Activation is plain data state — no period side effects | `Entity.save()` |
 | Product templates M2M | `entity.product_templates` (managed by wizard, step 3) |
 
 ### 2.2 Form / wizard layer
@@ -94,7 +94,7 @@
 - Project funds are the only funds with a `profit_loss` (P&L), and project entities carry the inventory/product-templates the farm runs on.
 - The setup wizard is **create-only and deferred**: steps 1–6 write only to the session draft, and the Summary **Create** commits the project plus its categories, product templates and worker/vendor/shareholder stakeholder links inside **one** `transaction.atomic()` block. Any per-stage failure rolls the whole creation back and bounces the user to the failing step with the draft intact.
 - Default project info for a fresh wizard: `is_client=True`, `is_vendor=True`, `active=True`, `is_internal=False` — so a new farm project can receive invoices and charge expenses out of the box (unchecking stores `False`).
-- There is no delete UI for projects; removal is an admin-only soft delete guarded by live dependents (lifecycle §5.5).
+- There is no delete UI for projects; removal is a code-path guarded hard delete guarded by live dependents (lifecycle §5.5) — admin delete is banned.
 
 ---
 
@@ -171,7 +171,7 @@ Project detail is the shared `EntityDetailView` — it is the redirect target of
 
 ### 5.4 Deletion policy
 
-No project delete UI exists; admin-only soft delete with dependents guard (lifecycle §5.5).
+No project delete UI exists; removal is a code-path guarded hard delete with dependents guard (lifecycle §5.5) — admin delete is banned.
 
 ---
 

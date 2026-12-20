@@ -155,6 +155,8 @@ Derived from `LinkedPaymentTransactionMixin` using `SALE_COLLECTION` transaction
 
 Collections are **multi-stage**: the sale is created as a pure receivable; the client then pays the project in one or more installments up to the (adjusted) total.
 
+> **After-reverse column:** reversal is blocked while any collection exists (VR3), so the "After reverse" values equal the after-create state — reversal itself clears no settlement (the collections were already absent).
+
 ---
 
 ## 5. Actions
@@ -383,7 +385,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 | POST parsing | `OperationDataValidator` |
 | Invoice / items | `sale_invoice_view` (invoice page), `sale_select_product_view` (existing stock products), `sale_add_item_view` (add/edit), `sale_delete_item_view` (delete) |
 | Initial collection | wizard step 3 — `amount_paid` (0 allowed); goes through `process_payment` |
-| Record collection (later) | detail-page "Record Collection" → `record_transaction_payment`; template |
+| Record collection (later) | detail-page "Record Collection" → `record_transaction_payment` (URL `payment/<pk>/create`); template |
 | Move items | wizard invoice step or detail-page shortcut → `create_inventory_movement` |
 | Adjust / adjust items | `record_accounting_adjustment` / `record_item_adjustment` |
 | Submit | `sale_submit_view` → `SaleOperation.create_from_session()` (atomic) → redirects to operation detail |
@@ -396,7 +398,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 
 **create — validation:** VC1 source=client · VC2 source active client stakeholder of dest · VC3 dest=project · VC4 source active · VC5 source fund active · VC6 dest active · VC7 target fund active · VC8 amount>0 · VC9 officer staff · VC10 officer active · VC13 issuance balance exempt · VC14 tx entity-type · VC15 tx op-type · VC16 source≠target
 
-**create — effects:** SC1 issuance tx only · SC2 no collection tx · SC3 direction client→project · SC4 amount matches · SC5 non-cash (project unchanged) · SC6 client fund unchanged · SC7 remaining == amount · SC8 not fully settled · SC9 project receivables ▲ · SC10 client payables ▲ · SC11 project payables unchanged · SC12 client receivables unchanged · SC13 product linked; SOLD via SALE_MOVEMENT (not issuance) · SC14 internal client clone (ACTIVE) · SC15 external client no copy · SC16 period assigned
+**create — effects:** SC1 issuance tx only · SC2 no collection tx · SC3 direction client→project · SC4 amount matches · SC5 non-cash (project unchanged) · SC6 client fund unchanged · SC7 remaining == amount · SC8 not fully settled · SC9 project receivables ▲ · SC10 client payables ▲ · SC11 project payables unchanged · SC12 client receivables unchanged · SC13 product linked; SOLD via SALE_MOVEMENT (not issuance) · SC14 internal client clone (ACTIVE) · SC15 external client no copy
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no collections · VR4 no movements · VR5 no adjustments · VR6 reason required (view)
 

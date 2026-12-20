@@ -102,7 +102,7 @@ The tables below **register every file that implements this operation**. The spe
 | URL: `/<pk>/<op_type>/create` | |
 | URL: `/<pk>/reverse/` | |
 | URL: `/<pk>/detail/` | |
-| Templates |. No standard dropdown entry — admin-only routes |
+| Templates | — no standard dropdown entry — admin-only routes |
 
 ### 2.6 Tests
 
@@ -354,7 +354,7 @@ There is **no standalone pay action** for either Correction variant:
 
 **Correction Credit — create validation:** CC1 source=system · CC2 dest=person/project · CC3 source active · CC4 dest active · CC5 source fund active · CC6 target fund active · CC7 amount>0 · CC8 officer staff · CC9 officer active · CC12 balance exempt · CC13 tx entity-type · CC14 tx op-type · CC15 no category
 
-**Correction Credit — create effects:** CC16 issuance tx · CC17 payment tx · CC18 direction system→person/project · CC19 settled immediately · CC20 destination ▲ · CC21 system (virtual) ▼ · CC22 no invoice/movements · CC23 period assigned
+**Correction Credit — create effects:** CC16 issuance tx · CC17 payment tx · CC18 direction system→person/project · CC19 settled immediately · CC20 destination ▲ · CC21 system (virtual) ▼ · CC22 no invoice/movements
 
 **Correction Credit — reverse validation:** CC24 not reversed · CC25 not a reversal · CC26 no explicit txs · CC27 no adjustments (n/a) · CC28 reason required (view)
 
@@ -362,7 +362,7 @@ There is **no standalone pay action** for either Correction variant:
 
 **Correction Debit — create validation:** CD1 source=person/project · CD2 dest=system · CD3 source active · CD4 dest active · CD5 source fund active · CD6 target fund active · CD7 amount>0 · CD8 officer staff · CD9 officer active · CD12 balance exempt (may go into deficit) · CD13 tx entity-type · CD14 tx op-type · CD15 no category
 
-**Correction Debit — create effects:** CD16 issuance tx · CD17 payment tx · CD18 direction person/project→system · CD19 settled immediately · CD20 source ▼ · CD21 system (virtual) ▲ · CD22 no invoice/movements · CD23 period assigned
+**Correction Debit — create effects:** CD16 issuance tx · CD17 payment tx · CD18 direction person/project→system · CD19 settled immediately · CD20 source ▼ · CD21 system (virtual) ▲ · CD22 no invoice/movements
 
 **Correction Debit — reverse validation:** CD24 not reversed · CD25 not a reversal · CD26 no explicit txs · CD27 no adjustments (n/a) · CD28 reason required (view)
 

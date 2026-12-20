@@ -140,13 +140,13 @@ Every cash amount is an **aggregation over `Transaction` rows**; every stock amo
 ### 3.2 R2 / R3 — Payables & Receivables
 
 - **Purpose:** outstanding obligations owed **by** the entity (payables) and amounts owed **to** the entity (receivables), at a point in time.
-- **Scope:** person + project. A person can hold both sides across roles (vendor ⇒ receivable, client ⇒ payable, lender ⇒ receivable, worker ⇒ receivable).
+- **Scope:** person + project. A person can hold both sides across roles (vendor ⇒ receivable, client ⇒ payable, lender ⇒ receivable, worker ⇒ payable).
 - **Calculation (models):** over `Transaction` where
   - `date ≤ as_of`,
   - `reversal_of IS NULL` (reversal rows are not obligations),
   - and (`reversed_by IS NULL` OR `reversed_by.date > as_of`) — an original reversed after `as_of` still counts today:
   - **payables = [Σ source-side increase − Σ source-side decrease] + [Σ target-side increase − Σ target-side decrease]** with the buckets:
-    - source increase: `PURCHASE_ISSUANCE`, `PURCHASE_ADJUSTMENT_INCREASE`, `SALE_ISSUANCE`, `SALE_ADJUSTMENT_INCREASE`, `EXPENSE_ISSUANCE`, `EXPENSE_ADJUSTMENT_INCREASE`, `PROJECT_REFUND_ISSUANCE`
+    - source increase: `PURCHASE_ISSUANCE`, `PURCHASE_ADJUSTMENT_INCREASE`, `SALE_ISSUANCE`, `SALE_ADJUSTMENT_INCREASE`, `EXPENSE_ISSUANCE`, `EXPENSE_ADJUSTMENT_INCREASE`, `PROJECT_REFUND_ISSUANCE`, `STOCK_TRANSFER_ISSUANCE`
     - source decrease: `PURCHASE_PAYMENT`, `SALE_COLLECTION`, `EXPENSE_PAYMENT`, `WORKER_ADVANCE_REPAYMENT`, `LOAN_REPAYMENT`, `PROJECT_REFUND_PAYMENT`
     - target increase: `WORKER_ADVANCE_PAYMENT`, `LOAN_PAYMENT`
     - target decrease: `PURCHASE_ADJUSTMENT_DECREASE`, `SALE_ADJUSTMENT_DECREASE`, `EXPENSE_ADJUSTMENT_DECREASE`, `SALE_BAD_DEBT_WRITE_OFF`, `WORKER_ADVANCE_BAD_DEBT_WRITE_OFF`, `LOAN_BAD_DEBT_WRITE_OFF`
@@ -358,8 +358,8 @@ what are we owed, and what cash do we have?*
 |-----------------|--------|---------|
 | Fund balance | ✓ — the person's wallet | ✓ — project cash position |
 | Cash in / out | ✓ — injections, withdrawals, funding, refunds, repayments | ✓ — full cash-flow statement (R7) |
-| Payables | ✓ — as client / borrower / debtor | ✓ — purchases, expenses, loans received, advances received |
-| Receivables | ✓ — as vendor / lender / worker / shareholder | ✓ — sales, loans given, advances paid |
+| Payables | ✓ — as client / borrower / debtor / worker (advance received) | ✓ — purchases, expenses, loans received, advances received |
+| Receivables | ✓ — as vendor / lender / shareholder | ✓ — sales, loans given, advances paid |
 | Inventory value | ✗ — persons hold no stock | ✓ — movement-based stock value (R4/R12) |
 | Income Statement / P&L | ✗ — `profit_loss` raises for non-projects | ✓ — R5, the primary project profitability report |
 | Balance Sheet | reduced — Assets = balance, Liabilities = 0, Equity = balance | ✓ — R6 full sheet (assets / liabilities / equity) |

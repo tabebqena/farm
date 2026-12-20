@@ -176,6 +176,8 @@ Derived from `LinkedPaymentTransactionMixin` using `PURCHASE_PAYMENT` transactio
 
 Payments are **multi-stage**: the purchase is created as a pure obligation; the project then pays the vendor in one or more installments up to the (adjusted) total.
 
+> **After-reverse column:** for a normal vendor, reversal is blocked while any payment exists (VR3), so the "After reverse" values equal the after-create state. For a **World** purchase the payment is implicit and reversed together with the operation, so settlement genuinely clears there.
+
 ---
 
 ## 5. Actions
@@ -391,7 +393,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 | Amount | derived from invoice-item totals — each line amount (`quantity × unit_price`) is rounded half-up to the money quantum (`0.0001`, four decimals), summed, and validated by `_validate_item_totals` (`INVOICE_ROUNDING_TOLERANCE`, default 5 sub-units); the wizard shows the residual and the operation stores the declared total; user **cannot** manually edit the amount |
 | POST parsing | `OperationDataValidator` |
 | Initial payment | wizard step 3 — `amount_paid` (0 allowed for normal vendors; **must equal the total for a World vendor**, VC19/VP7); goes through `create_payment_transaction` |
-| Record payment (later) | detail-page "Record Payment" → `record_transaction_payment` (URL ); template |
+| Record payment (later) | detail-page "Record Payment" → `record_transaction_payment` (URL `payment/<pk>/create`); template |
 | Move items | wizard step 4, detail-page shortcut, or inventory shortcut → `create_inventory_movement` |
 | Adjust / adjust items | `record_accounting_adjustment` / `record_item_adjustment` (both hidden + rejected for a World purchase, VA8/VA9) |
 | Detail | `operation_detail_view` — total amount, paid so far, remaining; movement status; "Record Payment", adjust, and reversal actions |
@@ -403,7 +405,7 @@ Accounting adjustment on the operation amount via `record_accounting_adjustment`
 
 **create — validation:** VC1 source=project · VC2 dest=vendor or World · VC3 dest not internal · VC4 dest active vendor stakeholder (skipped for World) · VC5 dest not a project · VC6 source active · VC7 dest active · VC8 source fund active · VC9 target fund active · VC10 amount>0 · VC11 officer staff · VC12 officer active · VC15 issuance balance exempt · VC16 tx entity-type · VC17 tx op-type · VC18 source≠target · VC19 World purchase fully paid at creation
 
-**create — effects:** SC1 issuance tx only · SC2 no payment tx · SC3 direction project→vendor · SC4 amount matches · SC5 non-cash (fund unchanged) · SC6 remaining == amount · SC7 not fully settled · SC8 project payables ▲ · SC9 vendor receivables ▲ · SC10 project receivables unchanged · SC11 vendor payables unchanged · SC12 invoice items · SC13 ledger/pending obligation · SC14 period assigned
+**create — effects:** SC1 issuance tx only · SC2 no payment tx · SC3 direction project→vendor · SC4 amount matches · SC5 non-cash (fund unchanged) · SC6 remaining == amount · SC7 not fully settled · SC8 project payables ▲ · SC9 vendor receivables ▲ · SC10 project receivables unchanged · SC11 vendor payables unchanged · SC12 invoice items · SC13 ledger/pending obligation
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no payments (World payment implicit) · VR4 no movements · VR5 no adjustments · VR6 reason required (view) · VR7 World payment not reversible alone
 

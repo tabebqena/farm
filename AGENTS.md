@@ -23,7 +23,10 @@
     `apps/app_operation/models/operation.py`; the type enum lives in
     `operation_type.py`. `app_operation` uses a `models/` **package** (not a
     module); most other apps use `models.py`.
-  - Financial periods live in `apps/app_operation/models/period.py`.
+  - Financial periods were removed (commit `c0ab191`); entry dates are gated by
+    the per-entity entry floor (`start_date`) and the staff-set `locked_through`
+    books lock. Entry-date guards are tested in
+    `apps/app_operation/tests/period/test_downstream_entry_date_guards.py`.
 
 ## Model conventions (mandatory)
 - Every new relationship — `models.ForeignKey`, `models.OneToOneField`, and the

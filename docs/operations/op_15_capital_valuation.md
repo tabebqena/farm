@@ -5,8 +5,9 @@
 **Actions:** `create`, `reverse`
 **Contract status:** v3 (merged) — Capital Valuation covers **Capital Gain** (CG) and
 **Capital Loss** (CL), both **value-only stock events**: neither creates `Transaction`
-rows, neither has payment/settlement machinery, and both are assigned to a financial
-period (and blocked inside a closed one). A valuation raises (gain) or lowers (loss) the
+rows, neither has payment/settlement machinery, and neither is assigned to a financial
+period (period assignment was removed; date gating is the entry floor + books lock
+only). A valuation raises (gain) or lowers (loss) the
 linked product's movement-based inventory value without changing quantity, fund balance
 or `profit_loss()`.
 
@@ -131,7 +132,7 @@ The tables below **register every file that implements this operation**. The spe
 
 | Concern | Test file |
 |---------|-----------|
-| Create branches (validation, no transactions, value ▲/▼, product ACTIVE, period assigned) | |
+| Create branches (validation, no transactions, value ▲/▼, product ACTIVE, no period assigned) | |
 | Reverse branches (reversal record, no counter-tx, value restored, product stays ACTIVE) | |
 | Coverage manifest (executable branch registry) | |
 
@@ -212,6 +213,7 @@ Entry points: model `CapitalValuationOperation.save()` with `operation_type=CAPI
 | CG14 | Inventory value ▲ | `Product.current_value`/`inventory_value` increases by the gain (`capital_delta`) | `capital_delta()` + `Product.current_value` | `ProductCapitalValuationModelTest.test_inventory_value_rises_by_gain` · `test_movement_state_value_rises_by_gain` |
 | CG15 | Value-only — no movement line | the gain creates a `ProductCapitalValuation` row linked to the product but **no** `InvoiceItem` and **no** `InventoryMovementLine` | `CapitalValuationOperation.add_valuation` + `ProductCapitalValuation` | `ProductCapitalValuationModelTest.test_gain_creates_valuation_row_no_invoice_no_movement` |
 | CG16 | Product stays ACTIVE | the gain is a value write-up, not a status transition | `Product.status` | `CapitalGainReversalProductStatusTest.test_gain_and_reversal_keep_product_active` · `ProductTest.test_status_active_after_capital_gain` |
+| CG17 | No period assigned | the operation carries **no** financial period (period assignment was removed); date gating is the entry floor + books lock | (periods removed) | `CapitalGainCreateTest.test_no_period_and_no_settlement_machinery` |
 | CG18 | profit_loss unchanged | the gain is not an accounting transaction | `Entity.profit_loss` | structural (no accounting tx — see `OperationMixinSeparationTest`) |
 
 #### 5.1.3 Validation branches — Capital Loss (CL)
@@ -238,6 +240,7 @@ Entry points: model `CapitalValuationOperation.save()` with `operation_type=CAPI
 | CL14 | Inventory value ▼ | `Product.current_value`/`inventory_value` decreases by the loss (`capital_delta`) | `capital_delta()` + `Product.current_value` | `ProductCapitalValuationModelTest.test_movement_state_value_falls_by_loss` |
 | CL15 | Value-only — no movement line | the loss creates a `ProductCapitalValuation` row linked to the product but **no** `InvoiceItem` and **no** `InventoryMovementLine` | `CapitalValuationOperation.add_valuation` + `ProductCapitalValuation` | `CapitalLossCreateTest.test_capital_loss_is_value_only_no_movement_line` · `ProductCapitalValuationModelTest.test_loss_requires_negative_amount` |
 | CL16 | Product stays ACTIVE | the loss is a value write-down, not a status transition | `Product.status` | `CapitalLossReversalProductStatusTest.test_loss_and_reversal_keep_product_active` · `ProductTest.test_status_active_after_capital_loss` |
+| CL17 | No period assigned | the operation carries **no** financial period (period assignment was removed); date gating is the entry floor + books lock | (periods removed) | `CapitalLossCreateTest.test_no_period_and_no_settlement_machinery` |
 | CL18 | profit_loss unchanged | the loss is not an accounting transaction | `Entity.profit_loss` | structural (no accounting tx — see `OperationMixinSeparationTest`) |
 
 ### 5.2 `reverse`
@@ -330,11 +333,11 @@ reachable.
 
 **create — validation (CL):** CL1 source=project (non-system) · CL2 dest=system · CL3 source active · CL4 dest active · CL5 amount>0 · CL6 officer staff+active · CL9 material delta · CL10 product ownership
 
-**create — effects (CG):** CG11 no transactions · CG12 no settlement machinery · CG13 no cash flow (fund unchanged) · CG14 inventory value ▲ · CG15 value-only (no movement line) · CG16 product ACTIVE · CG17 period assigned · CG18 profit_loss unchanged
+**create — effects (CG):** CG11 no transactions · CG12 no settlement machinery · CG13 no cash flow (fund unchanged) · CG14 inventory value ▲ · CG15 value-only (no movement line) · CG16 product ACTIVE · CG17 no period assigned · CG18 profit_loss unchanged
 
 **valuation lifecycle:** amount computed on `physical_quantity` · `valued_quantity` stored on the row · mark released proportionally on sale/death/consumption · restored on disposal reversal · excluded when the valuation operation is reversed
 
-**create — effects (CL):** CL11 no transactions · CL12 no settlement machinery · CL13 no cash flow (fund unchanged, even in deficit) · CL14 inventory value ▼ · CL15 value-only (no movement line) · CL16 product ACTIVE · CL17 period assigned · CL18 profit_loss unchanged
+**create — effects (CL):** CL11 no transactions · CL12 no settlement machinery · CL13 no cash flow (fund unchanged, even in deficit) · CL14 inventory value ▼ · CL15 value-only (no movement line) · CL16 product ACTIVE · CL17 no period assigned · CL18 profit_loss unchanged
 
 **reverse — validation:** CG19/CL19 not reversed · CG20/CL20 not a reversal · CG21/CL21 no adjustments (n/a) · CG22/CL22 reason required (view)
 
@@ -359,7 +362,7 @@ reachable.
 | Inventory value ▲/▼ | `ProductCapitalValuationModelTest.test_inventory_value_rises_by_gain` · `test_movement_state_value_rises_by_gain` · `test_movement_state_value_falls_by_loss` | CG14, CL14 |
 | Value-only (no movement line) | `ProductCapitalValuationModelTest.test_gain_creates_valuation_row_no_invoice_no_movement` · `CapitalLossCreateTest.test_capital_loss_is_value_only_no_movement_line` · `ProductCapitalValuationModelTest.test_loss_requires_negative_amount` | CG15, CL15 |
 | Product stays ACTIVE | `CapitalGainReversalProductStatusTest.test_gain_and_reversal_keep_product_active` · `ProductTest.test_status_active_after_capital_gain` · `CapitalLossReversalProductStatusTest.test_loss_and_reversal_keep_product_active` · `ProductTest.test_status_active_after_capital_loss` | CG16, CG28, CL16, CL28 |
-| Period assigned | `DownstreamEntryDateGuardTest` | CG17, CL17 |
+| No period assigned | `CapitalGainCreateTest.test_no_period_and_no_settlement_machinery` · `CapitalLossCreateTest.test_no_period_and_no_settlement_machinery` | CG17, CL17 |
 | Reversal — no counter-txs | `CapitalGainReversalTest.test_reverse_creates_no_transactions` · `CapitalLossReversalTest.test_reverse_creates_no_transactions` | CG26, CL26 |
 | Valuation restored on reverse | `ProductCapitalValuationModelTest.test_reverse_restores_value_to_baseline` · `test_reverse_restores_inventory_value` | CG27, CL27 |
 | Differential invariant | `CapitalGainReversalTest.test_create_then_reverse_leaves_world_unchanged` · `CapitalLossReversalTest.test_create_then_reverse_leaves_world_unchanged` | CG30, CL30 |

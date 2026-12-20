@@ -22,7 +22,7 @@
 | Mutable fields | `notes`, `active` | |
 | Immutable fields | `parent`, `target`, `role` (via `_immutable_fields`) | |
 | Defaults | `active=True` | |
-| Admin | `StakeholderClass` (registered `Stakeholder`) — admin-only delete | |
+| Admin | `StakeholderClass` (registered `Stakeholder`) — delete banned (`NoDeleteModelAdminMixin`) | |
 | Hard delete | auto-deleted when either party is deleted (via `Entity._delete_auto_relations` → `stakeholders`/`memberships`) | |
 | Add views | `AddVendorView` (`project/<pk>/add-vendor/`) · `AddClientView` (`…/add-client/`) · `AddWorkerView` (`…/add-worker/`) · `AddShareholderView` (`…/add-shareholder/`) | |
 | Edit view | `EditStakeholderView` (`stakeholder/<int:pk>/edit/` → `edit_stakeholder`) | |
@@ -82,7 +82,7 @@
   - `parent` must be person/project (`"The parent party should be a project or person entity."`).
   - `target` must be person/project (`"The target party should be a project or person entity."`).
   - A **project** `target` may not carry the `worker` or `shareholder` role (`"The target party (project) can't be assigned as a worker or a shareholder."`).
-- The default `active=True` matters: operations only accept **active** stakeholder links, and the add flow creates links active by default. There is no hard delete UI — a link is deactivated (`active=False`) or hard deleted through the admin/auto-delete path.
+- The default `active=True` matters: operations only accept **active** stakeholder links, and the add flow creates links active by default. There is no hard delete UI — a link is deactivated (`active=False`) or hard deleted through the code-path entity auto-delete (`Entity._delete_auto_relations`); admin delete is banned.
 - Because both parties hold PROTECT FKs to `Entity`, `Entity._delete_auto_relations` lists `stakeholders` (parent side) **and** `memberships` (target side), so deleting an entity auto hard deletes its links — which is what makes mutually-linked person↔project entities deletable.
 
 ---

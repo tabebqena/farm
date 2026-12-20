@@ -1,7 +1,7 @@
 # Loan — Operation Contract
 
 **Epic:** 12.1 — Repayable Operations
-**Type:** Multi-stage, repayable (`has_repayment=True`, `max_payment_count=-1`)
+**Type:** Multi-stage, repayable (`has_repayment=True`, `max_payment_transaction_count=-1`)
 **Actions:** `create`, `pay`, `repay`, `write off (loan forgiveness)`, `reverse`
 **Contract status:** v2 (widened) — all branches recorded, business logic registered, test coverage mapped.
 
@@ -266,7 +266,7 @@ The **operation-level** reverse is distinct from reversing an individual `LOAN_P
 |---|--------|----------|-------------|----------------|
 | TR1 | Repayment tx reversed | `amount_repayed` ↓, `is_fully_repayed` unset, `amount_remaining_to_repay` restored; debtor ▲, creditor ▼; debtor payables ▲, creditor receivables ▲ | `Transaction.reverse()` | `LoanRepaymentTest.test_full_repayment_reversed_restores_remaining_balance` · `test_partial_repayment_reversed_restores_remaining_balance` · `test_only_reversed_repayment_is_net_out` |
 | TR2 | Payment tx reversed | returns balance to creditor, decreases debtor; debtor payables ▼, creditor receivables ▼ | `Transaction.reverse()` | engine-level (shared) |
-| TR3 | Asymmetric reversal allowed | reversing more payment txs than repayments is allowed — can introduce inconsistency (negative receivables/payables are permitted) | engine-level | documented behavior |
+| TR3 | Asymmetric reversal allowed | reversing more payment txs than repayments is allowed — can introduce inconsistency (negative receivables/payables are permitted) | engine-level | documented behavior · **known modeling anomaly** — a negative payable is really the counterparty's receivable; tracked for the obligation-bucket cleanup |
 
 ### 5.5 `reverse` (operation level)
 
@@ -278,8 +278,8 @@ Entry point: model `op.reverse(officer, date, reason)` or view `operation_revers
 |---|--------|----------------|-----------------|--------------------|-------------|----------------|
 | VR1 | Not already reversed | `reversed_by is None` | `ValidationError` | `"The transaction is already reversed."` | `ReversableModel._validate_can_be_reversed` + view guard | `LoanReversalTest.test_cannot_reverse_already_reversed_operation` |
 | VR2 | Not itself a reversal | `reversal_of is None` | `ValidationError` | `"You can't reverse this record as it is a reversal of …"` | `ReversableModel._validate_can_be_reversed` + view guard | `LoanReversalTest.test_cannot_reverse_a_reversal` |
-| VR3 | No non-reversed disbursements | no active `LOAN_PAYMENT` tx | `ValidationError` | `"You can't reverse this object as it has non-reversed transactions…"` | `ReversableModel._requires_transaction_reversal` + `_reversable_transaction_types` | `LoanReversalTest.test_reversal_blocked_when_payment_disbursement_exists` |
-| VR4 | No outstanding repayments | no active `LOAN_REPAYMENT` tx | `ValidationError` | same as VR3 | `_requires_transaction_reversal()` | `LoanReversalTest.test_reversal_blocked_when_repayment_exists` · `test_reversal_still_blocked_after_repayment_reversed` |
+| VR3 | No non-reversed disbursements | no active `LOAN_PAYMENT` tx | `ValidationError` | `"You can't reverse this object as it has non-reversed transactions…"` | `ReversableModel._requires_transaction_reversal` + `_reversable_transaction_types` | `LoanReversalTest.test_reversal_blocked_when_payment_disbursement_exists` · `test_reversal_still_blocked_after_repayment_reversed` (repayment reversed, disbursement still active → VR3) |
+| VR4 | No outstanding repayments | no active `LOAN_REPAYMENT` tx | `ValidationError` | same as VR3 | `_requires_transaction_reversal()` | `LoanReversalTest.test_reversal_blocked_when_repayment_exists` |
 | VR5 | Reason required | `POST['reversal_reason']` non-empty | view redirect + message | `"A reason for reversal is required."` | `operation_reverse_view` | view contract (see §8) |
 
 #### 5.5.2 Success effects
@@ -319,7 +319,7 @@ Entry point: model `op.reverse(officer, date, reason)` or view `operation_revers
 
 ## 7. Entity roles & balance contract
 
-- Both sides must be **non-virtual** Person or Project entities — enforced at model (VC1/VC2/VC15) and transaction (VC13 `not_virtual`/`not_virtual`) layers. **World and System can never participate** in a loan.
+- Both sides must be **non-virtual** Person or Project entities — enforced at model (VC1/VC2/VC15) and transaction (VC13 `not_virtual` on both sides) layers. **World and System can never participate** in a loan.
 - `creditor.balance` / `debtor.balance` are derived exclusively from **payment-type** transactions (`LOAN_PAYMENT`, `LOAN_REPAYMENT`); the issuance tx (`LOAN_ISSUANCE`) never moves a balance.
 - **Disbursement (`LOAN_PAYMENT`)** increases debtor payables and creditor receivables; **repayment (`LOAN_REPAYMENT`)** decreases them. The issuance itself creates no obligations.
 - The creditor is a real payer, so each disbursement is **balance-checked** at its payment date (VP1); the loan issuance itself is deliberately unguarded (VC12).

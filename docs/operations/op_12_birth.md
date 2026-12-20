@@ -3,7 +3,7 @@
 **Epic:** Inventory / Livestock — One-Shot (stock event)
 **Type:** Stock event (no accounting transactions), creates assets (`creates_assets=True`, `has_invoice=True`)
 **Actions:** `create`, `move items` (auto), `reverse`
-**Contract status:** v3 — Birth is a **stock event**, not an accounting operation: it creates **no** `Transaction` rows, has no payment/settlement/repayment/adjustment machinery, and is still assigned to a financial period (and blocked inside a closed one).
+**Contract status:** v3 — Birth is a **stock event**, not an accounting operation: it creates **no** `Transaction` rows, has no payment/settlement/repayment/adjustment machinery, and is **not** assigned to a financial period (period assignment was removed; date gating is the entry floor + books lock only).
 
 > **Primary source of contract.** This document is the authoritative contract for the **Birth** operation.
 > Every clause below names its implementing code (model → mixin → transaction → view) and its pinning test — as plain names, never links, so renames do not break the spec.
@@ -114,7 +114,7 @@ The tables below **register every file that implements this operation**. The spe
 
 | Concern | Test file |
 |---------|-----------|
-| Create branches (validation, no transactions, auto inbound movement, lazy product creation, ACTIVE status, period assigned) | |
+| Create branches (validation, no transactions, auto inbound movement, lazy product creation, ACTIVE status, no period assigned) | |
 | Reverse branches (reversal record, no counter-tx, auto lines reversed, negated ledger, born products REMOVED) | |
 | Newborn animal attributes (mother / gender / birth_date / `gives_birth_to` default) | |
 | Coverage manifest (executable branch registry) | |
@@ -175,6 +175,7 @@ Entry points: model `BirthOperation.save()` (tests) or `Operation.create()` (vie
 | SC6 | Newborn attributes recorded | `gender`, `birth_date`, `mother` set on the newborn | birth flow `birth_attrs` | |
 | SC7 | Newborn template defaulted | newborn `product_template == mother.gives_birth_to` unless overridden | `InvoiceItemCreateForm.clean()` | |
 | SC8 | Inventory value increases once | `movement_state(product)` → `qty > 0`, `value = qty × carried cost`; `inventory_value()` includes the born value; balance-sheet assets ▲ once (via inventory, not cash) | `movement_state` + `inventory_value` | |
+| SC9 | No period assigned | the operation carries **no** financial period (period assignment was removed); date gating is the entry floor + books lock | (periods removed) | `test_no_period_is_assigned_on_creation` |
 | SC10 | Fund balance unchanged | `balance_at()` unaffected (no payment) | `Entity.balance_at` | `test_project_fund_unchanged_by_birth` |
 
 ### 5.2 `reverse`
@@ -240,7 +241,7 @@ does not exist on the class). Payment-related code is never reachable.
 | Source selection | locked to the single **System** entity (`_source_role="system"`); no picker |
 | Destination selection | the **Project** from the URL (`_dest_role="url"`); `get_related_entities` returns `[]` → no secondary-entity field |
 | Category | hidden (no category) |
-| Amount | computed from item totals; raw `amount` POST field validated > 0 at model |
+| Amount | computed from item totals; validated > 0 at model |
 | Invoice items | `InvoiceItemCreateFormSet` with `is_birth=True` — newborn `product_template`, `quantity`, `unit_price`, plus birth-only fields `mother`, `gender`, `birth_date` |
 | Giving-birth product | the **mother** picker lists only **ACTIVE FEMALE/MIXED** animals owned by the project (template `gender`/`gives_birth_to`); a template "can give birth" when `nature=ANIMAL`, `gender ∈ {FEMALE, MIXED}` and `gives_birth_to` is set (`ProductTemplate.clean`) |
 | Born product type | the newborn `product_template` defaults to the mother's `gives_birth_to` (e.g. Dairy Cow → Calf); the user may override with any ANIMAL template selectable for the project |
@@ -255,7 +256,7 @@ does not exist on the class). Payment-related code is never reachable.
 
 **create — validation:** VC1 source=system · VC2 dest=project · VC3 source active · VC4 dest active · VC5 amount>0 · VC6 officer staff · VC7 officer active · VC10 template is ANIMAL (giving-birth/newborn) · VC11 mother active female/mixed · VC12 newborn template present · VC13 unique tag per entity · VC14 unit multiple
 
-**create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 auto inbound lines · SC4 lazy product creation · SC5 status ACTIVE · SC6 newborn attributes · SC7 newborn template defaulted · SC8 inventory value ▲ once · SC9 period assigned · SC10 fund balance unchanged
+**create — effects:** SC1 no transactions · SC2 no settlement machinery · SC3 auto inbound lines · SC4 lazy product creation · SC5 status ACTIVE · SC6 newborn attributes · SC7 newborn template defaulted · SC8 inventory value ▲ once · SC9 no period assigned · SC10 fund balance unchanged
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no adjustments (n/a) · VR4 born products still ACTIVE · VR5 reason required (view)
 
@@ -284,7 +285,7 @@ does not exist on the class). Payment-related code is never reachable.
 | ACTIVE status | `test_created_product_is_active` | SC5 |
 | Newborn attributes | `test_birth_sets_gender_birth_date_and_mother` · `test_birth_male_gender_recorded` · `test_birth_defaults_newborn_template_to_gives_birth_to` | SC6, SC7 |
 | Ledger / movement state | `test_create_writes_movement_and_issuance_ledger_entries` | SC8 |
-| Period assigned | `test_no_period_is_assigned_on_creation` | SC9 |
+| No period assigned | `test_no_period_is_assigned_on_creation` | SC9 |
 | Fund balance unchanged | `test_project_fund_unchanged_by_birth` | SC10 |
 | Immutability | `test_source_is_immutable_after_save` · `test_destination_is_immutable_after_save` · `test_amount_is_immutable_after_save` | IM1–IM3 |
 | Reversal — reversal record | `test_reverse_creates_reversal_record` · `test_reverse_marks_original_as_reversed` | SR1, SR2 |

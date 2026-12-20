@@ -84,7 +84,7 @@ The tables below **register every file that implements this operation**. The spe
 | Concern | Implementing code |
 |---------|-------------------|
 | Person balance = incoming payment txs − outgoing payment txs | `Entity.balance` → `balance_at` |
-| Payables / receivables (one-shot nets to zero — SE4) | `Entity.payables`, `Entity.receivables` |
+| Payables / receivables (one-shot nets to zero — SC10) | `Entity.payables`, `Entity.receivables` |
 | Balance enforcement: `can_pay` only balance-checks real (non-virtual) internal funds | `Entity.can_pay` |
 | Role flags `is_person` / `is_project` | `is_person`, `is_project` |
 | Active-shareholder relationship (used by `clean()` + picker) | `Stakeholder` + `StakeholderRole.SHAREHOLDER` |
@@ -139,7 +139,7 @@ Derived from `LinkedPaymentTransactionMixin` using payment-type transactions onl
 | `amount_remaining_to_settle` | `0.00` | `== amount` |
 | `is_fully_settled` | `True` | `False` |
 
-Because the operation is one-shot and never adjustable, settlement is **immediate and terminal** — there is no standalone `pay` action. The immediate tles the issuance, so **payables/receivables net to zero** at all times (SE4/SR12).
+Because the operation is one-shot and never adjustable, settlement is **immediate and terminal** — there is no standalone `pay` action. The immediate payment settles the issuance, so **payables/receivables net to zero** at all times (SC10/SR12).
 
 ---
 
@@ -222,7 +222,7 @@ There is **no standalone pay action** for Project Refund:
 | Branch | Behavior | Enforced by | Pinned by test |
 |--------|----------|-------------|----------------|
 | `process_payment()` called | no-op (returns immediately — `can_pay=False`) | `process_payment` | n/a (covered by `can_pay=False`) |
-| `create_payment_transaction()` called after create | `ValidationError` — one-shot allows a single payment only, amount must equal `op.amount` (balance re-checked first, VC12) | `create_payment_transaction` | `ProjectRefundCreateTest.test_one_shot_prevents_second_payment` |
+| `create_payment_transaction()` called after create | `ValidationError` — one-shot allows a single payment only, amount must equal `op.amount` | `create_payment_transaction` | `ProjectRefundCreateTest.test_one_shot_prevents_second_payment` |
 
 ### 5.4 Immutability
 
@@ -266,7 +266,7 @@ There is **no standalone pay action** for Project Refund:
 | Category | hidden (no category) |
 | Amount | raw `amount` POST field (`_compute_amount`); validated > 0 at model; balance-checked as of the operation date at create (VC12/VC17) |
 | POST parsing | `OperationDataValidator` — date format, description, category (n/a), `amount_paid` (n/a, forced 0) |
-| List entry | "Project ReFunding" link (template label text) |
+| List entry | "Project Refund" link (template label text) |
 | Detail | `operation_detail_view` — shows the operation total + settlement status + reversal action; the individual issuance/payment transactions are hidden (one-shot — two identical amounts would confuse users) |
 | Reverse | `operation_reverse_view` — `POST` requires `reversal_reason`; guards already-reversed / is-reversal (VR1/VR2) |
 
@@ -276,7 +276,7 @@ There is **no standalone pay action** for Project Refund:
 
 **create — validation:** VC1 source=project · VC2 dest=person · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 balance checked at operation date (`clean_on_create`) · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target · VC16 dest is active shareholder of source · VC17 refund ≤ net funded
 
-**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction project→person · SC5 settled immediately · SC6 project ▼ · SC7 shareholder ▲ · SC8 no invoice/movements · SC9 period assigned · SC10 payables/receivables net zero
+**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction project→person · SC5 settled immediately · SC6 project ▼ · SC7 shareholder ▲ · SC8 no invoice/movements · SC10 payables/receivables net zero
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no explicit txs · VR4 no adjustments (n/a) · VR5 reason required (view)
 

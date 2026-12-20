@@ -17,7 +17,7 @@
 | Field | Value | Defined in |
 |-------|-------|-----------|
 | Catalog model | `FinancialCategory` — `name`, `description`, `aspect` | |
-| Through model | `FinancialCategoriesEntitiesRelations` — `entity` FK (PROTECT, related `financial_categories_entities_relations`), `category` FK (PROTECT, related `entities_relations`), `max_limit` (Decimal(12,2), ≥ 0), `is_active` | |
+| Through model | `FinancialCategoriesEntitiesRelations` — `entity` FK (PROTECT, related `financial_categories_entities_relations`), `category` FK (PROTECT, related `entities_relations`), `max_limit` (Decimal(14, MONEY_PLACES) — four decimals, ≥ 0), `is_active` | |
 | M2M surface | `FinancialCategory.entity` / `Entity.categories` (through the relation model) | |
 | Uniqueness (live-only) | `unique_financial_category_name_live` (category name) · `unique_entity_category_relation_live` ((entity, category) pair) | |
 | Hard delete | category/relation rows are `BaseModel`; relations deactivated rather than deleted; auto hard-deleted (collected) with the owning entity (`Entity._delete_auto_relations` → `financial_categories_entities_relations`) | |
@@ -51,10 +51,10 @@
 
 | Concern | Consumer |
 |---------|----------|
-| `Operation.category` FK → `FinancialCategory` | `Operation` model (`app_operation`) |
-| Expense picks a category only when it is linked to the URL entity | operation create base (`has_category` → `FinancialCategory.objects.filter(entities_relations__entity=url_entity, …)`) |
-| Category required at model + validator layers | `Operation.clean()` (when `has_category`) + `OperationDataValidator` (`has_category` branch) |
-| Category recorded on an operation | Expense / adjustment create flows (see `docs/operations` op specs) |
+| `Operation.category` FK → `FinancialCategory` | `Operation` model (`app_operation`) — legacy (Expense v3 moved categories to `ExpenseLine.category`) |
+| Expense line categories come from the URL entity's linked (active) categories | `ExpenseLine.category` → `FinancialCategory.objects.filter(entities_relations__entity=url_entity, …)` (operation-level `has_category` is legacy) |
+| Category required per expense line | `ExpenseLineForm.category` (required) + `ExpenseLine.clean()`; the operation-level `has_category` branch is legacy |
+| Category recorded on an operation | per-line categories on the Expense create flow (see `op_8_expense.md` v3); adjustment create flows keep the operation-level category FK |
 
 ### 2.4 Tests
 
@@ -135,13 +135,13 @@ Category linking is part of the [Project & Setup Wizard](entity_3_project.md) co
 
 ### 5.5 Deletion policy
 
-No relation delete UI exists. The sanctioned removal is **deactivation** (`is_active=False` — bulk-unselect or the `remove` action); soft deletion of relations happens only through the entity's auto-delete path or the admin. Categories/relations have plain unique name (freed only by hard delete)s so reuse after hard delete is intended.
+No relation delete UI exists. The sanctioned removal is **deactivation** (`is_active=False` — bulk-unselect or the `remove` action); hard deletion of relations happens only through the code-path entity auto-delete (admin delete is banned). Categories/relations have plain unique names (freed only by hard delete), so reuse after hard delete is intended.
 
 ---
 
 ## 6. Consumers contract (cross-app)
 
-- `Operation.category` is a FK to `app_entity.FinancialCategory` (PROTECT). The generic operation create flow only offers categories **linked to the URL entity** (through the relation) when the proxy sets `has_category` (e.g. `ExpenseOperation`), and rejects an operation with no category when `has_category=True` (model `clean()` + `OperationDataValidator`).
+- `Operation.category` is a FK to `app_entity.FinancialCategory` (PROTECT) — a legacy field. Since Expense v3, the create flow offers the URL entity's linked (active) categories on each **expense line** (`ExpenseLine.category`, required per line); the operation-level `has_category` machinery (`Operation.clean()` + `OperationDataValidator`) is the pre-v3 branch and no longer applies to Expense.
 - Tests across `app_operation` and `app_adjustment` seed categories with `FinancialCategory.objects.get_or_create` and link them with `FinancialCategoriesEntitiesRelations.objects.get_or_create(entity=…, category=…, defaults={max_limit: …})` — exactly the shape the bulk-assign and wizard views must produce.
 - `seed` command creates the default category catalog.
 

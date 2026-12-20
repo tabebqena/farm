@@ -263,7 +263,7 @@ There is **no standalone pay action** for Cash Injection:
 
 **create — validation:** VC1 source=world · VC2 dest=person · VC3 source active · VC4 dest active · VC5 source fund active · VC6 target fund active · VC7 amount>0 · VC8 officer staff · VC9 officer active · VC12 balance exempt · VC13 tx entity-type · VC14 tx op-type · VC15 source≠target
 
-**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction world→person · SC5 settled immediately · SC6 person ▲ · SC7 world (virtual) ▼ · SC8 no invoice/movements · SC9 period assigned
+**create — effects:** SC1 issuance tx · SC2 payment tx · SC3 amounts equal · SC4 direction world→person · SC5 settled immediately · SC6 person ▲ · SC7 world (virtual) ▼ · SC8 no invoice/movements
 
 **reverse — validation:** VR1 not reversed · VR2 not a reversal · VR3 no explicit txs · VR4 no adjustments (n/a) · VR5 reason required (view)
 

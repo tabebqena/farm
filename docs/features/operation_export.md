@@ -46,7 +46,10 @@ Exports reuse the exact filtering code as the pages
   row passes at an average score of 0.6 or better, so typos still match.
   Similarity is scored in Python over the rows the other filters kept, so
   the list order stays newest-first.
-- Soft-deleted operations are never exported (`Operation.objects`).
+- There is no soft delete — `Operation.objects` sees every live row, including
+  reversed and reversal rows: they **are** exported with their status badges
+  (`Reversed` / `Reversal`), while their paid/remaining totals are excluded
+  (see the totals rules below).
 
 ## What the file records
 
@@ -82,8 +85,9 @@ reversal rows, matching the dashes shown in the list.
 ## Formats
 
 - **CSV** — `text/csv; charset=utf-8`, UTF-8 **BOM** and CRLF line endings so
-  Excel reads Arabic text correctly. Amounts are ungrouped decimals
-  (`1234.50`) so spreadsheets can calculate with them.
+  Excel reads Arabic text correctly. Amounts are fixed four decimals
+  (`1234.5000`) so an export never rounds a stored amount and spreadsheets can
+  calculate with them.
 - **PDF** — A4 landscape, generated server-side with
   [WeasyPrint](https://weasyprint.org/) from
   `app_operation/operation_export_pdf.html`. The table header repeats on every
@@ -131,7 +135,8 @@ The document contains, in order:
 8. **What this file cannot answer** — balance, individual payments, invoice
    contents, adjustments, out-of-filter history, counterparty details.
 
-Soft-deleted operations are never included. The Markdown export is
+There is no soft delete — reversed/reversal rows are included with their
+status badges (their paid/remaining figures are dashes). The Markdown export is
 entity-scoped: the global `/operations/` list keeps CSV/PDF only.
 
 ## Filenames, access and audit
