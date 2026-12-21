@@ -485,20 +485,27 @@ class TransactionReversalTests(TestCase):
             reversal.reverse(officer=self.officer)
 
     def test_reverse_with_custom_date(self):
-        """reverse() should respect custom date parameter"""
-        # The custom (past) date must be on/after both funds' entry floors.
-        past_start = timezone.make_aware(
-            datetime.combine(date.today() - timedelta(days=30), datetime.min.time())
-        )
-        for entity in (self.tx.source, self.tx.target):
-            entity.start_date = past_start
-            entity.save()
-        custom_date = timezone.now() - timedelta(days=5)
+        """reverse() should respect a later custom date parameter"""
+        custom_date = self.tx.date + timedelta(days=5)
         reversal = self.tx.reverse(officer=self.officer, date=custom_date)
 
         # Date should be within a second of our custom date
         delta = abs((reversal.date - custom_date).total_seconds())
         self.assertLess(delta, 1.0)
+
+    def test_reverse_before_original_date_is_rejected(self):
+        """A reversal cannot be dated before the transaction it reverses."""
+        original_date = self.tx.date
+        with self.assertRaises(ValidationError):
+            self.tx.reverse(
+                officer=self.officer,
+                date=original_date - timedelta(days=1),
+            )
+        self.assertFalse(self.tx.is_reversed)
+        self.assertEqual(
+            Transaction.objects.filter(reversal_of=self.tx).count(),
+            0,
+        )
 
     def test_reverse_with_reason(self):
         """reverse() should include reason in description"""

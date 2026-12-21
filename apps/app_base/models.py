@@ -865,6 +865,14 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
         """
         self._validate_can_be_reversed()
         date = date or timezone.now()
+        original_date = getattr(self, "date", None)
+        if original_date is not None:
+            from apps.app_base.dates import as_business_date
+
+            if as_business_date(date) < as_business_date(original_date):
+                raise ValidationError(
+                    _("The reversal date cannot be before the original date.")
+                )
         # Identify related transactions (payments/collections/transactions)
         all_txs = self.get_all_transactions()
         if self._requires_transaction_reversal(all_txs):
@@ -893,7 +901,11 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
                 type__in=self._reversable_transaction_types
             ).all():
                 if not tx.is_reversal and not tx.is_reversed:
-                    tx._reverse_from_document(officer=officer)
+                    tx._reverse_from_document(
+                        officer=officer,
+                        reason=reason or "",
+                        date=date,
+                    )
             kwargs = self._get_reverse_kwargs(
                 officer=officer,
                 date=date or timezone.now(),

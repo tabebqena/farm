@@ -16,6 +16,7 @@ from apps.app_inventory.tests.general import make_user
 from apps.app_operation.balances import balances_by_date
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_base.dates import as_business_date
+from apps.app_transaction.transaction_type import TransactionType
 from apps.app_operation.models.proxies import (
     CashInjectionOperation,
     CashWithdrawalOperation,
@@ -177,6 +178,61 @@ class BalancesByDateTest(TestCase):
 
         self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("100.0000"))
         self.assertEqual(balances[datetime.date.today()], Decimal("0.0000"))
+
+    def test_backdated_reversal_mirror_lands_on_reversal_date(self):
+        """A reversal's mirror transaction uses the reversal date, not today."""
+        original = self.injection("100.00", datetime.date(2024, 1, 1))
+        reversal_date = datetime.date(2024, 1, 10)
+
+        original.reverse(
+            officer=self.officer,
+            date=reversal_date,
+            reason="Backdated correction",
+        )
+
+        mirror = original.get_all_transactions().get(
+            type=TransactionType.CASH_INJECTION_PAYMENT,
+            reversal_of__isnull=False,
+        )
+        self.assertEqual(as_business_date(mirror.date), reversal_date)
+        self.assertIn("Backdated correction", mirror.description)
+
+        balances = balances_by_date(
+            self.person,
+            [
+                datetime.date(2024, 1, 1),
+                datetime.date(2024, 1, 5),
+                reversal_date,
+            ],
+        )
+
+        self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("100.0000"))
+        self.assertEqual(balances[datetime.date(2024, 1, 5)], Decimal("100.0000"))
+        self.assertEqual(balances[reversal_date], Decimal("0.0000"))
+
+    def test_reversal_cannot_precede_original_operation(self):
+        """An operation reversal cannot be dated before the original operation."""
+        from django.core.exceptions import ValidationError
+
+        original = self.injection("100.00", datetime.date(2024, 1, 10))
+        with self.assertRaises(ValidationError):
+            original.reverse(
+                officer=self.officer,
+                date=datetime.date(2024, 1, 9),
+                reason="Too early",
+            )
+        original.refresh_from_db()
+        self.assertFalse(original.is_reversed)
+        self.assertEqual(
+            original.get_all_transactions().filter(reversal_of__isnull=False).count(),
+            0,
+        )
+        self.assertEqual(
+            balances_by_date(self.person, [datetime.date(2024, 1, 10)])[
+                datetime.date(2024, 1, 10)
+            ],
+            Decimal("100.0000"),
+        )
 
     def test_empty_dates_returns_empty_dict(self):
         self.assertEqual(balances_by_date(self.person, []), {})

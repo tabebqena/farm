@@ -15,6 +15,33 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — Reversal dates drive end-of-day balances; reversals cannot predate originals (2.27.1)
+
+### Fixed
+- **Reversal mirror dates** (`apps/app_base/models.py`, `ReversableModel.reverse`):
+  document reversals now forward their reversal `date` and `reason` to mirror
+  transactions. Previously the mirror always used `timezone.now()`, so a
+  backdated reversal operation landed on today's transactions and miscalculated
+  the operation list's end-of-day balances for the reversal date and today.
+  List end-of-day balances remain full-ledger (`balance_at` semantics),
+  independent of the `show_reversed` checkbox.
+
+### Added
+- **No premature reversals**: `ReversableModel.reverse()` rejects a reversal
+  dated before its original record, and `Transaction._reverse_creating_mirror()`
+  rejects a mirror dated before its original transaction (`ValidationError`).
+  Same-day and later-date reversals remain allowed.
+
+### Tests
+- `BalancesByDateTest`: backdated reversal mirror lands on the reversal date,
+  preserves pre-reversal days, and rejects a reversal before the original.
+- `OperationListViewTest`: end-of-day balances with reversed/reversal rows are
+  identical with and without `show_reversed=1`.
+- `TransactionReversalTests`: custom-date reversal and pre-original-date
+  rejection.
+
+---
+
 ## 2026-12-22 — Lazy balance-history modal on the entity operation list (2.27.0)
 
 ### Added

@@ -739,6 +739,51 @@ class OperationListViewTest(TestCase):
         self.assertContains(response, "balance-after-value", count=2)
         self.assertNotContains(response, "Balance after:")
 
+    def test_day_balance_with_reversed_and_reversal_rows(self):
+        """End-of-day balances stay full-ledger whether void rows are shown."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import CashInjectionOperation
+
+        world = Entity.create(EntityType.WORLD)
+        jan1 = datetime.date(2024, 1, 1)
+        jan10 = datetime.date(2024, 1, 10)
+
+        def inject(amount, day):
+            return CashInjectionOperation.objects.create(
+                source=world,
+                destination=self.person,
+                officer=self.officer,
+                operation_type=OperationType.CASH_INJECTION,
+                amount=Decimal(amount),
+                date=day,
+            )
+
+        inject("100.00", jan1)
+        reversed_op = inject("50.00", jan1)
+        inject("25.00", jan10)
+        reversed_op.reverse(officer=self.officer, date=jan10)
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+
+        def balances_for(query):
+            response = self.client.get(url, query)
+            self.assertEqual(response.status_code, 200)
+            return {
+                as_business_date(item["operation"].date): item["day_balance"]
+                for item in response.context["operations"]
+                if item.get("day_balance") is not None
+            }
+
+        expected = {
+            jan1: Decimal("150.0000"),
+            jan10: Decimal("125.0000"),
+        }
+        self.assertEqual(balances_for({}), expected)
+        self.assertEqual(balances_for({"show_reversed": "1"}), expected)
+
     def test_operation_list_ignores_invalid_date_filter(self):
         """An unparseable date is ignored instead of raising an error."""
         import datetime

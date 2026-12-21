@@ -418,6 +418,13 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
                 datetime.datetime.combine(resolved_date, datetime.time.min)
             )
 
+        from apps.app_base.dates import as_business_date
+
+        if as_business_date(resolved_date) < as_business_date(self.date):
+            raise ValidationError(
+                _("A reversal cannot be dated before the original transaction.")
+            )
+
         logger.debug("Creating mirror-image transaction")
         reversal = Transaction(
             date=resolved_date,
