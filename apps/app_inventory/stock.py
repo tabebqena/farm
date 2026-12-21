@@ -505,9 +505,9 @@ def pending_items(entity=None, as_of=None):
     issued_qty = Case(
         When(
             operation__operation_type__in=_INBOUND_TYPES,
-            then=F("effective_quantity"),
+            then=F("annotated_effective_quantity"),
         ),
-        default=-F("effective_quantity"),
+        default=-F("annotated_effective_quantity"),
         output_field=qty_field,
     )
 
@@ -523,7 +523,7 @@ def pending_items(entity=None, as_of=None):
 
     qs = (
         qs.annotate(has_addition=has_addition)
-        .annotate(effective_quantity=effective_quantity)
+        .annotate(annotated_effective_quantity=effective_quantity)
         .annotate(
             issued_qty=issued_qty,
             moved_qty=Coalesce(
@@ -543,7 +543,7 @@ def pending_items(entity=None, as_of=None):
         {
             "id": item.pk,
             "quantity": item.quantity,
-            "adjusted_quantity": item.effective_quantity,
+            "adjusted_quantity": item.annotated_effective_quantity,
             "issued_qty": item.issued_qty,
             "moved_qty": item.moved_qty,
             "pending_qty": item.pending_qty,

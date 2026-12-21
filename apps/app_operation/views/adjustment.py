@@ -9,7 +9,6 @@ import re
 
 from django import forms
 from django.contrib import messages
-from django.db import transaction as db_transaction
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -22,6 +21,7 @@ from apps.app_adjustment.models import (
     AdjustmentType,
     InvoiceItemAdjustment,
 )
+from apps.app_adjustment.services import apply_line_changes
 from apps.app_inventory.stock import active_lines_for_item
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.money import quantize_quantity
@@ -392,17 +392,35 @@ class RecordItemAdjustmentView(View):
         date, reason, changed_items_data, new_items_data = validation
 
         try:
-            with db_transaction.atomic():
-                # One row (and one accounting Adjustment) per changed/added
-                # item lives on the model; the view only parses the request.
-                rows = InvoiceItemAdjustment.apply_changes(
-                    operation=operation,
-                    changed_items_data=changed_items_data,
-                    new_items_data=new_items_data,
-                    reason=reason,
-                    date=date,
-                    officer=request.user,
-                )
+            # One row (and one accounting Adjustment) per changed/added item
+            # lives on the model; the view only parses the request and feeds
+            # the uniform line-change service.
+            changes = [
+                {
+                    "action": "edit",
+                    "line": changed["item"],
+                    "new_quantity": changed.get("new_quantity"),
+                    "new_unit_price": changed.get("new_unit_price"),
+                }
+                for changed in changed_items_data
+            ]
+            changes.extend(
+                {
+                    "action": "add",
+                    "product_template": added.get("product_template"),
+                    "description": added.get("description"),
+                    "new_quantity": added.get("new_quantity"),
+                    "new_unit_price": added.get("new_unit_price"),
+                }
+                for added in new_items_data
+            )
+            rows = apply_line_changes(
+                operation,
+                changes,
+                reason=reason,
+                date=date,
+                officer=request.user,
+            )
 
             messages.success(
                 request,
@@ -488,8 +506,7 @@ class ReverseAdjustmentView(View):
                     _(
                         "Adjustment and its linked line adjustment reversed successfully."
                     )
-                    if getattr(obj, "item_adjustment", None) is not None
-                    or getattr(obj, "expense_line_adjustment", None) is not None
+                    if obj.line_adjustment is not None
                     else _("Adjustment reversed successfully.")
                 ),
                 error_message=lambda error: _("Reversal failed: {}").format(str(error)),

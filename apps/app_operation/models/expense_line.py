@@ -11,18 +11,24 @@ from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
+from apps.app_base.line_contract import OperationLineMixin
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
-from apps.app_base.models import BaseModel
+from apps.app_base.models import BaseModel, NumberCounter
 from apps.app_base.money import MONEY_PLACES
 
 
-class ExpenseLine(ImmutableMixin, AmountCleanMixin, BaseModel):
+class ExpenseLine(
+    OperationLineMixin, ImmutableMixin, AmountCleanMixin, BaseModel
+):
     """A single line of an expense operation."""
 
     # `operation` and `amount` are immutable: the operation amount equals the
     # sum of its lines and is itself immutable, so neither can change later.
     _immutable_fields = {"operation": {}, "amount": {}}
     _amount_name = "amount"
+    _batch_counter_kind = NumberCounter.Kind.EXPENSE_LINE_BATCH
+    _adjustment_relation = "line_adjustments"
+    is_category_line = True
 
     operation = models.ForeignKey(
         "app_operation.Operation",
@@ -59,69 +65,34 @@ class ExpenseLine(ImmutableMixin, AmountCleanMixin, BaseModel):
         help_text=_("AUTO when written with the operation, MANUAL for later actions."),
     )
 
-    @classmethod
-    def _live_next_batch_number(cls, operation) -> int:
-        from django.db.models import Max
-
-        highest = cls.objects.filter(operation=operation).aggregate(
-            value=Max("batch_number")
-        )["value"]
-        return (highest or 0) + 1
-
-    @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Peek the next free batch number for *operation* (never consumes)."""
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        return counters.peek_number(
-            counters.operation_scope_ct(),
-            operation.pk,
-            0,
-            NumberCounter.Kind.EXPENSE_LINE_BATCH,
-            live_next=cls._live_next_batch_number(operation),
-        )
-
-    def _prepare_batch_number(self) -> None:
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        if self.operation_id is None:
-            return
-        if self.batch_number is None:
-            if self._state.adding:
-                self.batch_number = counters.allocate_number(
-                    counters.operation_scope_ct(),
-                    self.operation_id,
-                    0,
-                    NumberCounter.Kind.EXPENSE_LINE_BATCH,
-                    live_next=type(self)._live_next_batch_number(self.operation),
-                )
-        else:
-            counters.sync_number(
-                counters.operation_scope_ct(),
-                self.operation_id,
-                0,
-                NumberCounter.Kind.EXPENSE_LINE_BATCH,
-                self.batch_number,
-            )
-
-    def full_clean(
-        self, exclude=None, validate_unique=True, validate_constraints=True
-    ):
-        """Default the origin before validating (batch allocates at save)."""
-        if not self.origin:
-            self.origin = Origin.MANUAL
-        super().full_clean(
-            exclude=exclude,
-            validate_unique=validate_unique,
-            validate_constraints=validate_constraints,
-        )
-
     class Meta:
         verbose_name = _("Expense Line")
         verbose_name_plural = _("Expense Lines")
         ordering = ["id"]
+
+    # ------------------------------------------------------------------
+    # Common operation-line read contract
+    # ------------------------------------------------------------------
+
+    @property
+    def quantity(self):
+        """Expense lines have a single unit (the amount is the unit price)."""
+        return Decimal("1.00")
+
+    @property
+    def unit_price(self):
+        """The expense line amount is its unit price (quantity is always 1)."""
+        return self.amount
+
+    @property
+    def effective_quantity(self):
+        """1 while the line is active, 0 once its effective amount is zero."""
+        return Decimal("0.00") if self.effective_amount == 0 else Decimal("1.00")
+
+    @property
+    def effective_unit_price(self):
+        """Effective unit price equals the effective line amount (quantity 1)."""
+        return self.effective_amount
 
     def clean(self):
         """Run the amount positivity check only when an amount is present.

@@ -15,6 +15,46 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Shared operation-line contract & uniform line-adjustment service (2.24.0)
+
+### Added
+- **Shared operation-line contract** (`apps/app_base/line_contract.py`):
+  `OperationLineMixin` gives `InvoiceItem` and `ExpenseLine` the same read
+  interface — `quantity`, `unit_price`, `total_price`, `effective_quantity`,
+  `effective_unit_price`, `effective_amount`, `has_adjustments`,
+  `adjustment_rows()`, and `is_product_line` / `is_category_line`. Expense
+  lines represent their amount as `quantity=1` and `unit_price=amount`.
+- **Shared batch-number lifecycle** (`BatchNumberMixin`) for invoice items,
+  expense lines and both line-adjustment documents; existing
+  `NumberCounter.Kind` scopes are unchanged, so numbering is preserved.
+- **Shared line-adjustment lifecycle** (`LineAdjustmentMixin`) for
+  `InvoiceItemAdjustment` and `ExpenseLineAdjustment`: one implementation of
+  batch allocation, `finalize()` → linked `Adjustment`, latest-active
+  reversal guard, reversal delegation and atomic reversal, with kind-specific
+  hooks for purchase cost sync and moved-stock quantity guards.
+- **Uniform line-change service** (`apps/app_adjustment/services.py`):
+  `apply_line_changes(operation, changes, ...)` accepts one change shape
+  (`add` / `edit` / `remove`) for Purchase, Sale and Expense operations and
+  dispatches to the matching line-adjustment document. Adjustment views and
+  expense-line views now call this service.
+
+### Changed
+- `Adjustment` exposes `line_adjustment` (resolving either linked item or
+  expense-line adjustment) and delegates reversal through it uniformly.
+- Generic readers (`invoice_items` list totals, sold-animal profitability and
+  purchase-by-nature reporting) use the common `effective_amount` /
+  `effective_unit_price` contract.
+- Existing `InvoiceItemAdjustment` / `ExpenseLineAdjustment` classmethods
+  (`apply_changes`, `create_from_item_changes`, `add_line`, `edit_amount`,
+  `remove_line`) remain as backward-compatible entry points.
+
+### Unchanged
+- No schema migration: `InvoiceItem` and `ExpenseLine` remain separate tables;
+  product inventory behavior, related names, URLs and existing adjustment
+  records are untouched.
+
+---
+
 ## 2026-12-21 — Movement-date-aware effective quantity validation (2.23.2)
 
 ### Fixed

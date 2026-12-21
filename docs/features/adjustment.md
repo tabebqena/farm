@@ -4,6 +4,34 @@
 
 ---
 
+## Shared line & adjustment contract
+
+`InvoiceItem` (product-backed lines) and `ExpenseLine` (category-backed lines)
+remain separate concrete tables, but share one behavioral layer in
+`apps/app_base/line_contract.py`:
+
+- **Line read contract** (`OperationLineMixin`) — both line kinds expose
+  `quantity`, `unit_price`, `total_price`, `effective_quantity`,
+  `effective_unit_price`, `effective_amount`, `has_adjustments`,
+  `adjustment_rows()`, and `is_product_line` / `is_category_line`. Expense
+  lines express their single amount as `quantity=1` and `unit_price=amount`;
+  a removed expense line has effective quantity `0`.
+- **Batch numbering** (`BatchNumberMixin`) — `InvoiceItem`, `ExpenseLine`,
+  `InvoiceItemAdjustment` and `ExpenseLineAdjustment` share one implementation
+  of peek/allocate/sync, keeping their existing `NumberCounter.Kind` scopes.
+- **Line-adjustment lifecycle** (`LineAdjustmentMixin`) — both adjustment
+  documents share batch allocation, `finalize()` (creating the linked accounting
+  `Adjustment`), the "latest active row for this line" reversal guard, and
+  atomic reversal. Kind-specific hooks keep product-only behavior (purchase
+  cost sync, moved-quantity guard, template validation) on the invoice path and
+  category validation on the expense path.
+- **Uniform service** (`apps/app_adjustment/services.py::apply_line_changes`) —
+  callers submit one uniform change shape (`add` / `edit` / `remove`) for
+  Purchase, Sale or Expense operations; the service dispatches to the matching
+  line-adjustment document. Existing adjustment classmethods remain available.
+
+---
+
 ## AdjustmentType
 
 Adjustments are typed and the type implicitly determines the effect (INCREASE or DECREASE):
@@ -93,7 +121,8 @@ row links 1:1 to an accounting `Adjustment` (`related_name="item_adjustment"`).
 
 ## Expense line adjustments
 
-`ExpenseLineAdjustment` is the expense counterpart of `InvoiceItemAdjustment`: one
+`ExpenseLineAdjustment` is the expense counterpart of `InvoiceItemAdjustment`
+(sharing `LineAdjustmentMixin` and the uniform `apply_line_changes` service): one
 row records exactly one line change (`ADDED`, `EDITED`, `REMOVED`) on an
 `ExpenseLine` and links 1:1 to an accounting `Adjustment`
 (`related_name="expense_line_adjustment"`) that carries the signed delta into

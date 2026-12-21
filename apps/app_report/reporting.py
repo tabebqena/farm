@@ -484,7 +484,7 @@ def _sold_animal_rows(entity, start=None, end=None):
     rows = []
     for line in lines:
         item = line.invoice_item
-        unit_revenue = item.adjusted_unit_price if item is not None else Decimal("0.00")
+        unit_revenue = item.effective_unit_price if item is not None else Decimal("0.00")
         revenue = unit_revenue * line.quantity
         cost = line.product.unit_price * line.quantity
         rows.append(
@@ -829,7 +829,7 @@ def _purchases_by_nature(entity, start, end):
                 "value": Decimal("0.00"),
             },
         )
-        row["value"] += _money(item.adjusted_total_price)
+        row["value"] += _money(item.effective_amount)
     return [grouped[nature] for nature in sorted(grouped)]
 
 

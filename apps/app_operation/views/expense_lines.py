@@ -11,7 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 
-from apps.app_adjustment.models import ExpenseLineAdjustment
+from apps.app_adjustment.services import apply_line_changes
 from apps.app_operation.forms import (
     ExpenseLineAddForm,
     ExpenseLineEditAmountForm,
@@ -87,11 +87,16 @@ class ExpenseLineAddView(_ExpenseLineChangeBaseView):
             messages.error(request, _("Please correct the errors below."))
             return self._render(request, operation, form, "add")
         try:
-            ExpenseLineAdjustment.add_line(
+            apply_line_changes(
                 operation,
-                description=form.cleaned_data["description"],
-                category=form.cleaned_data["category"],
-                amount=form.cleaned_data["amount"],
+                [
+                    {
+                        "action": "add",
+                        "description": form.cleaned_data["description"],
+                        "category": form.cleaned_data["category"],
+                        "amount": form.cleaned_data["amount"],
+                    }
+                ],
                 officer=request.user,
                 reason=form.cleaned_data.get("reason", ""),
                 date=form.cleaned_data["date"],
@@ -130,10 +135,15 @@ class ExpenseLineEditView(_ExpenseLineChangeBaseView):
             messages.error(request, _("Please correct the errors below."))
             return self._render(request, operation, form, "edit", line)
         try:
-            ExpenseLineAdjustment.edit_amount(
+            apply_line_changes(
                 operation,
-                line,
-                form.cleaned_data["amount"],
+                [
+                    {
+                        "action": "edit",
+                        "line": line,
+                        "amount": form.cleaned_data["amount"],
+                    }
+                ],
                 officer=request.user,
                 reason=form.cleaned_data.get("reason", ""),
                 date=form.cleaned_data["date"],
@@ -172,9 +182,9 @@ class ExpenseLineRemoveView(_ExpenseLineChangeBaseView):
             messages.error(request, _("Please correct the errors below."))
             return self._render(request, operation, form, "remove", line)
         try:
-            ExpenseLineAdjustment.remove_line(
+            apply_line_changes(
                 operation,
-                line,
+                [{"action": "remove", "line": line}],
                 officer=request.user,
                 reason=form.cleaned_data.get("reason", ""),
                 date=form.cleaned_data["date"],

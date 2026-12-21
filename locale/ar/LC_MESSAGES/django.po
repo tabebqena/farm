@@ -9866,3 +9866,18 @@ msgstr "— اختر منتجًا —"
 
 msgid "Unit price must be positive."
 msgstr "يجب أن يكون سعر الوحدة موجبًا."
+
+msgid "Cannot reverse an un-finalized line adjustment."
+msgstr "لا يمكن عكس تسوية بند غير مكتملة."
+
+msgid "Line adjustments are only allowed on Purchase, Sale, or Expense operations."
+msgstr "تسويات البنود مسموحة فقط على عمليات الشراء أو البيع أو المصروف."
+
+msgid "This is not the latest adjustment for this line. Reverse the later adjustments for this line first."
+msgstr "هذه ليست أحدث تسوية لهذا البند. اعكس التسويات اللاحقة لهذا البند أولاً."
+
+msgid "This line adjustment has already been finalized."
+msgstr "تم إنهاء تسوية البند هذه بالفعل."
+
+msgid "Unknown line change action: %(action)s."
+msgstr "إجراء تغيير بند غير معروف: %(action)s."

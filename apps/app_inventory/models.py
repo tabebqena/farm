@@ -18,9 +18,10 @@ from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
+from apps.app_base.line_contract import OperationLineMixin
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
-from apps.app_base.models import BaseModel
+from apps.app_base.models import BaseModel, NumberCounter
 from apps.app_base.money import MONEY_PLACES, QUANTITY_PLACES, quantize_quantity
 from apps.app_base.reversal import active_records_q
 from apps.app_operation.models.operation_type import OperationType
@@ -359,7 +360,7 @@ class ProductTemplate(BaseModel):
         ]
 
 
-class InvoiceItem(AmountCleanMixin, BaseModel):
+class InvoiceItem(OperationLineMixin, AmountCleanMixin, BaseModel):
     """A priced line on an operation's invoice (purchase or sale).
 
     References the operation, the product template and the ordered quantity /
@@ -368,6 +369,9 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
     """
 
     _amount_name = "quantity"
+    _batch_counter_kind = NumberCounter.Kind.INVOICE_ITEM_BATCH
+    _adjustment_relation = "item_adjustments"
+    is_product_line = True
 
     operation = models.ForeignKey(
         "app_operation.Operation",
@@ -414,70 +418,6 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         editable=False,
         help_text=_("AUTO when written with the operation, MANUAL for later actions."),
     )
-
-    @classmethod
-    def _live_next_batch_number(cls, operation) -> int:
-        from django.db.models import Max
-
-        highest = cls.objects.filter(operation=operation).aggregate(
-            value=Max("batch_number")
-        )["value"]
-        return (highest or 0) + 1
-
-    @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Peek the next free batch number for *operation* (never consumes).
-
-        The persistent counter advances only at save time, so a deleted
-        item's batch number is never reused. Allocation happens in
-        :meth:`_prepare_batch_number`.
-        """
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        return counters.peek_number(
-            counters.operation_scope_ct(),
-            operation.pk,
-            0,
-            NumberCounter.Kind.INVOICE_ITEM_BATCH,
-            live_next=cls._live_next_batch_number(operation),
-        )
-
-    def _prepare_batch_number(self) -> None:
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        if self.operation_id is None:
-            return
-        if self.batch_number is None:
-            if self._state.adding:
-                self.batch_number = counters.allocate_number(
-                    counters.operation_scope_ct(),
-                    self.operation_id,
-                    0,
-                    NumberCounter.Kind.INVOICE_ITEM_BATCH,
-                    live_next=type(self)._live_next_batch_number(self.operation),
-                )
-        else:
-            counters.sync_number(
-                counters.operation_scope_ct(),
-                self.operation_id,
-                0,
-                NumberCounter.Kind.INVOICE_ITEM_BATCH,
-                self.batch_number,
-            )
-
-    def full_clean(
-        self, exclude=None, validate_unique=True, validate_constraints=True
-    ):
-        """Default the origin before validating (batch allocates at save)."""
-        if not self.origin:
-            self.origin = Origin.MANUAL
-        super().full_clean(
-            exclude=exclude,
-            validate_unique=validate_unique,
-            validate_constraints=validate_constraints,
-        )
 
     @property
     def total_price(self):
@@ -564,6 +504,21 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         return self.adjusted_quantity * self.adjusted_unit_price
 
     @property
+    def effective_quantity(self) -> Decimal:
+        """Common line-contract alias for :attr:`adjusted_quantity`."""
+        return self.adjusted_quantity
+
+    @property
+    def effective_unit_price(self) -> Decimal:
+        """Common line-contract alias for :attr:`adjusted_unit_price`."""
+        return self.adjusted_unit_price
+
+    @property
+    def effective_amount(self) -> Decimal:
+        """Common line-contract alias for :attr:`adjusted_total_price`."""
+        return self.adjusted_total_price
+
+    @property
     def adjustment_quantity_delta(self) -> Decimal:
         """Net change from original quantity to effective adjusted quantity."""
         return self.adjusted_quantity - self.quantity
@@ -572,13 +527,6 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
     def adjustment_value_delta(self) -> Decimal:
         """Net change from original total to effective adjusted total."""
         return self.adjusted_total_price - self.total_price
-
-    @property
-    def has_adjustments(self) -> bool:
-        """Whether any active (non-reversed, non-mirror) item adjustments exist."""
-        return self.item_adjustments.filter(
-            reversed_by__isnull=True, reversal_of__isnull=True
-        ).exists()
 
     def clean_unit_price(self):
         """Reject negative unit prices."""

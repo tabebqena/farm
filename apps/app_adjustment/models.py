@@ -20,6 +20,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
+from apps.app_base.line_contract import LineAdjustmentMixin
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import (
     AmountCleanMixin,
@@ -27,10 +28,9 @@ from apps.app_base.mixins import (
     LinkedIssuanceTransactionMixin,
     OfficerMixin,
 )
-from apps.app_base.models import BaseModel, ReversableModel
+from apps.app_base.models import BaseModel, NumberCounter, ReversableModel
 from apps.app_base.money import (
     MONEY_PLACES,
-    MONEY_QUANTUM,
     QUANTITY_PLACES,
     quantize_money,
     quantize_quantity,
@@ -382,38 +382,35 @@ class Adjustment(
         """The adjustment transaction reverses implicitly."""
         return [self._issuance_transaction_type]  # type: ignore
 
+    @property
+    def line_adjustment(self):
+        """The linked line-adjustment document (item or expense), if any."""
+        return getattr(self, "item_adjustment", None) or getattr(
+            self, "expense_line_adjustment", None
+        )
+
     def reverse(
         self,
         officer,
         date=None,
         reason=None,
-        _from_item_adjustment=False,
-        _from_expense_line_adjustment=False,
+        _from_line_adjustment=False,
     ):
         """
-        Delegate reversal to the parent InvoiceItemAdjustment or
-        ExpenseLineAdjustment if one exists, ensuring the line-level record
-        is reversed together with the accounting side.
+        Delegate reversal to the linked line-adjustment document if one
+        exists, ensuring the line-level record is reversed together with the
+        accounting side.
 
-        The ``_from_*`` flags prevent infinite recursion when the linked
-        line-adjustment document calls this method internally.
+        The ``_from_line_adjustment`` flag prevents infinite recursion when the
+        linked line-adjustment document calls this method internally.
         """
-        item_adj = getattr(self, "item_adjustment", None)
+        line_adj = self.line_adjustment
         if (
-            item_adj is not None
-            and not item_adj.is_reversed
-            and not _from_item_adjustment
+            line_adj is not None
+            and not line_adj.is_reversed
+            and not _from_line_adjustment
         ):
-            return item_adj.reverse(
-                officer=officer, date=date or self.date, reason=reason or ""
-            )
-        expense_line_adj = getattr(self, "expense_line_adjustment", None)
-        if (
-            expense_line_adj is not None
-            and not expense_line_adj.is_reversed
-            and not _from_expense_line_adjustment
-        ):
-            return expense_line_adj.reverse(
+            return line_adj.reverse(
                 officer=officer, date=date or self.date, reason=reason or ""
             )
         return super().reverse(officer=officer, date=date, reason=reason)
@@ -429,6 +426,7 @@ class Adjustment(
 
 
 class InvoiceItemAdjustment(
+    LineAdjustmentMixin,
     ImmutableMixin,
     OfficerMixin,
     ReversableModel,
@@ -443,6 +441,29 @@ class InvoiceItemAdjustment(
     :class:`Adjustment`, share one ``batch_number``, and are applied atomically
     by :meth:`apply_changes`.
     """
+
+    _line_fk_field = "invoice_item"
+    _batch_counter_kind = NumberCounter.Kind.ADJUSTMENT_BATCH
+    _adjustment_type_map = {
+        OperationType.PURCHASE: (
+            AdjustmentType.PURCHASE_ITEM_CORRECTION_INCREASE,
+            AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE,
+        ),
+        OperationType.SALE: (
+            AdjustmentType.SALE_ITEM_CORRECTION_INCREASE,
+            AdjustmentType.SALE_ITEM_CORRECTION_DECREASE,
+        ),
+    }
+    _already_finalized_message = _(
+        "This item adjustment has already been finalized."
+    )
+    _unfinalized_reverse_message = _(
+        "Cannot reverse an un-finalized item adjustment."
+    )
+    _not_latest_message = _(
+        "This is not the latest adjustment for this item. "
+        "Reverse the later adjustments for this item first."
+    )
 
     _immutable_fields = {
         "operation": {},
@@ -528,64 +549,9 @@ class InvoiceItemAdjustment(
         help_text=_("AUTO when written with the operation, MANUAL for later actions."),
     )
 
-    @classmethod
-    def _live_next_batch_number(cls, operation) -> int:
-        from django.db.models import Max
-
-        highest = cls.objects.filter(operation=operation).aggregate(
-            value=Max("batch_number")
-        )["value"]
-        return (highest or 0) + 1
-
-    @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Peek the next free batch number for *operation* (never consumes)."""
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        return counters.peek_number(
-            counters.operation_scope_ct(),
-            operation.pk,
-            0,
-            NumberCounter.Kind.ADJUSTMENT_BATCH,
-            live_next=cls._live_next_batch_number(operation),
-        )
-
-    def _prepare_batch_number(self) -> None:
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        if self.operation_id is None:
-            return
-        if self.batch_number is None:
-            if self._state.adding:
-                self.batch_number = counters.allocate_number(
-                    counters.operation_scope_ct(),
-                    self.operation_id,
-                    0,
-                    NumberCounter.Kind.ADJUSTMENT_BATCH,
-                    live_next=type(self)._live_next_batch_number(self.operation),
-                )
-        else:
-            counters.sync_number(
-                counters.operation_scope_ct(),
-                self.operation_id,
-                0,
-                NumberCounter.Kind.ADJUSTMENT_BATCH,
-                self.batch_number,
-            )
-
-    def full_clean(
-        self, exclude=None, validate_unique=True, validate_constraints=True
-    ):
-        """Default the origin before validating (batch allocates at save)."""
-        if not self.origin:
-            self.origin = Origin.MANUAL
-        super().full_clean(
-            exclude=exclude,
-            validate_unique=validate_unique,
-            validate_constraints=validate_constraints,
-        )
+    def _line_delta(self):
+        """Signed value delta of this item correction."""
+        return self.value_delta
 
     def clean(self):
         """Require a PURCHASE/SALE operation, matching item type and valid change."""
@@ -789,58 +755,13 @@ class InvoiceItemAdjustment(
             return Decimal("0")
         return self.invoice_item.unit_price
 
-    def finalize(self):
-        """Create the linked accounting :class:`Adjustment` for this row."""
-        logger.debug(
-            f"InvoiceItemAdjustment.finalize() called | item_adjustment_pk={self.pk} | "
-            f"type={self.type} | operation_pk={self.operation.pk}"
-        )
-        if self.adjustment_id is not None:
-            logger.error(
-                f"Item adjustment already finalized | item_adjustment_pk={self.pk} | "
-                f"adjustment_pk={self.adjustment_id}"
-            )
-            raise ValidationError(_("This item adjustment has already been finalized."))
-
-        total_delta = self.value_delta
-        logger.debug(
-            f"Delta computed | item_adjustment_pk={self.pk} | total_delta={float(total_delta)}"
-        )
-        if total_delta == 0:
-            logger.error(f"Net adjustment is zero | item_adjustment_pk={self.pk}")
-            raise ValidationError(_("Net adjustment is zero — nothing to record."))
-
-        is_increase = total_delta > 0
-        if self.operation.operation_type == OperationType.PURCHASE:
-            adj_type = (
-                AdjustmentType.PURCHASE_ITEM_CORRECTION_INCREASE
-                if is_increase
-                else AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE
-            )
-        else:
-            adj_type = (
-                AdjustmentType.SALE_ITEM_CORRECTION_INCREASE
-                if is_increase
-                else AdjustmentType.SALE_ITEM_CORRECTION_DECREASE
-            )
-
-        adj = Adjustment(
-            operation=self.operation,
-            type=adj_type,
-            amount=abs(total_delta).quantize(MONEY_QUANTUM),
-            reason=self.reason,
-            date=self.date,
-            officer=self.officer,
-        )
-        adj.full_clean()
-        adj.save()  # creates issuance transaction via LinkedIssuanceTransactionMixin
-        self.adjustment = adj
-        self.save(update_fields=["adjustment"])
+    def _after_finalize(self):
+        """Push a purchase item's effective price onto linked products."""
         self._sync_purchase_product_cost()
-        logger.debug(
-            f"InvoiceItemAdjustment finalized | item_adjustment_pk={self.pk} | "
-            f"adjustment_pk={adj.pk}"
-        )
+
+    def _after_reverse(self):
+        """Restore the previous purchase price on linked products."""
+        self._sync_purchase_product_cost()
 
     def _sync_purchase_product_cost(self):
         """Push a PURCHASE item's effective unit price onto its linked products.
@@ -990,26 +911,6 @@ class InvoiceItemAdjustment(
             officer=officer,
         )
 
-    def _reverse_adjustment(self):
-        """Reversal mirrors have no accounting Adjustment of their own."""
-        return None
-
-    def _validate_no_later_active_for_item(self):
-        """Only the newest active adjustment for an item may be reversed."""
-        later_exists = type(self).objects.filter(
-            invoice_item_id=self.invoice_item_id,
-            pk__gt=self.pk,
-            reversed_by__isnull=True,
-            reversal_of__isnull=True,
-        ).exists()
-        if later_exists:
-            raise ValidationError(
-                _(
-                    "This is not the latest adjustment for this item. "
-                    "Reverse the later adjustments for this item first."
-                )
-            )
-
     def _validate_reversal_quantity_guard(self):
         """Block reversal when the resulting effective quantity is below moved.
 
@@ -1066,33 +967,6 @@ class InvoiceItemAdjustment(
                 }
             )
 
-    def reverse(self, officer, date=None, reason=""):
-        """Reverse the linked accounting adjustment then this row."""
-        logger.debug(
-            f"InvoiceItemAdjustment.reverse() called | item_adjustment_pk={self.pk} | "
-            f"adjustment_pk={self.adjustment_id} | officer={officer}"
-        )
-        if self.adjustment_id is None:
-            logger.error(
-                f"Cannot reverse un-finalized item adjustment | item_adjustment_pk={self.pk}"
-            )
-            raise ValidationError(_("Cannot reverse an un-finalized item adjustment."))
-        if not self.is_reversal and not self.is_reversed:
-            self._validate_no_later_active_for_item()
-            self._validate_reversal_quantity_guard()
-        date = date or timezone.now().date()
-        with db_transaction.atomic():
-            self.adjustment.reverse(
-                officer=officer,
-                date=date,
-                reason=reason or "",
-                _from_item_adjustment=True,
-            )
-            result = super().reverse(officer=officer, date=date, reason=reason)
-            self._sync_purchase_product_cost()
-            logger.debug("InvoiceItemAdjustment reversed successfully")
-            return result
-
     def __str__(self):
         return f"Invoice item adjustment #{self.pk} ({self.type})"
 
@@ -1115,6 +989,7 @@ class ExpenseLineAdjustmentKind(models.TextChoices):
 
 
 class ExpenseLineAdjustment(
+    LineAdjustmentMixin,
     ImmutableMixin,
     OfficerMixin,
     ReversableModel,
@@ -1134,6 +1009,25 @@ class ExpenseLineAdjustment(
     their own row and linked :class:`Adjustment`, share one ``batch_number``,
     and are applied atomically by :meth:`apply_changes`.
     """
+
+    _line_fk_field = "expense_line"
+    _batch_counter_kind = NumberCounter.Kind.ADJUSTMENT_BATCH
+    _adjustment_type_map = {
+        OperationType.EXPENSE: (
+            AdjustmentType.EXPENSE_ITEM_CORRECTION_INCREASE,
+            AdjustmentType.EXPENSE_ITEM_CORRECTION_DECREASE,
+        ),
+    }
+    _already_finalized_message = _(
+        "This expense line adjustment has already been finalized."
+    )
+    _unfinalized_reverse_message = _(
+        "Cannot reverse an un-finalized expense line adjustment."
+    )
+    _not_latest_message = _(
+        "This is not the latest adjustment for this expense line. "
+        "Reverse the later adjustments for this expense line first."
+    )
 
     _immutable_fields = {
         "operation": {},
@@ -1208,64 +1102,9 @@ class ExpenseLineAdjustment(
         help_text=_("AUTO when written with the operation, MANUAL for later actions."),
     )
 
-    @classmethod
-    def _live_next_batch_number(cls, operation) -> int:
-        from django.db.models import Max
-
-        highest = cls.objects.filter(operation=operation).aggregate(
-            value=Max("batch_number")
-        )["value"]
-        return (highest or 0) + 1
-
-    @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Peek the next free batch number for *operation* (never consumes)."""
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        return counters.peek_number(
-            counters.operation_scope_ct(),
-            operation.pk,
-            0,
-            NumberCounter.Kind.ADJUSTMENT_BATCH,
-            live_next=cls._live_next_batch_number(operation),
-        )
-
-    def _prepare_batch_number(self) -> None:
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        if self.operation_id is None:
-            return
-        if self.batch_number is None:
-            if self._state.adding:
-                self.batch_number = counters.allocate_number(
-                    counters.operation_scope_ct(),
-                    self.operation_id,
-                    0,
-                    NumberCounter.Kind.ADJUSTMENT_BATCH,
-                    live_next=type(self)._live_next_batch_number(self.operation),
-                )
-        else:
-            counters.sync_number(
-                counters.operation_scope_ct(),
-                self.operation_id,
-                0,
-                NumberCounter.Kind.ADJUSTMENT_BATCH,
-                self.batch_number,
-            )
-
-    def full_clean(
-        self, exclude=None, validate_unique=True, validate_constraints=True
-    ):
-        """Default the origin before validating (batch allocates at save)."""
-        if not self.origin:
-            self.origin = Origin.MANUAL
-        super().full_clean(
-            exclude=exclude,
-            validate_unique=validate_unique,
-            validate_constraints=validate_constraints,
-        )
+    def _line_delta(self):
+        """Signed amount delta of this expense line change."""
+        return self.delta
 
     def clean(self):
         """Validate operation, line ownership, entry date and amount shape."""
@@ -1326,74 +1165,6 @@ class ExpenseLineAdjustment(
                     _("A removed line's delta must negate its previous amount.")
                 )
         return super().clean()
-
-    def finalize(self):
-        """Create the linked accounting :class:`Adjustment` and link it back.
-
-        Must be called inside the atomic block that created the row.
-        """
-        if self.adjustment_id is not None:
-            raise ValidationError(
-                _("This expense line adjustment has already been finalized.")
-            )
-        if self.delta == 0:
-            raise ValidationError(_("Net adjustment is zero — nothing to record."))
-
-        if self.delta > 0:
-            adj_type = AdjustmentType.EXPENSE_ITEM_CORRECTION_INCREASE
-        else:
-            adj_type = AdjustmentType.EXPENSE_ITEM_CORRECTION_DECREASE
-
-        adj = Adjustment(
-            operation=self.operation,
-            type=adj_type,
-            amount=abs(self.delta),
-            reason=self.reason,
-            date=self.date,
-            officer=self.officer,
-        )
-        adj.full_clean()
-        adj.save()
-        self.adjustment = adj
-        self.save(update_fields=["adjustment"])
-
-    def _reverse_adjustment(self):
-        """Reversal mirrors have no accounting Adjustment of their own."""
-        return None
-
-    def _validate_no_later_active_for_line(self):
-        """Only the newest active adjustment for a line may be reversed."""
-        later_exists = type(self).objects.filter(
-            expense_line_id=self.expense_line_id,
-            pk__gt=self.pk,
-            reversed_by__isnull=True,
-            reversal_of__isnull=True,
-        ).exists()
-        if later_exists:
-            raise ValidationError(
-                _(
-                    "This is not the latest adjustment for this expense line. "
-                    "Reverse the later adjustments for this expense line first."
-                )
-            )
-
-    def reverse(self, officer, date=None, reason=""):
-        """Reverse the linked accounting adjustment then this document."""
-        if self.adjustment_id is None:
-            raise ValidationError(
-                _("Cannot reverse an un-finalized expense line adjustment.")
-            )
-        if not self.is_reversal and not self.is_reversed:
-            self._validate_no_later_active_for_line()
-        date = date or timezone.now().date()
-        with db_transaction.atomic():
-            self.adjustment.reverse(
-                officer=officer,
-                date=date,
-                reason=reason or "",
-                _from_expense_line_adjustment=True,
-            )
-            return super().reverse(officer=officer, date=date, reason=reason)
 
     @classmethod
     def _validate_operation(cls, operation):

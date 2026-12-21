@@ -143,9 +143,9 @@ class InvoiceItemsListView(View):
         # Merge items with their adjustment lines and movement data
         merged_items = self._merge_items(items, adj_lines_by_item, items_data_by_pk)
 
-        # Compute total from items' adjusted prices (sum of adjusted_total_price)
+        # Compute total from items' effective (adjustment-aware) amounts
         total_adjusted = sum(
-            (item.adjusted_total_price for item in items),
+            (item.effective_amount for item in items),
             Decimal("0.00"),
         )
 
