@@ -15,6 +15,29 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Operation lists hide reversed/reversal rows by default (2.25.6)
+
+### Changed
+- **Operation list default filtering** (`apps/app_operation/filtering.py`):
+  the entity history and global `/operations/` lists now show only active
+  operations by default — an original with `reversed_by` and its
+  `reversal_of` counter-document are excluded using the shared
+  `active_records_q()` predicate.
+- **Filter form toggle**: a "Show reversed and reversal operations" switch
+  (`show_reversed=1`) restores the void rows on both lists and on exports;
+  type badges and counterparty choices are derived from the visible active
+  rows unless the switch is on.
+- **Exports follow the same default** (CSV/PDF/Markdown) and record the
+  `Show reversed/reversal` flag in their metadata block. Docs updated in
+  `docs/features/operation_export.md`.
+
+### Tests
+- Added list-view coverage for default hiding and `show_reversed=1` on both
+  entity and global lists, parser tests for the new flag, and updated export
+  tests to assert the active-only default plus opt-in status rows.
+
+---
+
 ## 2026-12-21 — Consolidated shared test fixtures (2.25.5)
 
 ### Changed

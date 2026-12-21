@@ -46,10 +46,12 @@ Exports reuse the exact filtering code as the pages
   row passes at an average score of 0.6 or better, so typos still match.
   Similarity is scored in Python over the rows the other filters kept, so
   the list order stays newest-first.
-- There is no soft delete — `Operation.objects` sees every live row, including
-  reversed and reversal rows: they **are** exported with their status badges
-  (`Reversed` / `Reversal`), while their paid/remaining totals are excluded
-  (see the totals rules below).
+- There is no soft delete — `Operation.objects` sees every live row, but the
+  lists and exports show only **active** rows by default: reversed originals
+  and reversal counter-documents are hidden until the "Show reversed and
+  reversal operations" switch (`show_reversed=1`) is checked. When shown they
+  carry their status badges (`Reversed` / `Reversal`), and their
+  paid/remaining totals stay excluded (see the totals rules below).
 
 ## What the file records
 
@@ -61,6 +63,7 @@ file explains itself:
 | Scope | the entity name, or `All operations` |
 | Date from / Date to | the raw submitted values (or `—`) |
 | Operation types | the effective type selection (or `—`) |
+| Show reversed/reversal | `Yes` or `No` (default `No`) |
 | Counterparty | the selected counterparty entity name (or `—`) |
 | Amount | the comparison, e.g. `> 100.0000` (or `—`) |
 | Description | the similarity query text (or `—`) |
@@ -135,9 +138,10 @@ The document contains, in order:
 8. **What this file cannot answer** — balance, individual payments, invoice
    contents, adjustments, out-of-filter history, counterparty details.
 
-There is no soft delete — reversed/reversal rows are included with their
-status badges (their paid/remaining figures are dashes). The Markdown export is
-entity-scoped: the global `/operations/` list keeps CSV/PDF only.
+There is no soft delete — reversed/reversal rows are excluded by default and
+included with their status badges (their paid/remaining figures are dashes)
+when `show_reversed=1` is checked. The Markdown export is entity-scoped: the
+global `/operations/` list keeps CSV/PDF only.
 
 ## Filenames, access and audit
 

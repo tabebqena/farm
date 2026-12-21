@@ -236,6 +236,10 @@ def export_metadata(request, filters, scope_label, row_count):
         [_("Date from"), filters["date_from_raw"] or EMPTY],
         [_("Date to"), filters["date_to_raw"] or EMPTY],
         [_("Operation types"), "; ".join(types) if types else EMPTY],
+        [
+            _("Show reversed/reversal"),
+            _("Yes") if filters.get("show_reversed") else _("No"),
+        ],
         [_("Counterparty"), filters.get("counterparty_label") or EMPTY],
         [_("Amount"), amount_text],
         [_("Description"), filters.get("description") or EMPTY],

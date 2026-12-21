@@ -124,6 +124,35 @@ class AllOperationsListViewTest(TestCase):
         self.assertEqual(all_off_response.context["operations"], [])
         self.assertContains(all_off_response, "No operations found.")
 
+    def test_hides_reversed_and_reversal_by_default(self):
+        """The global list hides void rows unless show_reversed is checked."""
+        reversed_op = CashInjectionOperation.objects.create(
+            source=self.world,
+            destination=self.alice,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("50.00"),
+            date=datetime.date(2024, 7, 1),
+        )
+        reversal = reversed_op.reverse(officer=self.officer)
+        url = reverse("all_operations_list_view")
+
+        default_response = self.client.get(url)
+        self.assertEqual(default_response.status_code, 200)
+        self.assertEqual(
+            self._listed_pks(default_response),
+            {self.alice_op.pk, self.bob_op.pk},
+        )
+        self.assertFalse(default_response.context["filters"]["show_reversed"])
+
+        included_response = self.client.get(url, {"show_reversed": "1"})
+        self.assertEqual(included_response.status_code, 200)
+        self.assertEqual(
+            self._listed_pks(included_response),
+            {self.alice_op.pk, self.bob_op.pk, reversed_op.pk, reversal.pk},
+        )
+        self.assertTrue(included_response.context["filters"]["show_reversed"])
+
     def test_filters_by_date_range(self):
         """Only operations inside the requested date range are listed."""
         response = self.client.get(

@@ -12,6 +12,10 @@ Filter semantics (kept from the original list view):
   was not submitted (``types_filter`` is missing) every available type except
   :data:`DEFAULT_HIDDEN_TYPES` is selected — consumption is hidden by default
   but its badge stays selectable.
+* ``show_reversed`` is a checkbox (``1`` when checked). By default only active
+  rows — neither reversed originals nor reversal counter-documents — are
+  listed; checking it includes them so their void status badges can be
+  inspected.
 * Once the form is submitted, exactly the submitted set is used: turning every
   badge off shows no operations instead of falling back to the default.
 * ``counterparty`` is a single entity id. On the entity-scoped list it is the
@@ -210,16 +214,38 @@ def _effective_amount_annotation():
     )
 
 
+def parse_show_reversed(request):
+    """Return whether the request asked to include reversed/reversal rows."""
+    return request.GET.get("show_reversed", "").strip().lower() in (
+        "1",
+        "true",
+        "on",
+        "yes",
+    )
+
+
+def scope_operations(request, queryset):
+    """Return the rows visible by default for filter-choice derivation.
+
+    Reversed/reversal rows are excluded unless the request opted in with
+    ``show_reversed``, so type badges and counterparty choices only offer
+    values that occur in the rows the page will actually list.
+    """
+    if parse_show_reversed(request):
+        return queryset
+    return queryset.filter(active_records_q())
+
+
 def parse_filters(request, available_types, available_counterparties=None):
-    """Read and validate date-range, type, counterparty and amount filters.
+    """Read and validate date-range, type, status, counterparty and amount filters.
 
     Returns a dict with ``date_from`` / ``date_to`` as parsed dates (or
-    ``None``), the effective ``types`` list, whether the type filter was
-    explicitly provided (``types_provided``), the selected ``counterparty``
-    id (or ``None``) with its display ``counterparty_label``, the amount
-    comparison (``amount_op`` / ``amount``, or ``""`` / ``None``), the raw
-    ``description`` similarity query, and the raw strings used to re-render
-    the form.
+    ``None``), ``show_reversed`` (whether void rows are included), the
+    effective ``types`` list, whether the type filter was explicitly provided
+    (``types_provided``), the selected ``counterparty`` id (or ``None``) with
+    its display ``counterparty_label``, the amount comparison (``amount_op`` /
+    ``amount``, or ``""`` / ``None``), the raw ``description`` similarity
+    query, and the raw strings used to re-render the form.
     """
     valid_types = set(OperationType.values)
     requested_types = [
@@ -238,6 +264,7 @@ def parse_filters(request, available_types, available_counterparties=None):
     return {
         "date_from": parse_date(request.GET.get("date_from", "")),
         "date_to": parse_date(request.GET.get("date_to", "")),
+        "show_reversed": parse_show_reversed(request),
         "types": selected_types,
         "types_provided": explicit,
         "counterparty": counterparty_id,
@@ -262,6 +289,8 @@ def apply_filters(queryset, filters):
     stays a queryset, preserving ordering, counting and proxy casting.
     """
     filtered = queryset.filter(operation_type__in=filters["types"])
+    if not filters.get("show_reversed"):
+        filtered = filtered.filter(active_records_q())
     from apps.app_base.dates import end_of_day, start_of_day
 
     if filters["date_from"]:

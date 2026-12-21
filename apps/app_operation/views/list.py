@@ -26,6 +26,7 @@ from apps.app_operation.filtering import (
     cast_operations,
     parse_filters,
     querystring_without_page,
+    scope_operations,
 )
 from apps.app_operation.models.operation import Operation
 from farm.shortcuts import get_object_or_404
@@ -95,14 +96,16 @@ class OperationListView(_OperationListMixin, View):
         )
 
         # Available operation types for the filter: the ones this entity actually
-        # has, mapped to their human-readable labels, alphabetically sorted.
+        # has (among the rows visible by default), mapped to their human-readable
+        # labels, alphabetically sorted.
+        choice_operations = scope_operations(request, entity_operations)
         available_types, operation_type_choices = available_type_choices(
-            entity_operations
+            choice_operations
         )
 
         # Available counterparties: the other side of this entity's operations.
         counterparty_choices = available_counterparty_choices(
-            entity_operations, entity=entity_person
+            choice_operations, entity=entity_person
         )
 
         filters = parse_filters(request, available_types, counterparty_choices)
@@ -183,14 +186,16 @@ class AllOperationsListView(_OperationListMixin, View):
             "source", "destination"
         )
 
-        # Available operation types: the ones present in the ledger, mapped to
-        # their human-readable labels, alphabetically sorted.
+        # Available operation types: the ones present in the ledger (among the
+        # rows visible by default), mapped to their human-readable labels,
+        # alphabetically sorted.
+        choice_operations = scope_operations(request, all_operations)
         available_types, operation_type_choices = available_type_choices(
-            all_operations
+            choice_operations
         )
 
         # Available counterparties: every entity on either side of a row.
-        counterparty_choices = available_counterparty_choices(all_operations)
+        counterparty_choices = available_counterparty_choices(choice_operations)
 
         filters = parse_filters(request, available_types, counterparty_choices)
         filtered_operations = apply_filters(all_operations, filters)

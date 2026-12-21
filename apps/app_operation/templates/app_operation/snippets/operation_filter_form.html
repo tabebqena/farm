@@ -71,6 +71,15 @@
       <div class="form-text mt-0">{% trans 'Click a type to toggle it, then apply. Consumption is off by default.' %}</div>
     </div>
 
+    <!-- Reversed / reversal rows -->
+    <div class="form-check form-switch mt-3 mb-0">
+      <input class="form-check-input" type="checkbox" role="switch" id="filterShowReversed"
+        name="show_reversed" value="1" {% if filters.show_reversed %}checked{% endif %}>
+      <label class="form-check-label small" for="filterShowReversed">
+        {% trans 'Show reversed and reversal operations' %}
+      </label>
+    </div>
+
     <!-- Actions -->
     <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
       <a href="{% if filter_scope == 'all' %}{% url 'all_operations_list_view' %}{% else %}{% url 'operation_list_view' entity_person.pk %}{% endif %}"

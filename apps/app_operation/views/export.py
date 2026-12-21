@@ -38,6 +38,7 @@ from apps.app_operation.filtering import (
     available_type_choices,
     cast_operations,
     parse_filters,
+    scope_operations,
 )
 from apps.app_operation.markdown_export import build_markdown_document
 from apps.app_operation.models.operation import Operation
@@ -69,9 +70,10 @@ class _OperationExportView(View):
         else:
             queryset = Operation.objects.select_related("source", "destination")
 
-        available_types, _choices = available_type_choices(queryset)
+        choice_operations = scope_operations(request, queryset)
+        available_types, _choices = available_type_choices(choice_operations)
         counterparty_choices = available_counterparty_choices(
-            queryset, entity=entity
+            choice_operations, entity=entity
         )
         filters = parse_filters(request, available_types, counterparty_choices)
         filtered = apply_filters(queryset, filters)

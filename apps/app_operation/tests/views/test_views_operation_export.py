@@ -254,9 +254,16 @@ class OperationExportCsvTest(OperationExportTestBase):
     def test_csv_marks_reversed_and_reversal_rows(self):
         self.old_op.reverse(officer=self.officer)
 
-        response = self.client.get(self.csv_url())
-        text = self.csv_text(response)
+        # Void rows are excluded by default.
+        text = self.csv_text(self.client.get(self.csv_url()))
+        self.assertIn("Rows,1", text)
+        self.assertNotIn("Reversed", text)
+        self.assertNotIn("Reversal", text)
 
+        # Opting in includes the original and its reversal with status badges.
+        text = self.csv_text(
+            self.client.get(self.csv_url(), {"show_reversed": "1"})
+        )
         self.assertIn("Reversed", text)
         self.assertIn("Reversal", text)
 
@@ -374,10 +381,20 @@ class OperationExportMarkdownTest(OperationExportTestBase):
 
     def test_markdown_marks_reversed_and_reversal_rows(self):
         self.old_op.reverse(officer=self.officer)
-        text = self.markdown_text(self.client.get(self.md_url()))
 
-        self.assertIn("Reversed", text)
-        self.assertIn("Reversal", text)
+        text = self.markdown_text(self.client.get(self.md_url()))
+        self.assertIn("| Rows | 1 |", text)
+        self.assertNotIn("2024-01-15", text)
+        self.assertIn("| Reversed |", text)
+        self.assertNotIn("| 3 |", text)
+
+        text = self.markdown_text(
+            self.client.get(self.md_url(), {"show_reversed": "1"})
+        )
+        self.assertIn("| Rows | 3 |", text)
+        self.assertIn("2024-01-15", text)
+        self.assertIn("| Reversed | Original operation", text)
+        self.assertIn("| Reversal | Mirror operation", text)
 
     def test_markdown_empty_result_is_still_a_valid_file(self):
         response = self.client.get(self.md_url(), {"types_filter": "1"})

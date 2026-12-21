@@ -258,6 +258,56 @@ class OperationListViewTest(TestCase):
         self.assertEqual(all_off_response.context["operations"], [])
         self.assertContains(all_off_response, "No operations found for this person.")
 
+    def test_operation_list_hides_reversed_and_reversal_by_default(self):
+        """Reversed originals and reversal rows are hidden unless requested."""
+        import datetime
+        from decimal import Decimal
+
+        from apps.app_operation.models.proxies import CashInjectionOperation
+
+        world = Entity.create(EntityType.WORLD)
+        active_op = CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.date.today(),
+        )
+        reversed_op = CashInjectionOperation.objects.create(
+            source=world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("50.00"),
+            date=datetime.date.today(),
+        )
+        reversal = reversed_op.reverse(officer=self.officer)
+
+        self.client.login(username="officer_ops", password="testpass")
+        url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
+
+        default_response = self.client.get(url)
+        self.assertEqual(default_response.status_code, 200)
+        self.assertEqual(
+            {item["operation"].pk for item in default_response.context["operations"]},
+            {active_op.pk},
+        )
+        self.assertFalse(default_response.context["filters"]["show_reversed"])
+        self.assertContains(default_response, 'name="show_reversed"')
+        self.assertNotContains(default_response, 'name="show_reversed" value="1" checked')
+
+        included_response = self.client.get(url, {"show_reversed": "1"})
+        self.assertEqual(included_response.status_code, 200)
+        self.assertEqual(
+            {item["operation"].pk for item in included_response.context["operations"]},
+            {active_op.pk, reversed_op.pk, reversal.pk},
+        )
+        self.assertTrue(included_response.context["filters"]["show_reversed"])
+        self.assertContains(
+            included_response, 'name="show_reversed" value="1" checked'
+        )
+
     def test_operation_list_filters_by_date_range(self):
         """The list only shows operations inside the requested date range."""
         import datetime

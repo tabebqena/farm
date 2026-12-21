@@ -78,6 +78,32 @@ class DescriptionFilterParsingTest(SimpleTestCase):
         self.assertEqual(filters["description"], "")
 
 
+class ShowReversedParsingTest(SimpleTestCase):
+    """Reversed/reversal rows are hidden by default and opt-in via show_reversed."""
+
+    def test_default_is_false(self):
+        filters = parse_filters(make_request(""), available_types=set())
+        self.assertFalse(filters["show_reversed"])
+
+    def test_truthy_values_enable(self):
+        for value in ("1", "true", "on", "yes"):
+            with self.subTest(value=value):
+                filters = parse_filters(
+                    make_request(f"?show_reversed={value}"),
+                    available_types=set(),
+                )
+                self.assertTrue(filters["show_reversed"])
+
+    def test_falsy_values_stay_disabled(self):
+        for value in ("0", "false", "off", "no", ""):
+            with self.subTest(value=value):
+                filters = parse_filters(
+                    make_request(f"?show_reversed={value}"),
+                    available_types=set(),
+                )
+                self.assertFalse(filters["show_reversed"])
+
+
 class DescriptionSimilarityTest(SimpleTestCase):
     """Token-wise fuzzy scoring: phrases, typos, Arabic variants, misses."""
 
