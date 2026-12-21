@@ -15,6 +15,31 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — Entity balance-history series and SVG chart geometry (2.26.0)
+
+### Added
+- **Balance-history module** (`apps/app_transaction/balance_history.py`):
+  `load_balance_history()` loads an entity's cash-movement transactions in one
+  query, groups signed movements by Cairo business date, and returns opening,
+  closing and per-day cumulative balance points. It follows
+  `Entity.balance_at()` semantics (payment types only, reversals on their own
+  dates, transactions after the end date excluded), so the closing balance
+  reconciles with `balance_at()` at the range end.
+- **Pure SVG geometry builder** (`build_balance_chart()`): converts a balance
+  history into a true-time-axis, step-after line path with positioned movement
+  points, x/y axis ticks and an optional zero line. Callers supply formatting
+  and markup; no template or view changes are included.
+
+### Tests
+- Added `apps/app_transaction/tests_balance_history.py` covering one-query
+  loading, same-day grouping, opening balances for a range, future-date
+  exclusion, reversals, Cairo business-date boundaries, empty/invalid ranges
+  and reconciliation of the final point with `balance_at()`.
+- Added geometry coverage for step paths, point/axis placement, zero lines,
+  single-day flat histories and invalid dimensions.
+
+---
+
 ## 2026-12-21 — Operation lists hide reversed/reversal rows by default (2.25.6)
 
 ### Changed
