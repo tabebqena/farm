@@ -79,8 +79,8 @@ class RecordItemAdjustmentViewTests(TestCase):
         self.assertEqual(
             [row.type for row in rows],
             [
-                InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE,
-                InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE,
+                InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+                InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
             ],
         )
         self.assertEqual(

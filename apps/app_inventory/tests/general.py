@@ -76,6 +76,17 @@ def make_product_template(name="Calves"):
     )
 
 
+def make_commodity_template(name="Feed Mix"):
+    return ProductTemplate.objects.create(
+        name=name,
+        nature=ProductTemplate.Nature.FEED,
+        sub_category="Feed",
+        tracking_mode=ProductTemplate.TrackingMode.COMMODITY,
+        default_unit="Kg",
+        minimum_quantity=Decimal("0.01"),
+    )
+
+
 def make_invoice_item(
     operation,
     template,

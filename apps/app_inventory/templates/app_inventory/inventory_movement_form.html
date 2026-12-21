@@ -72,6 +72,19 @@
                             </div>
                           {% endif %}
                         </div>
+                        {% if operation.operation_type == 'SALE' %}
+                          <div class="mb-2">
+                            <label class="form-label small text-muted mb-1" for="{{ line_form.product.id_for_label }}">{% trans 'Stock Product' %}</label>
+                            {{ line_form.product }}
+                            {% if line_form.product.errors %}
+                              <div class="invalid-feedback d-block small text-danger">
+                                {% for error in line_form.product.errors %}
+                                  {{ error }}
+                                {% endfor %}
+                              </div>
+                            {% endif %}
+                          </div>
+                        {% endif %}
                         <div class="row g-2 align-items-end">
                           <div class="col-4">
                             <label class="form-label small text-muted mb-1">{% trans 'Invoice Qty' %}</label>

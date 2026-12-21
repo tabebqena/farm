@@ -120,6 +120,7 @@
                   <div class="flex-grow-1">
                     <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                       <span class="fw-bold small">{{ adj.invoice_item.product_template.name }}</span>
+                      <span class="badge bg-secondary bg-opacity-10 text-secondary small">{{ adj.get_kind_display }}</span>
                       <span class="badge bg-info bg-opacity-10 text-info small">{{ adj.get_type_display }}</span>
                       {% if adj.is_reversed or adj.adjustment.is_reversed %}
                         <span class="badge bg-danger bg-opacity-10 text-danger">{% trans 'REVERSED' %}</span>

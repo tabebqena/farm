@@ -23,7 +23,12 @@
                 {% for item in items %}
                   <div class="card mb-3 shadow-sm" data-item-id="{{ item.pk }}" data-original-qty="{{ item.adjusted_quantity }}" data-original-price="{{ item.adjusted_unit_price }}">
                     <div class="card-body">
-                      <h6 class="card-title mb-3"><a href="{% url 'product_detail' item.pk %}" target="_blank">{{ item.product_template.name }}</a></h6>
+                      <h6 class="card-title mb-3">
+                        <a href="{% url 'product_detail' item.pk %}" target="_blank">{{ item.product_template.name }}</a>
+                        {% if item.is_void_added_item %}
+                          <span class="badge bg-secondary bg-opacity-10 text-secondary ms-1">{% trans 'VOID' %}</span>
+                        {% endif %}
+                      </h6>
 
                       <div class="row g-2 mb-2">
                         <div class="col-6 col-md-3">
@@ -35,7 +40,7 @@
                         </div>
                         <div class="col-6 col-md-3">
                           <label class="small text-muted d-block">{% trans 'New Qty' %}</label>
-                          <input type="number" class="form-control form-control-sm new-quantity" inputmode="decimal" name="item_{{ item.pk }}_new_quantity" placeholder="{{ item.adjusted_quantity }}" step="{{ item.product_template.minimum_quantity }}" min="{{ item.moved_qty }}" />
+                          <input type="number" class="form-control form-control-sm new-quantity" inputmode="decimal" name="item_{{ item.pk }}_new_quantity" placeholder="{{ item.adjusted_quantity }}" step="{{ item.product_template.minimum_quantity }}" min="{{ item.moved_qty }}"{% if operation.operation_type == 'SALE' and item.product_template.tracking_mode == 'INDIVIDUAL' %} max="1"{% endif %} />
                         </div>
                         <div class="col-6 col-md-3 mt-2 mt-md-0">
                           <label class="small text-muted d-block">{% trans 'Current Unit Price' %}</label>
@@ -78,6 +83,46 @@
                     {% trans 'No items found' %}
                   </div>
                 {% endfor %}
+              </div>
+
+              <!-- Add new item rows -->
+              <div class="card mb-3 border-primary border-opacity-25">
+                <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                  <span class="fw-bold">{% trans 'Add Item' %}</span>
+                  <button type="button" class="btn btn-sm btn-outline-primary" id="addItemRow">
+                    <i class="bi bi-plus-lg me-1"></i>{% trans 'Add another item' %}
+                  </button>
+                </div>
+                <div class="card-body" id="newItemsContainer">
+                  <div class="new-item-row border rounded p-2 mb-2" data-new-index="0">
+                    <div class="row g-2 align-items-end">
+                      <div class="col-12 col-md-4">
+                        <label class="small text-muted d-block">{% trans 'Product Template' %}</label>
+                        <select class="form-select form-select-sm" name="new_0_product_template">
+                          <option value="">{% trans '— select —' %}</option>
+                          {% for template in product_templates %}
+                            <option value="{{ template.pk }}">{{ template.name }}</option>
+                          {% endfor %}
+                        </select>
+                      </div>
+                      <div class="col-12 col-md-3">
+                        <label class="small text-muted d-block">{% trans 'Description' %}</label>
+                        <input type="text" class="form-control form-control-sm" name="new_0_description" placeholder="{% trans 'Optional' %}" />
+                      </div>
+                      <div class="col-4 col-md-2">
+                        <label class="small text-muted d-block">{% trans 'Qty' %}</label>
+                        <input type="number" class="form-control form-control-sm new-quantity" inputmode="decimal" name="new_0_new_quantity" step="0.0001" min="0.0001" />
+                      </div>
+                      <div class="col-4 col-md-2">
+                        <label class="small text-muted d-block">{% trans 'Unit Price' %}</label>
+                        <input type="number" class="form-control form-control-sm new-price" inputmode="decimal" name="new_0_new_unit_price" step="0.0001" min="0.0001" />
+                      </div>
+                      <div class="col-4 col-md-1 d-grid">
+                        <button type="button" class="btn btn-sm btn-outline-danger remove-new-item" title="{% trans 'Remove' %}"><i class="bi bi-x-lg"></i></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <!-- Total Delta Footer -->
@@ -156,6 +201,38 @@
     
       // Initial calculation (shows $0.00 when nothing has changed)
       updateTotalDelta()
+
+      const newContainer = document.getElementById('newItemsContainer')
+      const addRowButton = document.getElementById('addItemRow')
+      let nextNewIndex = 1
+
+      function bindNewRow(row) {
+        const removeButton = row.querySelector('.remove-new-item')
+        if (removeButton) {
+          removeButton.addEventListener('click', function () {
+            if (newContainer.querySelectorAll('.new-item-row').length > 1) {
+              row.remove()
+            }
+          })
+        }
+      }
+
+      if (addRowButton) {
+        addRowButton.addEventListener('click', function () {
+          const templateRow = newContainer.querySelector('.new-item-row')
+          if (!templateRow) return
+          const clone = templateRow.cloneNode(true)
+          const index = nextNewIndex++
+          clone.dataset.newIndex = index
+          clone.querySelectorAll('select, input').forEach(function (field) {
+            field.name = field.name.replace(/^new_\d+_/, 'new_' + index + '_')
+            field.value = ''
+          })
+          newContainer.appendChild(clone)
+          bindNewRow(clone)
+        })
+      }
+      newContainer.querySelectorAll('.new-item-row').forEach(bindNewRow)
     })
   </script>
 {% endblock %}

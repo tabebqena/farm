@@ -5,6 +5,7 @@ operations, and to reverse an existing adjustment (accounting or item-level).
 """
 
 from decimal import Decimal
+import re
 
 from django import forms
 from django.contrib import messages
@@ -82,6 +83,56 @@ def parse_item_changes(post, items):
                 }
             )
     return changed_items_data
+
+
+def parse_new_items(post, product_templates):
+    """Parse ``new_<idx>_*`` POST fields into new-item addition dicts."""
+    by_id = {str(template.pk): template for template in product_templates}
+    indices = set()
+    for key in post.keys():
+        match = re.match(
+            r"^new_(\d+)_(product_template|description|new_quantity|new_unit_price)$",
+            key,
+        )
+        if match:
+            indices.add(int(match.group(1)))
+
+    new_items_data = []
+    for idx in sorted(indices):
+        template_id = post.get(f"new_{idx}_product_template", "").strip()
+        description = post.get(f"new_{idx}_description", "").strip()
+        qty_str = post.get(f"new_{idx}_new_quantity", "").strip()
+        price_str = post.get(f"new_{idx}_new_unit_price", "").strip()
+        if not any((template_id, description, qty_str, price_str)):
+            continue
+        template = by_id.get(template_id)
+        if template is None:
+            raise ValueError(_("Please select a valid product template for the new item."))
+        if not qty_str or not price_str:
+            raise ValueError(
+                _("A new item requires both quantity and unit price.")
+            )
+        try:
+            new_qty = Decimal(qty_str)
+        except Exception:
+            raise ValueError(
+                _("Invalid quantity for {}.").format(template.name)
+            )
+        try:
+            new_price = Decimal(price_str)
+        except Exception:
+            raise ValueError(
+                _("Invalid price for {}.").format(template.name)
+            )
+        new_items_data.append(
+            {
+                "product_template": template,
+                "description": description,
+                "new_quantity": new_qty,
+                "new_unit_price": new_price,
+            }
+        )
+    return new_items_data
 
 
 class RecordAccountingAdjustmentView(View):
@@ -203,7 +254,9 @@ class RecordItemAdjustmentView(View):
     """Record an invoice item adjustment (by modifying item qty/price) on PURCHASE or SALE."""
 
     def _setup(self, pk):
-        """Load + guard the operation. Returns ``(operation, response)``."""
+        """Load + guard the operation. Returns ``(operation, items, templates, response)``."""
+        from apps.app_inventory.models import ProductTemplate
+
         operation = get_object_or_404(Operation, pk=pk)
         operation = operation.cast()
 
@@ -215,14 +268,14 @@ class RecordItemAdjustmentView(View):
                     "Invoice item adjustments are only allowed on Purchase or Sale operations with invoice items."
                 ),
             )
-            return None, None, redirect("operation_detail_view", pk=pk)
+            return None, None, None, redirect("operation_detail_view", pk=pk)
 
         if operation.is_reversed or operation.is_reversal:
             messages.warning(
                 self.request,
                 _("Cannot adjust a reversed or reversal operation."),
             )
-            return None, None, redirect("operation_detail_view", pk=pk)
+            return None, None, None, redirect("operation_detail_view", pk=pk)
 
         # A purchase from the World is a fully-settled one-off — no item edits.
         if getattr(operation, "counterparty_is_world", False):
@@ -230,7 +283,7 @@ class RecordItemAdjustmentView(View):
                 self.request,
                 _("A purchase from the World cannot be adjusted."),
             )
-            return None, None, redirect("operation_detail_view", pk=pk)
+            return None, None, None, redirect("operation_detail_view", pk=pk)
 
         items = list(operation.items.all())
         for item in items:
@@ -240,30 +293,40 @@ class RecordItemAdjustmentView(View):
                 active_lines_for_item(item).aggregate(total=Sum("quantity"))["total"]
             ) or Decimal("0")
 
-        return operation, items, None
+        product_templates = [
+            template
+            for template in ProductTemplate.objects.all().order_by("name")
+            if template.accepts_operation(operation.operation_type)
+        ]
 
-    def _item_adjustment_context(self, operation, items):
+        return operation, items, product_templates, None
+
+    def _item_adjustment_context(self, operation, items, product_templates):
         """Build the shared item-adjustment template context."""
         return {
             "operation": operation,
             "items": items,
+            "product_templates": product_templates,
             "today": timezone.now().date(),
         }
 
-    def _render_item_adjustment(self, request, operation, items):
+    def _render_item_adjustment(
+        self, request, operation, items, product_templates
+    ):
         """Render the item-adjustment form with the shared context."""
         return render(
             request,
             "app_adjustment/record_item_adjustment.html",
-            self._item_adjustment_context(operation, items),
+            self._item_adjustment_context(operation, items, product_templates),
         )
 
-    def _validate_item_adjustment_post(self, request, operation, items):
+    def _validate_item_adjustment_post(
+        self, request, operation, items, product_templates
+    ):
         """Parse + validate the item-adjustment POST.
 
-        Returns ``(date, reason, changed_items_data)`` on success, or a
-        rendered error response (with the error message already set) when
-        validation fails.
+        Returns ``(date, reason, changed_items_data, new_items_data)`` on
+        success, or a rendered error response when validation fails.
         """
         date = request.POST.get("date")
         reason = request.POST.get("reason", "")
@@ -276,56 +339,66 @@ class RecordItemAdjustmentView(View):
             date = date_field.clean(date)
         except forms.ValidationError as e:
             messages.error(request, _("Invalid date: {}").format(str(e)))
-            return self._render_item_adjustment(request, operation, items)
+            return self._render_item_adjustment(
+                request, operation, items, product_templates
+            )
 
-        # Parse the per-item changes from the POST fields
+        # Parse the per-item changes and new-item rows from the POST fields
         try:
             changed_items_data = parse_item_changes(request.POST, items)
+            new_items_data = parse_new_items(request.POST, product_templates)
         except ValueError as e:
             messages.error(request, str(e))
-            return self._render_item_adjustment(request, operation, items)
+            return self._render_item_adjustment(
+                request, operation, items, product_templates
+            )
 
-        # Validate at least one item changed
-        if not changed_items_data:
+        # Validate at least one item changed or was added
+        if not changed_items_data and not new_items_data:
             messages.error(request, _("No items were modified."))
-            return self._render_item_adjustment(request, operation, items)
+            return self._render_item_adjustment(
+                request, operation, items, product_templates
+            )
 
-        return date, reason, changed_items_data
+        return date, reason, changed_items_data, new_items_data
 
     def get(self, request, *args, **kwargs):
         """Render the item-adjustment form."""
         pk = kwargs["pk"]
-        operation, items, response = self._setup(pk)
+        operation, items, product_templates, response = self._setup(pk)
         if response is not None:
             return response
         assert operation is not None
         assert items is not None
-        return self._render_item_adjustment(request, operation, items)
+        return self._render_item_adjustment(
+            request, operation, items, product_templates
+        )
 
     def post(self, request, *args, **kwargs):
-        """Create an invoice item adjustment from the submitted item changes."""
+        """Create invoice item adjustments/additions from the submitted form."""
         pk = kwargs["pk"]
-        operation, items, response = self._setup(pk)
+        operation, items, product_templates, response = self._setup(pk)
         if response is not None:
             return response
         assert operation is not None
         assert items is not None
 
-        # POST: parse per-item changes and create InvoiceItemAdjustment
+        # POST: parse per-item changes and new items, then apply atomically
         validation = self._validate_item_adjustment_post(
-            request, operation, items
+            request, operation, items, product_templates
         )
         if not isinstance(validation, tuple):
             return validation
-        date, reason, changed_items_data = validation
+        date, reason, changed_items_data, new_items_data = validation
 
         try:
             with db_transaction.atomic():
-                # One row (and one accounting Adjustment) per changed item lives
-                # on the model; the view only parses the request.
+                # One row (and one accounting Adjustment) per changed/added
+                # item lives on the model; the view only parses the request.
                 rows = InvoiceItemAdjustment.apply_changes(
                     operation=operation,
                     changed_items_data=changed_items_data,
+                    new_items_data=new_items_data,
                     reason=reason,
                     date=date,
                     officer=request.user,
@@ -339,7 +412,9 @@ class RecordItemAdjustmentView(View):
 
         except Exception as e:
             messages.error(request, _("Error: {}").format(str(e)))
-            return self._render_item_adjustment(request, operation, items)
+            return self._render_item_adjustment(
+                request, operation, items, product_templates
+            )
 
 
 class ReverseAdjustmentView(View):

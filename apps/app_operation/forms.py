@@ -332,7 +332,7 @@ class SaleItemForm(LoggingFormMixin, forms.Form):
     def clean(self):
         from datetime import date
 
-        from apps.app_inventory.models import Product
+        from apps.app_inventory.models import Product, ProductTemplate
         from apps.app_inventory.stock import movement_state
 
         cleaned: dict = super().clean() or {}
@@ -369,6 +369,15 @@ class SaleItemForm(LoggingFormMixin, forms.Form):
 
         # Availability: cannot sell more than the physically-present on-hand.
         qty: Decimal = cleaned.get("quantity") or Decimal("0")
+        if (
+            product.product_template.tracking_mode
+            == ProductTemplate.TrackingMode.INDIVIDUAL
+            and qty != Decimal("1")
+        ):
+            self.add_error(
+                "quantity",
+                _("Each animal must be sold on its own line with quantity 1."),
+            )
         available = movement_state(product, as_of=date.today())["quantity"]
         if qty > available:
             self.add_error(

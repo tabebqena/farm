@@ -125,7 +125,7 @@ class ProductTest(TestCase):
         sale_op = make_operation(
             self.client, self.project, self.officer, SaleOperation, OperationType.SALE
         )
-        sale_item = make_invoice_item(sale_op, self.template)
+        sale_item = make_invoice_item(sale_op, self.template, quantity=Decimal("1"))
 
         death_op = make_operation(
             self.project, self.system, self.officer, DeathOperation, OperationType.DEATH
@@ -254,7 +254,9 @@ class ProductTest(TestCase):
         )
         product = make_product(self.template)
         product.invoice_items.add(make_invoice_item(birth_op, self.template))
-        product.invoice_items.add(make_invoice_item(sale_op, self.template))
+        product.invoice_items.add(
+            make_invoice_item(sale_op, self.template, quantity=Decimal("1"))
+        )
         self.assertEqual(product.status, Product.Status.SOLD)
 
         birth_op.reverse(officer=self.officer)

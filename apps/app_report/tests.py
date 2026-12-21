@@ -714,22 +714,25 @@ class SoldAnimalFixtureMixin:
             OperationType.SALE,
             amount=Decimal("600.00"),
         )
-        cls.sale_item = make_invoice_item(
-            cls.sale, cls.animal_template, Decimal("2"), Decimal("300.00")
-        )
         cls.sale_lines = []
+        cls.sale_items = []
         for product in cls.animals[:2]:
-            product.invoice_items.add(cls.sale_item)
+            sale_item = make_invoice_item(
+                cls.sale, cls.animal_template, Decimal("1"), Decimal("300.00")
+            )
+            cls.sale_items.append(sale_item)
+            product.invoice_items.add(sale_item)
             cls.sale_lines.append(
                 InventoryMovementLine.objects.create(
                     operation=cls.sale,
-                    invoice_item=cls.sale_item,
+                    invoice_item=sale_item,
                     product=product,
                     quantity=Decimal("1.00"),
                     date=date.today(),
                     officer=cls.officer,
                 )
             )
+        cls.sale_item = cls.sale_items[0]
 
         feed_template = ProductTemplate.objects.create(
             name="Feed",

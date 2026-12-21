@@ -15,6 +15,38 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Add/edit/zero invoice items via item adjustments (2.23.0)
+
+### Added
+- **Adjust Items can add new invoice items** for PURCHASE and SALE
+  (`InvoiceItemAdjustment.kind = ADDED`/`EDITED`, migration
+  `app_adjustment.0013_invoiceitemadjustment_kind`): one or more new items can
+  be added in the same atomic submit as quantity/price edits and zeroing.
+  Each added item creates an `InvoiceItem` (`origin=MANUAL`), an
+  `InvoiceItemAdjustment` with 0/0 baseline, and a linked accounting
+  `Adjustment` (`*_ITEM_CORRECTION_INCREASE`); no movement lines are created —
+  added items and quantity increases are moved manually later.
+- Added items report as pending obligations; reversing an `ADDED` row with no
+  movements reverses its accounting, leaves effective quantity/price 0 and
+  shows the item as **VOID**; reversal is blocked while movements exist.
+- **SALE movement product selection:** the sale movement screen (and deferred
+  sale movements) lets the officer select active product(s) matching the
+  invoice item template, owned by the selling project; links them to the item,
+  creates qty-1 INDIVIDUAL outbound lines / COMMODITY qty ≤ on-hand, and
+  creates internal-client buyer receipts.
+
+### Changed
+- **SALE INDIVIDUAL quantity is explicitly capped at 1** in `SaleItemForm`,
+  `InvoiceItem.clean` (SALE only), `InvoiceItemAdjustment.clean`, and sale
+  movement lines. PURCHASE INDIVIDUAL bulk lines remain allowed.
+- `InvoiceItem.adjusted_quantity` / `adjusted_unit_price` are addition-aware
+  (base 0 for added items) and `stock.pending_items` uses the same baseline.
+- Item adjustment row `type` now follows the signed delta (increase/decrease).
+- Specs updated: `docs/features/adjustment.md`, `docs/features/stock.md`,
+  `op_9_purchase.md` and `op_10_sale.md`.
+
+---
+
 ## 2026-12-20 — Guard quantity-adjustment reversal against moved stock (2.22.2)
 
 ### Fixed

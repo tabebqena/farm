@@ -28,7 +28,11 @@
           <tbody>
             {% for item in items %}
               <tr>
-                <td><a href="{% url 'product_detail' item.pk %}" class="text-decoration-none">{{ item.product_template.name }}</a></td>
+                <td><a href="{% url 'product_detail' item.pk %}" class="text-decoration-none">{{ item.product_template.name }}</a>
+                  {% if item.is_void_added_item %}
+                    <span class="badge bg-secondary bg-opacity-10 text-secondary ms-1">{% trans 'VOID' %}</span>
+                  {% endif %}
+                </td>
                 <td class="text-muted small">{{ item.description|default:'—' }}</td>
                 <td class="text-end">{{ item.adjusted_quantity }}</td>
                 <td class="text-end small">{{ item.adjusted_unit_price|money }}</td>

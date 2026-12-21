@@ -300,7 +300,7 @@ class SaleReversalProductStatusRestorationTest(TestCase):
         )
         self.template.entities.add(self.project_entity)
 
-    def _make_sold_product(self, qty=Decimal("5.00"), price=Decimal("100.00")):
+    def _make_sold_product(self, qty=Decimal("1.00"), price=Decimal("100.00")):
         """Create a sale whose invoice item links a project-owned product, so
         the product carries SOLD status via the (non-reversed) sale operation."""
         sale = SaleOperation(

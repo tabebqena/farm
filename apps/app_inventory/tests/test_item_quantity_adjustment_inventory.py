@@ -22,6 +22,7 @@ from apps.app_inventory.models import (
 )
 from apps.app_inventory.stock import pending_items
 from apps.app_inventory.tests.general import (
+    make_commodity_template,
     make_entity,
     make_invoice_item,
     make_operation,
@@ -262,6 +263,7 @@ class SaleQuantityAdjustmentInventoryTest(_QuantityAdjustmentFixture):
     quantity."""
 
     def test_sale_increase_allows_extra_dispatch(self):
+        commodity = make_commodity_template("Sale Feed")
         op = make_operation(
             source=self.client_entity,
             destination=self.project,
@@ -271,9 +273,9 @@ class SaleQuantityAdjustmentInventoryTest(_QuantityAdjustmentFixture):
             amount=Decimal("1000.00"),
         )
         item = make_invoice_item(
-            op, self.template, quantity=Decimal("10.00"), unit_price=Decimal("100.00")
+            op, commodity, quantity=Decimal("10.00"), unit_price=Decimal("100.00")
         )
-        product = make_product(self.template, entity=self.project, quantity=10)
+        product = make_product(commodity, entity=self.project, quantity=10)
         product.invoice_items.add(item)
         InventoryMovementLine.objects.create(
             operation=op,

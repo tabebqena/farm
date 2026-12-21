@@ -57,6 +57,7 @@ class InvoiceItemAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
         "id",
         "operation",
         "invoice_item",
+        "kind",
         "type",
         "new_quantity",
         "new_unit_price",
@@ -64,7 +65,7 @@ class InvoiceItemAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
         "date",
         "officer",
     )
-    list_filter = ("type", "origin", "date")
+    list_filter = ("kind", "type", "origin", "date")
     search_fields = ("operation__description", "reason", "invoice_item__description")
     raw_id_fields = ("operation", "invoice_item", "adjustment", "officer")
     date_hierarchy = "date"

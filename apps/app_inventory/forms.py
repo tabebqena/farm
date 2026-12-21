@@ -810,13 +810,22 @@ class InventoryMovementLineForm(LoggingFormMixin, forms.ModelForm):
         empty_label=_("— select —"),
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
+    # SALE dispatch: select the active stock product (animal / bulk lot) being
+    # moved out. Required for items with no linked product (e.g. added lines).
+    product = forms.ModelChoiceField(
+        queryset=Product.objects.none(),
+        required=False,
+        label=_("Stock Product"),
+        empty_label=_("— select product —"),
+        widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
+    )
     # The batch number is assigned by the formset / model save, never typed,
     # so the hidden input stays optional even though the column is not.
     group_key = forms.IntegerField(required=False, widget=forms.HiddenInput())
 
     class Meta:
         model = InventoryMovementLine
-        fields = ("invoice_item", "quantity", "group_key")
+        fields = ("invoice_item", "product", "quantity", "group_key")
         widgets = {
             "quantity": forms.NumberInput(
                 attrs={
@@ -834,11 +843,33 @@ class InventoryMovementLineForm(LoggingFormMixin, forms.ModelForm):
             self.fields["invoice_item"].queryset = InvoiceItem.objects.filter(
                 operation=operation
             ).select_related("product_template")
+            if operation.operation_type == OperationType.SALE:
+                owner = operation.inventory_owner_entity
+                self.fields["product"].queryset = Product.objects.filter(
+                    entity=owner
+                ).select_related("product_template").order_by(
+                    "product_template__name", "unique_id", "pk"
+                )
             # Pre-set the operation on the instance so model-level field
             # validation (non-nullable FK) doesn't reject it before the view
             # has a chance to assign line.operation after form validation.
             if self.instance.pk is None:
                 self.instance.operation = operation
+
+    def clean(self):
+        cleaned = super().clean()
+        product = cleaned.get("product")
+        invoice_item = cleaned.get("invoice_item")
+        if (
+            product is not None
+            and invoice_item is not None
+            and product.product_template_id != invoice_item.product_template_id
+        ):
+            self.add_error(
+                "product",
+                _("Product does not match the invoice item's template."),
+            )
+        return cleaned
 
 
 class BaseInventoryMovementLineFormSet(BaseModelFormSet):
@@ -911,6 +942,13 @@ class DeferredMovementForm(LoggingFormMixin, forms.Form):
         empty_label=_("— select item —"),
         widget=forms.Select(attrs={"class": "form-select"}),
     )
+    product = forms.ModelChoiceField(
+        queryset=Product.objects.none(),
+        required=False,
+        label=_("Stock Product"),
+        empty_label=_("— select product —"),
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
     quantity = forms.DecimalField(
         label=_("Quantity to move"),
         max_digits=12,
@@ -934,7 +972,38 @@ class DeferredMovementForm(LoggingFormMixin, forms.Form):
 
     def __init__(self, *args, operation=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.operation = operation
         if operation is not None:
             self.fields["invoice_item"].queryset = InvoiceItem.objects.filter(
                 operation=operation
             ).select_related("product_template")
+            if operation.operation_type == OperationType.SALE:
+                owner = operation.inventory_owner_entity
+                self.fields["product"].queryset = Product.objects.filter(
+                    entity=owner
+                ).select_related("product_template").order_by(
+                    "product_template__name", "unique_id", "pk"
+                )
+
+    def clean(self):
+        cleaned = super().clean()
+        operation = self.operation
+        invoice_item = cleaned.get("invoice_item")
+        product = cleaned.get("product")
+        if operation is not None and operation.operation_type == OperationType.SALE:
+            if product is None and invoice_item is not None:
+                if not invoice_item.products.exists():
+                    self.add_error(
+                        "product",
+                        _("Select a stock product for this item."),
+                    )
+            if (
+                product is not None
+                and invoice_item is not None
+                and product.product_template_id != invoice_item.product_template_id
+            ):
+                self.add_error(
+                    "product",
+                    _("Product does not match the invoice item's template."),
+                )
+        return cleaned

@@ -297,6 +297,10 @@ Dispatching sold goods out of the selling project — from the wizard (invoice s
 
 Invoice-item correction (qty / unit price) via `record_item_adjustment`. This is the sanctioned way to change the sale issuance amount. Each changed item creates **one** `InvoiceItemAdjustment` row linked 1:1 to an accounting `Adjustment`; a submit changing several items creates one row/Adjustment/transaction per item, shares one `batch_number`, and is atomic (any invalid item rolls the whole submit back). Only existing invoice items can be adjusted.
 
+**Add / edit / zero in one view.** The Adjust Items screen can also add one or more new sale items (`kind=ADDED`) in the same submit as edits/zeros: the app creates each `InvoiceItem` (`origin=MANUAL`) plus an `InvoiceItemAdjustment` (`value_delta = qty × price`) and linked `Adjustment` (`*_ITEM_CORRECTION_INCREASE`). No movement lines are created here — added items and quantity increases are dispatched manually later through the sale movement screen, which lets the officer select active product(s) from the selling project matching the item template (INDIVIDUAL: qty-1 lines per tagged product; COMMODITY: qty ≤ on-hand), links them to the item, and creates the internal-client buyer receipt when applicable. Reversing an `ADDED` row with no movements restores effective 0 and marks the item VOID; reversing with movements is blocked until movements are reversed.
+
+**SALE INDIVIDUAL max quantity 1.** Enforced in `SaleItemForm`, `InvoiceItem.clean` (SALE only), `InvoiceItemAdjustment.clean` (quantity changes/adds must be 1) and sale `InventoryMovementLine` (individual product movements qty 1). Extra animals are sold by adding new sale items, not by increasing an individual line's quantity.
+
 #### 5.5.1 Validation branches
 
 | # | Branch | Pass condition | Failure outcome | Error (on failure) | Enforced by | Pinned by test |

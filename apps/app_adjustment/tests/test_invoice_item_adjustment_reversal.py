@@ -13,6 +13,7 @@ from .item_adjustment_helpers import (
     link_client,
     link_vendor,
     make_client,
+    make_commodity_template,
     make_invoice_with_item,
     make_item_adj,
     make_officer,
@@ -310,20 +311,21 @@ class ReversalTest(TestCase):
     def test_sale_quantity_increase_reversal_blocked_after_extra_dispatch(self):
         client = make_client("Buyer")
         link_client(self.project, client)
+        commodity = make_commodity_template()
         op = make_sale_op(client, self.project, self.officer, Decimal("1000.00"))
         item = make_invoice_with_item(
-            op, self.template, Decimal("10"), Decimal("100.00")
+            op, commodity, Decimal("10"), Decimal("100.00")
         )
-        # The sold animal was received on a purchase (20 heads on hand) so the
-        # extra 2-head dispatch is physically available.
+        # The sold lot was received on a purchase (20 on hand) so the extra
+        # 2-unit dispatch is physically available.
         purchase_op = make_purchase_op(
             self.project, self.vendor, self.officer, Decimal("2000.00")
         )
         purchase_item = make_invoice_with_item(
-            purchase_op, self.template, Decimal("20"), Decimal("100.00")
+            purchase_op, commodity, Decimal("20"), Decimal("100.00")
         )
         product = make_product_for_item(
-            self.template, purchase_item, Decimal("100.00")
+            commodity, purchase_item, Decimal("100.00")
         )
         product.entity = self.project
         product.save()

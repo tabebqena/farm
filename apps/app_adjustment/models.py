@@ -202,6 +202,13 @@ class InvoiceItemAdjustmentType(models.TextChoices):
     SALE_ITEM_DECREASE = "SALE_ITEM_DEC", _("Sale Item: Decrease")
 
 
+class InvoiceItemAdjustmentKind(models.TextChoices):
+    """Whether the row added a new invoice item or edited an existing one."""
+
+    ADDED = "ADDED", _("Item added")
+    EDITED = "EDITED", _("Item edited")
+
+
 class Adjustment(
     ImmutableMixin,
     AmountCleanMixin,
@@ -440,6 +447,7 @@ class InvoiceItemAdjustment(
     _immutable_fields = {
         "operation": {},
         "invoice_item": {},
+        "kind": {},
         "type": {},
         "new_quantity": {},
         "new_unit_price": {},
@@ -450,6 +458,12 @@ class InvoiceItemAdjustment(
         on_delete=models.PROTECT,
         related_name="item_adjustments",
         verbose_name=_("operation"),
+    )
+    kind = models.CharField(
+        _("kind"),
+        max_length=10,
+        choices=InvoiceItemAdjustmentKind.choices,
+        default=InvoiceItemAdjustmentKind.EDITED,
     )
     invoice_item = models.ForeignKey(
         "app_inventory.InvoiceItem",
@@ -634,6 +648,58 @@ class InvoiceItemAdjustment(
             raise ValidationError(
                 _("At least one of new_quantity or new_unit_price must be set.")
             )
+        kind = self.kind or InvoiceItemAdjustmentKind.EDITED
+        if kind == InvoiceItemAdjustmentKind.ADDED:
+            if self.new_quantity is None or self.new_unit_price is None:
+                raise ValidationError(
+                    _("An added item requires both quantity and unit price.")
+                )
+            if self.new_quantity <= 0 or self.new_unit_price <= 0:
+                raise ValidationError(
+                    _("An added item requires positive quantity and unit price.")
+                )
+        if self.invoice_item_id and self.operation_id:
+            from apps.app_inventory.models import ProductTemplate
+
+            op = self.operation
+            template = self.invoice_item.product_template
+            if kind == InvoiceItemAdjustmentKind.EDITED:
+                if self.invoice_item.has_addition_rows and not (
+                    self.invoice_item.item_adjustments.filter(
+                        reversed_by__isnull=True,
+                        reversal_of__isnull=True,
+                    ).exists()
+                ):
+                    raise ValidationError(
+                        _("Cannot adjust a void added item.")
+                    )
+            if (
+                op.operation_type == OperationType.SALE
+                and template.tracking_mode
+                == ProductTemplate.TrackingMode.INDIVIDUAL
+                and self.new_quantity is not None
+                and self.new_quantity not in (Decimal("0"), Decimal("1"))
+            ):
+                raise ValidationError(
+                    _("Each animal must be sold on its own line with quantity 1.")
+                )
+            if (
+                kind == InvoiceItemAdjustmentKind.ADDED
+                and self.new_quantity is not None
+            ):
+                min_qty = template.minimum_quantity
+                if min_qty and min_qty > 0 and (self.new_quantity % min_qty) != 0:
+                    raise ValidationError(
+                        _(
+                            "Quantity %(qty)s must be a multiple of the minimum "
+                            "increment %(min)s for '%(p)s'."
+                        )
+                        % {
+                            "qty": self.new_quantity,
+                            "min": min_qty,
+                            "p": template,
+                        }
+                    )
         # VA3: new quantity must not be less than the already-moved quantity.
         if self.new_quantity is not None and self.invoice_item_id:
             from django.db.models import Sum
@@ -689,7 +755,9 @@ class InvoiceItemAdjustment(
     # ------------------------------------------------------------------
 
     def _before_effective_quantity(self) -> Decimal:
-        """Effective quantity before this row: latest prior active row, else original."""
+        """Effective quantity before this row: latest prior active row, else base."""
+        if self.kind == InvoiceItemAdjustmentKind.ADDED:
+            return Decimal("0")
         qs = self.invoice_item.item_adjustments.filter(
             reversed_by__isnull=True,
             reversal_of__isnull=True,
@@ -698,10 +766,16 @@ class InvoiceItemAdjustment(
         if self.pk is not None:
             qs = qs.filter(pk__lt=self.pk)
         last_qty = qs.order_by("-pk").values_list("new_quantity", flat=True).first()
-        return last_qty if last_qty is not None else self.invoice_item.quantity
+        if last_qty is not None:
+            return last_qty
+        if self.invoice_item.has_addition_rows:
+            return Decimal("0")
+        return self.invoice_item.quantity
 
     def _before_effective_unit_price(self) -> Decimal:
-        """Effective unit price before this row: latest prior active row, else original."""
+        """Effective unit price before this row: latest prior active row, else base."""
+        if self.kind == InvoiceItemAdjustmentKind.ADDED:
+            return Decimal("0")
         qs = self.invoice_item.item_adjustments.filter(
             reversed_by__isnull=True,
             reversal_of__isnull=True,
@@ -710,7 +784,11 @@ class InvoiceItemAdjustment(
         if self.pk is not None:
             qs = qs.filter(pk__lt=self.pk)
         last_price = qs.order_by("-pk").values_list("new_unit_price", flat=True).first()
-        return last_price if last_price is not None else self.invoice_item.unit_price
+        if last_price is not None:
+            return last_price
+        if self.invoice_item.has_addition_rows:
+            return Decimal("0")
+        return self.invoice_item.unit_price
 
     def finalize(self):
         """Create the linked accounting :class:`Adjustment` for this row."""
@@ -786,24 +864,35 @@ class InvoiceItemAdjustment(
 
     @classmethod
     def apply_changes(
-        cls, operation, changed_items_data, reason="", date=None, officer=None
+        cls,
+        operation,
+        changed_items_data,
+        reason="",
+        date=None,
+        officer=None,
+        new_items_data=None,
     ):
-        """Apply one or more item changes atomically.
+        """Apply item edits and/or additions atomically.
 
-        Each entry is a dict with ``item``, ``new_quantity`` and/or
-        ``new_unit_price`` (either may be ``None`` when the other changed). Each
-        changed item creates its own ``InvoiceItemAdjustment`` row and linked
+        Each entry in *changed_items_data* is a dict with ``item``,
+        ``new_quantity`` and/or ``new_unit_price`` (either may be ``None``).
+        Each entry in *new_items_data* is a dict with ``product_template``,
+        ``description``, ``new_quantity`` and ``new_unit_price``. Every changed
+        or added item creates its own ``InvoiceItemAdjustment`` row and linked
         accounting ``Adjustment``; all rows share one ``batch_number``.
         """
         cls._validate_operation(operation)
-        changes = list(changed_items_data)
-        if not changes:
+        changes = list(changed_items_data or [])
+        additions = list(new_items_data or [])
+        if not changes and not additions:
             raise ValidationError(_("At least one item change is required."))
         date = date or timezone.now().date()
         if operation.operation_type == OperationType.PURCHASE:
-            row_type = InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE
+            inc_type = InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE
+            dec_type = InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE
         else:
-            row_type = InvoiceItemAdjustmentType.SALE_ITEM_INCREASE
+            inc_type = InvoiceItemAdjustmentType.SALE_ITEM_INCREASE
+            dec_type = InvoiceItemAdjustmentType.SALE_ITEM_DECREASE
 
         with db_transaction.atomic():
             batch_number = cls.next_batch_number(operation)
@@ -812,9 +901,56 @@ class InvoiceItemAdjustment(
                 row = cls(
                     operation=operation,
                     invoice_item=changed["item"],
-                    type=row_type,
+                    kind=InvoiceItemAdjustmentKind.EDITED,
+                    type=inc_type,
                     new_quantity=changed.get("new_quantity"),
                     new_unit_price=changed.get("new_unit_price"),
+                    reason=reason,
+                    date=date,
+                    officer=officer,
+                    batch_number=batch_number,
+                )
+                if row.value_delta < 0:
+                    row.type = dec_type
+                row.save()
+                row.finalize()
+                rows.append(row)
+
+            from apps.app_inventory.models import InvoiceItem
+
+            for added in additions:
+                template = added.get("product_template")
+                new_qty = added.get("new_quantity")
+                new_price = added.get("new_unit_price")
+                if template is None:
+                    raise ValidationError(_("A product template is required."))
+                if (
+                    new_qty is None
+                    or new_price is None
+                    or Decimal(new_qty) <= 0
+                    or Decimal(new_price) <= 0
+                ):
+                    raise ValidationError(
+                        _("An added item requires positive quantity and unit price.")
+                    )
+                new_qty = Decimal(new_qty)
+                new_price = Decimal(new_price)
+                item = InvoiceItem(
+                    operation=operation,
+                    product_template=template,
+                    description=(added.get("description") or "").strip(),
+                    quantity=new_qty,
+                    unit_price=new_price,
+                    origin=Origin.MANUAL,
+                )
+                item.save()
+                row = cls(
+                    operation=operation,
+                    invoice_item=item,
+                    kind=InvoiceItemAdjustmentKind.ADDED,
+                    type=inc_type,
+                    new_quantity=new_qty,
+                    new_unit_price=new_price,
                     reason=reason,
                     date=date,
                     officer=officer,
@@ -862,9 +998,10 @@ class InvoiceItemAdjustment(
         """Block reversal when the resulting effective quantity is below moved.
 
         Reversing a quantity-bearing row restores the quantity from the latest
-        prior active row (or the original item quantity). If movements already
-        exceed that quantity, reversing would leave stock above the contract;
-        the officer must reverse the movements first.
+        prior active row (or the item's base effective quantity; 0 for an
+        added item or an ADDED row). If movements already exceed that quantity,
+        reversing would leave stock above the contract; the officer must
+        reverse the movements first.
         """
         if self.new_quantity is None:
             return
@@ -872,21 +1009,27 @@ class InvoiceItemAdjustment(
 
         from apps.app_inventory.stock import active_lines_for_item
 
-        prior_qty = (
-            type(self).objects.filter(
-                invoice_item_id=self.invoice_item_id,
-                pk__lt=self.pk,
-                reversed_by__isnull=True,
-                reversal_of__isnull=True,
-                new_quantity__isnull=False,
+        if self.kind == InvoiceItemAdjustmentKind.ADDED:
+            effective_after = Decimal("0")
+        else:
+            prior_qty = (
+                type(self).objects.filter(
+                    invoice_item_id=self.invoice_item_id,
+                    pk__lt=self.pk,
+                    reversed_by__isnull=True,
+                    reversal_of__isnull=True,
+                    new_quantity__isnull=False,
+                )
+                .order_by("-pk")
+                .values_list("new_quantity", flat=True)
+                .first()
             )
-            .order_by("-pk")
-            .values_list("new_quantity", flat=True)
-            .first()
-        )
-        effective_after = (
-            prior_qty if prior_qty is not None else self.invoice_item.quantity
-        )
+            if prior_qty is not None:
+                effective_after = prior_qty
+            elif self.invoice_item.has_addition_rows:
+                effective_after = Decimal("0")
+            else:
+                effective_after = self.invoice_item.quantity
         moved = quantize_quantity(
             active_lines_for_item(self.invoice_item).aggregate(
                 total=Sum("quantity")

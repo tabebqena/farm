@@ -26,6 +26,7 @@ from apps.app_inventory.stock import (
     remaining_quantity,
 )
 from apps.app_inventory.tests.general import (
+    make_commodity_template,
     make_entity,
     make_invoice_item,
     make_operation,
@@ -75,7 +76,7 @@ class StockMovementStateTest(TestCase):
             active=True,
             role=StakeholderRole.CLIENT,
         )
-        self.template = make_product_template()
+        self.template = make_commodity_template("Calves")
         self.template.entities.add(self.project)
         self.product = make_product(self.template, entity=self.project)
 
@@ -202,7 +203,7 @@ class StockPortfolioTest(TestCase):
         self.template.entities.add(self.project)
         self.feed = _feed_template("Feed Mix")
         self.feed.entities.add(self.project)
-        self.other_template = make_product_template("Sheep")
+        self.other_template = make_commodity_template("Sheep")
         self.other_template.entities.add(self.project)
 
     def _receive(self, product, qty, price):
@@ -321,7 +322,7 @@ class StockPendingItemsTest(TestCase):
             active=True,
             role=StakeholderRole.CLIENT,
         )
-        self.template = make_product_template()
+        self.template = make_commodity_template("Calves")
         self.template.entities.add(self.project)
 
     def test_pending_inbound_for_unreceived_purchase(self):
@@ -552,7 +553,11 @@ class CapitalReleaseOnDisposalTest(TestCase):
         self.assertEqual(inventory_value(self.project), Decimal("0.00"))
 
     def test_partial_sale_scales_mark(self):
-        product = self._animal(qty=10)
+        commodity = make_commodity_template("Feed Lot")
+        commodity.entities.add(self.project)
+        product = make_product(
+            commodity, unit_price=Decimal("100.00"), quantity=10, entity=self.project
+        )
         self._purchase(product, Decimal("10"))
         self._gain(product, Decimal("500.00"))
         self.assertEqual(inventory_value(self.project), Decimal("1500.00"))

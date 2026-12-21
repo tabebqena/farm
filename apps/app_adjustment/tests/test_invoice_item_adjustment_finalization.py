@@ -28,6 +28,7 @@ from .item_adjustment_helpers import (
     make_vendor,
     make_client,
     link_client,
+    make_commodity_template,
 )
 
 
@@ -85,7 +86,7 @@ class FinalizationTest(TestCase):
         link_client(self.project, client)
         op = make_sale_op(client, self.project, self.officer, Decimal("400.00"))
         item = make_invoice_with_item(
-            op, self.template, Decimal("4"), Decimal("100.00")
+            op, make_commodity_template(), Decimal("4"), Decimal("100.00")
         )
         row = make_item_adj(
             op,

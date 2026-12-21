@@ -1210,6 +1210,7 @@ class RegisterDeferredMovementsView(View):
         invoice_item = form.cleaned_data["invoice_item"]
         qty_to_move = form.cleaned_data["quantity"]
         notes = form.cleaned_data.get("notes", "")
+        product = form.cleaned_data.get("product")
 
         # Determine remaining qty that can be moved (net of reversals —
         # originals that have since been reversed no longer count).
@@ -1236,9 +1237,12 @@ class RegisterDeferredMovementsView(View):
             with db_transaction.atomic():
                 # Concurrency: lock the item's products before the
                 # availability/remaining checks and line inserts.
-                Product.lock_ids(
+                product_ids = list(
                     invoice_item.products.values_list("pk", flat=True)
                 )
+                if product is not None:
+                    product_ids.append(product.pk)
+                Product.lock_ids(product_ids)
                 created_count = invoice_item.create_movements(
                     operation=operation,
                     qty_to_move=qty_to_move,
@@ -1246,6 +1250,7 @@ class RegisterDeferredMovementsView(View):
                     officer=request.user,
                     notes=notes,
                     group_key=group_key,
+                    product=product,
                 )
 
             messages.success(

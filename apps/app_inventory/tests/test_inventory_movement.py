@@ -16,6 +16,7 @@ from apps.app_inventory.models import (
 )
 from apps.app_inventory.stock import active_lines_for_item, movement_state
 from apps.app_inventory.tests.general import (
+    make_commodity_template,
     make_entity,
     make_invoice_item,
     make_operation,
@@ -55,6 +56,7 @@ class InventoryMovementCreationTest(TestCase):
             role=StakeholderRole.CLIENT,
         )
         self.template = make_product_template("Calves")
+        self.commodity = make_commodity_template("Feed")
 
     def test_create_inventory_movement_purchase(self):
         """Test creating inventory movement lines for a PURCHASE operation.
@@ -209,9 +211,9 @@ class InventoryMovementCreationTest(TestCase):
             proxy_class=SaleOperation,
             operation_type=OperationType.SALE,
         )
-        item = make_invoice_item(sale, self.template, quantity=Decimal("10.00"))
+        item = make_invoice_item(sale, self.commodity, quantity=Decimal("10.00"))
         # The sold stock belongs to the selling project (the destination).
-        product = make_product(self.template, entity=self.project)
+        product = make_product(self.commodity, entity=self.project)
         item.products.add(product)
 
         self.client.login(username="officer1", password="testpass")
@@ -303,14 +305,16 @@ class InventoryMovementCreationTest(TestCase):
             proxy_class=SaleOperation,
             operation_type=OperationType.SALE,
         )
-        item = make_invoice_item(sale, self.template, quantity=Decimal("10.00"))
+        item = make_invoice_item(
+            sale, product.product_template, quantity=Decimal("10.00")
+        )
         item.products.add(product)
         return sale, item
 
     def test_sale_movement_rejects_product_owned_by_another_entity(self):
         """A SALE movement line cannot move a product owned by another project."""
         other_project = make_project_entity("Other Farm")
-        product = make_product(self.template, entity=other_project)
+        product = make_product(self.commodity, entity=other_project)
         sale, item = self._make_sale_with_product(product)
 
         line = InventoryMovementLine(
@@ -326,7 +330,7 @@ class InventoryMovementCreationTest(TestCase):
 
     def test_sale_movement_rejects_product_without_owner(self):
         """Outbound movement of an ownerless product is rejected."""
-        product = make_product(self.template)  # entity=None
+        product = make_product(self.commodity)  # entity=None
         sale, item = self._make_sale_with_product(product)
 
         line = InventoryMovementLine(
@@ -342,7 +346,7 @@ class InventoryMovementCreationTest(TestCase):
 
     def test_sale_movement_accepts_product_owned_by_selling_project(self):
         """A SALE movement line is valid when the product belongs to the selling project."""
-        product = make_product(self.template, entity=self.project)
+        product = make_product(self.commodity, entity=self.project)
         sale, item = self._make_sale_with_product(product)
 
         line = InventoryMovementLine(
@@ -413,7 +417,9 @@ class InventoryMovementCreationTest(TestCase):
             op = make_operation(source, destination, self.officer, proxy, op_type)
             line = InventoryMovementLine(
                 operation=op,
-                invoice_item=make_invoice_item(op, template),
+                invoice_item=make_invoice_item(
+                    op, template, quantity=Decimal("1.00")
+                ),
                 product=None,
                 quantity=Decimal("1.00"),
             )
@@ -489,8 +495,16 @@ class InventoryMovementCreationTest(TestCase):
 
     def test_sale_movement_rejects_qty_beyond_on_hand(self):
         """A SALE of a physically-present product cannot dispatch more than on hand."""
-        product = self._make_received_product(qty=Decimal("10.00"))
-        line = self._outbound_line(SaleOperation, product, Decimal("15.00"), Decimal("12.00"))
+        product = self._make_received_product(
+            qty=Decimal("10.00"), template=self.commodity
+        )
+        line = self._outbound_line(
+            SaleOperation,
+            product,
+            Decimal("15.00"),
+            Decimal("12.00"),
+            template=self.commodity,
+        )
         with self.assertRaises(ValidationError):
             line.full_clean()
 

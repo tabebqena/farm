@@ -219,10 +219,15 @@ falls back to its nominal `quantity`, so a pre-receipt valuation still counts.
 > **Effective quantity.** `pending_items`, `build_movement_json`, the over-delivery
 > guard and deferred-movement remaining quantity all read
 > `InvoiceItem.adjusted_quantity` (latest active, non-mirror
-> `InvoiceItemAdjustment.new_quantity`, else original `quantity`), so a quantity
-> increase creates additional pending obligations and a decrease caps movements.
-> On deferred INDIVIDUAL PURCHASE receipt, obligated-only linked products are
-> reused first; remaining heads get new tagged `Product` rows via lazy creation.
+> `InvoiceItemAdjustment.new_quantity`, else original `quantity`; items created
+> via an `ADDED` item adjustment use base 0, so a reversed addition reports no
+> pending), so a quantity increase creates additional pending obligations and a
+> decrease caps movements. On deferred INDIVIDUAL PURCHASE receipt,
+> obligated-only linked products are reused first; remaining heads get new
+> tagged `Product` rows via lazy creation. On SALE dispatch, the officer selects
+> the active stock product(s) matching the item template (INDIVIDUAL qty-1 per
+> tagged animal; COMMODITY qty ≤ on-hand); the selected product is linked to the
+> invoice item and internal-client buyer receipts are created too.
 
 **Example invariant:** 100 kg @ $2 received, then 30 kg consumed → `movement_state == {"quantity": 70.00, "value": 140.00}` ([`test_stock.py`](../../../apps/app_inventory/tests/test_stock.py:109)).
 

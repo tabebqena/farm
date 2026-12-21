@@ -23,6 +23,9 @@
               <div class="col-12 col-md-5">
                 <small class="text-muted d-md-none">{% trans 'Product' %}:</small>
                 <a href="{% url 'product_detail' item.pk %}" class="text-decoration-none">{{ item.product_template.name }}</a>
+                {% if item.is_void_added_item %}
+                  <span class="badge bg-secondary bg-opacity-10 text-secondary ms-1">{% trans 'VOID' %}</span>
+                {% endif %}
               </div>
               <div class="col-12 col-md-3 d-none d-lg-block">
                 <small class="text-muted">{% trans 'Description' %}:</small>

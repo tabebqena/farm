@@ -16,6 +16,7 @@ from .item_adjustment_helpers import (
     link_client,
     link_vendor,
     make_client,
+    make_commodity_template,
     make_invoice_with_item,
     make_item_adj,
     make_officer,
@@ -238,10 +239,11 @@ class DecreaseWithMovementsTest(TestCase):
         client = make_client("Buyer")
         link_client(self.project, client)
         sale_op = make_sale_op(client, self.project, self.officer)
+        commodity = make_commodity_template()
         item = make_invoice_with_item(
-            sale_op, self.template, Decimal("10"), Decimal("100.00")
+            sale_op, commodity, Decimal("10"), Decimal("100.00")
         )
-        product = make_product_for_item(self.template, item, Decimal("100.00"))
+        product = make_product_for_item(commodity, item, Decimal("100.00"))
         product.entity = self.project
         product.save()
 

@@ -9812,3 +9812,54 @@ msgstr ""
 "لا يمكن عكس تسوية هذا الصنف: الكمية الناتجة (%(new)s) ستكون أقل من الكمية "
 "المنقولة بالفعل (%(moved)s) لـ '%(item)s'. اعكس الحركات أولاً ثم اعكس "
 "التسوية."
+
+msgid "A new item requires both quantity and unit price."
+msgstr "يتطلب الصنف الجديد الكمية وسعر الوحدة معًا."
+
+msgid "A product template is required."
+msgstr "قالب المنتج مطلوب."
+
+msgid "Add another item"
+msgstr "إضافة صنف آخر"
+
+msgid "An added item requires both quantity and unit price."
+msgstr "يتطلب الصنف المضاف الكمية وسعر الوحدة معًا."
+
+msgid "An added item requires positive quantity and unit price."
+msgstr "يتطلب الصنف المضاف كمية وسعر وحدة موجبين."
+
+msgid "Cannot adjust a void added item."
+msgstr "لا يمكن تعديل صنف مضاف ملغى."
+
+msgid "Each animal must be moved on its own line with quantity 1."
+msgstr "يجب نقل كل حيوان في سطر مستقل بكمية 1."
+
+msgid "Each animal must be sold on its own line with quantity 1."
+msgstr "يجب بيع كل حيوان في سطر مستقل بكمية 1."
+
+msgid "Item added"
+msgstr "صنف مضاف"
+
+msgid "Item edited"
+msgstr "صنف معدّل"
+
+msgid "Please select a valid product template for the new item."
+msgstr "يرجى اختيار قالب منتج صالح للصنف الجديد."
+
+msgid "Product does not match the invoice item's template."
+msgstr "المنتج لا يطابق قالب صنف الفاتورة."
+
+msgid "Remove"
+msgstr "إزالة"
+
+msgid "Select a stock product for invoice item %(pk)s."
+msgstr "اختر منتجًا من المخزون لصنف الفاتورة %(pk)s."
+
+msgid "Select a stock product for this item."
+msgstr "اختر منتجًا من المخزون لهذا الصنف."
+
+msgid "Stock Product"
+msgstr "منتج المخزون"
+
+msgid "— select product —"
+msgstr "— اختر منتجًا —"

@@ -10,6 +10,7 @@ from .item_adjustment_helpers import (
     link_client,
     link_vendor,
     make_client,
+    make_commodity_template,
     make_invoice_with_item,
     make_item_adj,
     make_officer,
@@ -33,6 +34,7 @@ class LedgerEntryTest(TestCase):
         self.client = make_client()
         link_client(self.project, self.client)
         self.template = make_product_template()
+        self.commodity = make_commodity_template()
 
     def _purchase_setup(self, qty, price):
         op = make_purchase_op(self.project, self.vendor, self.officer, qty * price)
@@ -42,8 +44,8 @@ class LedgerEntryTest(TestCase):
 
     def _sale_setup(self, qty, price):
         op = make_sale_op(self.client, self.project, self.officer, qty * price)
-        item = make_invoice_with_item(op, self.template, qty, price)
-        product = make_product_for_item(self.template, item, price)
+        item = make_invoice_with_item(op, self.commodity, qty, price)
+        product = make_product_for_item(self.commodity, item, price)
         return op, item, product
 
     def test_purchase_price_decrease_ledger_entry(self):

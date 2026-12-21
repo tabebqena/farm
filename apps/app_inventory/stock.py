@@ -462,10 +462,13 @@ def pending_items(entity=None, as_of=None):
     One query: issued and moved quantities are annotated in SQL, so the cost
     does not grow with the number of items or movement lines.
     """
-    from django.db.models import Case, DecimalField, F, OuterRef, Subquery, Value, When
+    from django.db.models import Case, DecimalField, Exists, F, OuterRef, Subquery, Value, When
     from django.db.models.functions import Coalesce
 
-    from apps.app_adjustment.models import InvoiceItemAdjustment
+    from apps.app_adjustment.models import (
+        InvoiceItemAdjustment,
+        InvoiceItemAdjustmentKind,
+    )
     from apps.app_inventory.models import InvoiceItem
 
     qty_field = DecimalField(max_digits=14, decimal_places=QUANTITY_PLACES)
@@ -483,9 +486,20 @@ def pending_items(entity=None, as_of=None):
         .values("new_quantity")[:1],
         output_field=qty_field,
     )
+    has_addition = Exists(
+        InvoiceItemAdjustment.objects.filter(
+            invoice_item=OuterRef("pk"),
+            kind=InvoiceItemAdjustmentKind.ADDED,
+        )
+    )
+    base_effective_quantity = Case(
+        When(has_addition=True, then=Value(Decimal("0.00"))),
+        default=F("quantity"),
+        output_field=qty_field,
+    )
     effective_quantity = Coalesce(
         latest_adjusted_quantity,
-        F("quantity"),
+        base_effective_quantity,
         output_field=qty_field,
     )
     issued_qty = Case(
@@ -508,7 +522,8 @@ def pending_items(entity=None, as_of=None):
         qs = qs.filter(operation__date__lte=as_of)
 
     qs = (
-        qs.annotate(effective_quantity=effective_quantity)
+        qs.annotate(has_addition=has_addition)
+        .annotate(effective_quantity=effective_quantity)
         .annotate(
             issued_qty=issued_qty,
             moved_qty=Coalesce(

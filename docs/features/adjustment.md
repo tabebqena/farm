@@ -33,21 +33,28 @@ Adjustments are typed and the type implicitly determines the effect (INCREASE or
 
 ## Invoice item adjustments
 
-`InvoiceItemAdjustment` records exactly one changed existing invoice item on a
-PURCHASE or SALE (new quantity and/or new unit price; quantity `0` is a financial
-removal). Each row links 1:1 to an accounting `Adjustment`
-(`related_name="item_adjustment"`).
+`InvoiceItemAdjustment` records exactly one change to a PURCHASE or SALE
+invoice: adding a new item (`kind=ADDED`), or editing an existing item's
+quantity/unit price (`kind=EDITED`; quantity `0` is a financial removal). Each
+row links 1:1 to an accounting `Adjustment` (`related_name="item_adjustment"`).
 
-- The record item-adjustment screen can change several items in one submit:
-  `InvoiceItemAdjustment.apply_changes()` creates one row + one `Adjustment` +
-  one transaction per changed item, shares one `batch_number`, and is atomic
-  (all-or-nothing).
+- The Adjust Items screen can add new items, edit existing items and zero
+  items in one submit: `InvoiceItemAdjustment.apply_changes()` creates one row
+  + one `Adjustment` + one transaction per changed/added item, shares one
+  `batch_number`, and is atomic (all-or-nothing).
+- `ADDED` rows create the `InvoiceItem` (`origin=MANUAL`) and use a 0/0
+  baseline, so `value_delta = quantity × unit_price` and the linked
+  `Adjustment` is `*_ITEM_CORRECTION_INCREASE`. No movement lines are created;
+  the added item appears as a pending obligation and is moved manually later.
 - `quantity_delta` / `value_delta` are computed from the item's before-effective
   state (latest prior active, non-mirror row), so sequential rows each report
-  only their own incremental delta.
+  only their own incremental delta. For items created via `ADDED`, the base
+  fallback is 0/0.
 - `InvoiceItem.adjusted_quantity`, `adjusted_unit_price`,
   `adjusted_total_price` and `has_adjustments` read active non-reversed,
-  non-mirror rows.
+  non-mirror rows; an item whose `ADDED` row is reversed has effective 0/0 and
+  is shown as **VOID** (`is_void_added_item`).
+- Row `type` follows the signed delta (increase/decrease).
 - Reversing the linked `Adjustment` delegates to
   `InvoiceItemAdjustment.reverse()` (and vice versa), restoring the previous
   effective values. Only the newest active row for an item may be reversed: if a
@@ -55,15 +62,20 @@ removal). Each row links 1:1 to an accounting `Adjustment`
   adjustment for this item") before any linked adjustment/transaction is written.
   Reverse the later rows first; rows on different items remain independent.
 - Reversing a row that sets `new_quantity` is also blocked when the effective
-  quantity after reversal (latest prior active row, else original item quantity)
-  would be below the active moved quantity — `ValidationError` telling the
-  officer to reverse the movements first. Price-only rows are unaffected.
+  quantity after reversal (latest prior active row, else base effective
+  quantity; 0 for an `ADDED` row) would be below the active moved quantity —
+  `ValidationError` telling the officer to reverse the movements first.
+  Price-only rows are unaffected.
+- **SALE INDIVIDUAL** items are limited to quantity 1: enforced in
+  `SaleItemForm`, `InvoiceItem.clean` (SALE only), `InvoiceItemAdjustment.clean`,
+  and sale movement lines (`InventoryMovementLine.clean`). PURCHASE INDIVIDUAL
+  bulk invoice lines (e.g. 10 calves) remain allowed.
 - Inventory treats `adjusted_quantity` as the effective contract quantity:
   movement caps, movement-form `max_allowed`, deferred-movement remaining and
   `pending_items` all follow it. An adjustment itself is purely financial — it
   never creates or removes stock; extra quantity is received/dispatched via
   movement lines (INDIVIDUAL purchases mint new tagged `Product` rows for extra
-  heads).
+  heads; SALE movements select active product(s) matching the item template).
 
 ---
 

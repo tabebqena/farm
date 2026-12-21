@@ -489,9 +489,30 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
     # ------------------------------------------------------------------
 
     @property
+    def has_addition_rows(self) -> bool:
+        """Whether this item was created by an ``ADDED`` item adjustment."""
+        from apps.app_adjustment.models import InvoiceItemAdjustmentKind
+
+        return self.item_adjustments.filter(
+            kind=InvoiceItemAdjustmentKind.ADDED
+        ).exists()
+
+    @property
+    def is_void_added_item(self) -> bool:
+        """True when an added item's addition was reversed and nothing is active."""
+        if not self.has_addition_rows:
+            return False
+        return not self.item_adjustments.filter(
+            reversed_by__isnull=True,
+            reversal_of__isnull=True,
+        ).exists()
+
+    @property
     def adjusted_quantity(self) -> Decimal:
         """Effective quantity = most recent ``new_quantity`` from active
-        (non-reversed, non-mirror) item adjustments, or original if none."""
+        (non-reversed, non-mirror) item adjustments, else the base quantity.
+        An item created via an ADDED row has base 0 (so a reversed addition
+        leaves effective quantity 0)."""
         last_qty = (
             self.item_adjustments.filter(
                 reversed_by__isnull=True,
@@ -502,12 +523,17 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
             .values_list("new_quantity", flat=True)
             .first()
         )
-        return last_qty if last_qty is not None else self.quantity
+        if last_qty is not None:
+            return last_qty
+        if self.has_addition_rows:
+            return Decimal("0")
+        return self.quantity
 
     @property
     def adjusted_unit_price(self) -> Decimal:
         """Effective unit price = most recent ``new_unit_price`` from active
-        (non-reversed, non-mirror) item adjustments, or original if none."""
+        (non-reversed, non-mirror) item adjustments, else the base price.
+        An item created via an ADDED row has base 0."""
         last_price = (
             self.item_adjustments.filter(
                 reversed_by__isnull=True,
@@ -518,7 +544,11 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
             .values_list("new_unit_price", flat=True)
             .first()
         )
-        return last_price if last_price is not None else self.unit_price
+        if last_price is not None:
+            return last_price
+        if self.has_addition_rows:
+            return Decimal("0")
+        return self.unit_price
 
     @property
     def adjusted_total_price(self) -> Decimal:
@@ -573,6 +603,15 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
                     "nature": self.product_template.get_nature_display(),
                     "op_type": op_type,
                 }
+            )
+        if (
+            op_type == OperationType.SALE
+            and self.product_template.tracking_mode
+            == ProductTemplate.TrackingMode.INDIVIDUAL
+            and self.quantity != Decimal("1")
+        ):
+            raise ValidationError(
+                _("Each animal must be sold on its own line with quantity 1.")
             )
         # Unit consistency: quantity must be a positive multiple of the
         # template's minimum quantity increment (e.g. 1 for Head, 0.01 for Kg)
@@ -733,7 +772,7 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
 
     def create_movements(
         self, operation, qty_to_move, date, officer, notes="", group_key=None,
-        origin=None,
+        origin=None, product=None,
     ):
         """
         Create ``InventoryMovementLine`` records for this invoice item.
@@ -760,6 +799,25 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         group_key = group_key or InventoryMovementLine.next_batch_number(operation)
         products = list(self.products.all())
         created_count = 0
+
+        if operation.operation_type == OperationType.SALE and product is not None:
+            qty = (
+                Decimal("1.00")
+                if template.tracking_mode
+                == ProductTemplate.TrackingMode.INDIVIDUAL
+                else qty_to_move
+            )
+            return InventoryMovementLine.create_sale_movement_lines(
+                operation=operation,
+                invoice_item=self,
+                product=product,
+                quantity=qty,
+                date=date,
+                officer=officer,
+                notes=notes,
+                group_key=group_key,
+                origin=origin,
+            )
 
         if template.tracking_mode == ProductTemplate.TrackingMode.INDIVIDUAL:
             heads_to_move = max(int(qty_to_move), 1)
@@ -815,6 +873,11 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
                         origin=origin,
                     )
                     created_count += 1
+            elif operation.operation_type == OperationType.SALE:
+                raise ValidationError(
+                    _("Select a stock product for invoice item %(pk)s.")
+                    % {"pk": self.pk}
+                )
             else:
                 # No products materialised yet — create one line per head; each
                 # line lazy-creates its own tagged Product (INDIVIDUAL).
@@ -1520,6 +1583,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                 # Unit consistency: quantity must be a positive multiple of the
                 # template's minimum increment (e.g. 1 for Head, 0.01 for Kg).
                 self._validate_unit_multiple()
+                self._validate_individual_quantity()
             # Movement lines ARE the physical move, so obligated-only products are
             # allowed here; terminal operations carry the matching terminal status.
             self._validate_status_allowance()
@@ -1596,6 +1660,19 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                     "increment %(min)s for '%(p)s'."
                 )
                 % {"qty": self.quantity, "min": min_qty, "p": self.product}
+            )
+
+    def _validate_individual_quantity(self):
+        """On a SALE, an INDIVIDUAL product moves one head per line (qty 1)."""
+        if (
+            self.operation_id is not None
+            and self.operation.operation_type == OperationType.SALE
+            and self.product.product_template.tracking_mode
+            == ProductTemplate.TrackingMode.INDIVIDUAL
+            and self.quantity != Decimal("1")
+        ):
+            raise ValidationError(
+                _("Each animal must be moved on its own line with quantity 1.")
             )
 
     def _validate_status_allowance(self):
@@ -1770,6 +1847,67 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
         return created
 
     @classmethod
+    def create_sale_movement_lines(
+        cls,
+        *,
+        operation,
+        invoice_item,
+        product,
+        quantity,
+        date,
+        officer,
+        notes="",
+        group_key=None,
+        origin=None,
+    ):
+        """Record an outbound SALE movement against *product* and link it.
+
+        Also mints + receives the buyer's copy for an internal client, matching
+        ``SaleOperation._link_sold_product``. Returns the number of lines
+        created (1 for an external sale; 2 for an internal-client INDIVIDUAL
+        receipt, etc.).
+        """
+        product.invoice_items.add(invoice_item)
+        group_key = group_key or cls.next_batch_number(operation)
+        cls.objects.create(
+            operation=operation,
+            invoice_item=invoice_item,
+            product=product,
+            quantity=quantity,
+            date=date,
+            officer=officer,
+            notes=notes,
+            group_key=group_key,
+            origin=origin,
+        )
+        created_count = 1
+        client = operation.source
+        if getattr(client, "is_internal", False):
+            buyer_products = InvoiceItem.create_products_for_item(
+                invoice_item=invoice_item,
+                entity=client,
+                quantity=quantity,
+                unit_price=invoice_item.unit_price,
+            )
+            per_product_qty = (
+                Decimal("1") if len(buyer_products) > 1 else quantity
+            )
+            for buyer_product in buyer_products:
+                cls.objects.create(
+                    operation=operation,
+                    invoice_item=invoice_item,
+                    product=buyer_product,
+                    quantity=per_product_qty,
+                    date=date,
+                    officer=officer,
+                    notes=notes,
+                    group_key=group_key,
+                    origin=origin,
+                )
+                created_count += 1
+        return created_count
+
+    @classmethod
     def create_for_operation(cls, operation, formset, date, officer, notes=""):
         """
         Create ``InventoryMovementLine`` records from a validated movement formset.
@@ -1827,6 +1965,29 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                     sub.full_clean()
                     sub.save()
                     created_count += 1
+                continue
+
+            if operation.operation_type == OperationType.SALE:
+                product = line.product
+                if product is None:
+                    product = line.invoice_item.products.first()
+                if product is None:
+                    raise ValidationError(
+                        _("Select a stock product for invoice item %(pk)s.")
+                        % {"pk": line.invoice_item.pk}
+                    )
+                if line.group_key is None:
+                    line.group_key = cls.next_batch_number(operation)
+                created_count += cls.create_sale_movement_lines(
+                    operation=operation,
+                    invoice_item=line.invoice_item,
+                    product=product,
+                    quantity=line.quantity,
+                    date=date,
+                    officer=officer,
+                    notes=notes,
+                    group_key=line.group_key,
+                )
                 continue
 
             # Derive the product from the invoice_item's first linked Product
