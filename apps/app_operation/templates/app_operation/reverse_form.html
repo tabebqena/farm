@@ -20,6 +20,14 @@
     </div>
   </div>
 {% endblock %}
+{% block reversal_extra_fields %}
+<div class="mb-4">
+  <label for="reversal_date" class="form-label fw-bold">{% trans "Reversal Date (optional)" %}</label>
+  <input type="date" name="reversal_date" id="reversal_date" class="form-control"
+    value="{{ reversal_date_value|default:'' }}" min="{{ operation.date|date:'Y-m-d' }}">
+  <div class="form-text">{% trans "Leave empty to use the current date and time." %}</div>
+</div>
+{% endblock %}
 {% block reason_options %}
   <option value="Data Entry Error">{% trans "Data Entry Error" %}</option>
   <option value="Incorrect Amount">{% trans "Incorrect Amount" %}</option>

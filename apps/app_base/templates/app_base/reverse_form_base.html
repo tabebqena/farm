@@ -33,6 +33,7 @@
 
             <form method="post">
               {% csrf_token %}
+              {% block reversal_extra_fields %}{% endblock %}
 
               <div class="mb-4">
                 <label for="reversal_reason" class="form-label fw-bold">{% trans "Reversal Reason" %} <span class="text-danger">*</span></label>

@@ -15,6 +15,26 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — Optional reversal date on the operation reversal form (2.27.3)
+
+### Added
+- **Optional reversal date field** (`operation/reverse_form.html`,
+  `OperationReverseView`): the operation reversal form now accepts a
+  `reversal_date` (date input, optional). Leaving it blank keeps the current
+  timestamp; selecting a day reverses the operation and its mirror
+  transactions on that business date using the current Cairo wall-clock time,
+  so the same-day timestamp cannot precede the original. Invalid dates and
+  dates before the original operation are rejected by the form/model guard.
+- Base reversal template gained a `reversal_extra_fields` block for
+  per-reversal form extensions; other reversal forms are unchanged.
+
+### Tests
+- `test_views_operation_reverse.py`: optional field rendering, selected date
+  applied to reversal and mirror transactions, blank date default, date before
+  original rejected, malformed date rejected.
+
+---
+
 ## 2026-12-22 — Reversal timestamp guard and legacy reversal-date repair (2.27.2)
 
 ### Fixed
