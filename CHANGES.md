@@ -15,6 +15,24 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Price adjustments reach product cost; edit validation mirrors wizard (2.23.1)
+
+### Fixed
+- **Purchase unit-price adjustments now update stock cost.** Linked
+  `Product.unit_price` rows are synced to the item's effective price when a
+  purchase price adjustment is finalized or reversed, and newly received
+  products are costed at `InvoiceItem.adjusted_unit_price`. Sale price
+  adjustments change revenue only and leave product cost untouched.
+- **Existing-item edits mirror the invoice wizard validation:**
+  `InvoiceItemAdjustment.clean()` now rejects positive `new_quantity` values
+  that are not multiples of the template's `minimum_quantity` and rejects
+  non-positive `new_unit_price` (zero quantity removal remains allowed when no
+  movement exists). Added items already enforced these rules.
+- Specs updated: `docs/features/adjustment.md`, `docs/features/stock.md`,
+  `op_9_purchase.md` and `op_10_sale.md`.
+
+---
+
 ## 2026-12-21 — Add/edit/zero invoice items via item adjustments (2.23.0)
 
 ### Added

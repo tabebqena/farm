@@ -9863,3 +9863,6 @@ msgstr "منتج المخزون"
 
 msgid "— select product —"
 msgstr "— اختر منتجًا —"
+
+msgid "Unit price must be positive."
+msgstr "يجب أن يكون سعر الوحدة موجبًا."

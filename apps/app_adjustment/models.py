@@ -673,20 +673,9 @@ class InvoiceItemAdjustment(
                     raise ValidationError(
                         _("Cannot adjust a void added item.")
                     )
-            if (
-                op.operation_type == OperationType.SALE
-                and template.tracking_mode
-                == ProductTemplate.TrackingMode.INDIVIDUAL
-                and self.new_quantity is not None
-                and self.new_quantity not in (Decimal("0"), Decimal("1"))
-            ):
-                raise ValidationError(
-                    _("Each animal must be sold on its own line with quantity 1.")
-                )
-            if (
-                kind == InvoiceItemAdjustmentKind.ADDED
-                and self.new_quantity is not None
-            ):
+            if self.new_unit_price is not None and self.new_unit_price <= 0:
+                raise ValidationError(_("Unit price must be positive."))
+            if self.new_quantity is not None and self.new_quantity > 0:
                 min_qty = template.minimum_quantity
                 if min_qty and min_qty > 0 and (self.new_quantity % min_qty) != 0:
                     raise ValidationError(
@@ -700,6 +689,16 @@ class InvoiceItemAdjustment(
                             "p": template,
                         }
                     )
+            if (
+                op.operation_type == OperationType.SALE
+                and template.tracking_mode
+                == ProductTemplate.TrackingMode.INDIVIDUAL
+                and self.new_quantity is not None
+                and self.new_quantity not in (Decimal("0"), Decimal("1"))
+            ):
+                raise ValidationError(
+                    _("Each animal must be sold on its own line with quantity 1.")
+                )
         # VA3: new quantity must not be less than the already-moved quantity.
         if self.new_quantity is not None and self.invoice_item_id:
             from django.db.models import Sum
@@ -837,10 +836,27 @@ class InvoiceItemAdjustment(
         adj.save()  # creates issuance transaction via LinkedIssuanceTransactionMixin
         self.adjustment = adj
         self.save(update_fields=["adjustment"])
+        self._sync_purchase_product_cost()
         logger.debug(
             f"InvoiceItemAdjustment finalized | item_adjustment_pk={self.pk} | "
             f"adjustment_pk={adj.pk}"
         )
+
+    def _sync_purchase_product_cost(self):
+        """Push a PURCHASE item's effective unit price onto its linked products.
+
+        Purchase price corrections change the carried stock cost; SALE price
+        corrections only affect revenue and leave product cost untouched.
+        """
+        if self.operation.operation_type != OperationType.PURCHASE:
+            return
+        effective_price = self.invoice_item.adjusted_unit_price
+        if effective_price <= 0:
+            return
+        for product in self.invoice_item.products.all():
+            if product.unit_price != effective_price:
+                product.unit_price = effective_price
+                product.save()
 
     @classmethod
     def _validate_operation(cls, operation):
@@ -1073,6 +1089,7 @@ class InvoiceItemAdjustment(
                 _from_item_adjustment=True,
             )
             result = super().reverse(officer=officer, date=date, reason=reason)
+            self._sync_purchase_product_cost()
             logger.debug("InvoiceItemAdjustment reversed successfully")
             return result
 

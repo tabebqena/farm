@@ -55,6 +55,15 @@ row links 1:1 to an accounting `Adjustment` (`related_name="item_adjustment"`).
   non-mirror rows; an item whose `ADDED` row is reversed has effective 0/0 and
   is shown as **VOID** (`is_void_added_item`).
 - Row `type` follows the signed delta (increase/decrease).
+- Validation mirrors the invoice wizard: `new_quantity` (when positive) must be
+  a multiple of the template's minimum increment, and `new_unit_price` must be
+  positive. `new_quantity=0` remains financial removal, still capped by VA3
+  (no active movement).
+- Purchase unit-price adjustments sync the effective price onto the linked
+  `Product.unit_price` rows (and newly received products use
+  `adjusted_unit_price`); reversing the price adjustment restores the prior
+  cost. Sale price adjustments change revenue only and leave product cost
+  untouched.
 - Reversing the linked `Adjustment` delegates to
   `InvoiceItemAdjustment.reverse()` (and vice versa), restoring the previous
   effective values. Only the newest active row for an item may be reversed: if a

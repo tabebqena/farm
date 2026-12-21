@@ -1728,7 +1728,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                     invoice_item=self.invoice_item,
                     entity=receiving_entity or self.operation.source,
                     quantity=self.quantity,
-                    unit_price=self.invoice_item.unit_price,
+                    unit_price=self.invoice_item.adjusted_unit_price,
                     unique_id=getattr(self, "_lazy_unique_id", None) or None,
                     gender=getattr(self, "_lazy_gender", None),
                     birth_date=getattr(self, "_lazy_birth_date", None),
@@ -1887,7 +1887,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                 invoice_item=invoice_item,
                 entity=client,
                 quantity=quantity,
-                unit_price=invoice_item.unit_price,
+                unit_price=invoice_item.adjusted_unit_price,
             )
             per_product_qty = (
                 Decimal("1") if len(buyer_products) > 1 else quantity

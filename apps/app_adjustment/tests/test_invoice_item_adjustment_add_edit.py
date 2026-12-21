@@ -291,6 +291,98 @@ class AddItemAdjustmentTest(TestCase):
                 officer=self.officer,
             )
 
+    def test_edit_existing_item_rejects_fractional_quantity_and_negative_price(self):
+        op = self._purchase()
+        item = make_invoice_with_item(
+            op, self.template, Decimal("10"), Decimal("100.00")
+        )
+        with self.assertRaises(ValidationError):
+            make_item_adj(
+                op,
+                InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+                self.officer,
+                item,
+                new_quantity=Decimal("1.5"),
+            )
+        commodity_item = make_invoice_with_item(
+            op, self.commodity, Decimal("10"), Decimal("100.00")
+        )
+        with self.assertRaises(ValidationError):
+            make_item_adj(
+                op,
+                InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+                self.officer,
+                commodity_item,
+                new_unit_price=Decimal("-5.00"),
+            )
+
+    def test_purchase_price_adjustment_syncs_linked_product_cost_and_reverses(self):
+        op = self._purchase()
+        item = make_invoice_with_item(
+            op, self.commodity, Decimal("10"), Decimal("100.00")
+        )
+        product = make_product_for_item(self.commodity, item, Decimal("100.00"))
+        row = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=Decimal("120.00"),
+        )
+        row.finalize()
+        product.refresh_from_db()
+        self.assertEqual(product.unit_price, Decimal("120.00"))
+        row.reverse(officer=self.officer, date=date.today(), reason="undo price")
+        product.refresh_from_db()
+        self.assertEqual(product.unit_price, Decimal("100.00"))
+
+    def test_sale_price_adjustment_does_not_change_product_cost(self):
+        client = make_client()
+        link_client(self.project, client)
+        op = make_sale_op(client, self.project, self.officer, Decimal("1000.00"))
+        item = make_invoice_with_item(
+            op, self.commodity, Decimal("10"), Decimal("100.00")
+        )
+        product = make_product_for_item(self.commodity, item, Decimal("100.00"))
+        row = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.SALE_ITEM_DECREASE,
+            self.officer,
+            item,
+            new_unit_price=Decimal("150.00"),
+        )
+        row.finalize()
+        product.refresh_from_db()
+        self.assertEqual(product.unit_price, Decimal("100.00"))
+
+    def test_new_product_after_purchase_price_adjustment_uses_adjusted_price(self):
+        from apps.app_inventory.models import InventoryMovementLine
+
+        op = self._purchase()
+        item = make_invoice_with_item(
+            op, self.commodity, Decimal("10"), Decimal("100.00")
+        )
+        row = make_item_adj(
+            op,
+            InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE,
+            self.officer,
+            item,
+            new_unit_price=Decimal("120.00"),
+        )
+        row.finalize()
+        InventoryMovementLine.create_received_movement_lines(
+            operation=op,
+            invoice_item=item,
+            quantity=Decimal("2"),
+            date=date.today(),
+            officer=self.officer,
+            group_key=InventoryMovementLine.next_batch_number(op),
+            origin="MANUAL",
+        )
+        product = Product.objects.filter(invoice_items=item).first()
+        self.assertIsNotNone(product)
+        self.assertEqual(product.unit_price, Decimal("120.00"))
+
     def test_pending_items_reports_added_item_and_void_after_reversal(self):
         op = self._purchase()
         row = InvoiceItemAdjustment.apply_changes(

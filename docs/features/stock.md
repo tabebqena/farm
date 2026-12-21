@@ -227,7 +227,9 @@ falls back to its nominal `quantity`, so a pre-receipt valuation still counts.
 > tagged `Product` rows via lazy creation. On SALE dispatch, the officer selects
 > the active stock product(s) matching the item template (INDIVIDUAL qty-1 per
 > tagged animal; COMMODITY qty ≤ on-hand); the selected product is linked to the
-> invoice item and internal-client buyer receipts are created too.
+> invoice item and internal-client buyer receipts are created too. New products
+> are costed at the invoice item's `adjusted_unit_price`, and purchase
+> price-adjustment rows sync linked product costs.
 
 **Example invariant:** 100 kg @ $2 received, then 30 kg consumed → `movement_state == {"quantity": 70.00, "value": 140.00}` ([`test_stock.py`](../../../apps/app_inventory/tests/test_stock.py:109)).
 
