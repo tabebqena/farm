@@ -507,22 +507,20 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
             reversal_of__isnull=True,
         ).exists()
 
-    @property
-    def adjusted_quantity(self) -> Decimal:
-        """Effective quantity = most recent ``new_quantity`` from active
-        (non-reversed, non-mirror) item adjustments, else the base quantity.
-        An item created via an ADDED row has base 0 (so a reversed addition
-        leaves effective quantity 0)."""
-        last_qty = (
-            self.item_adjustments.filter(
-                reversed_by__isnull=True,
-                reversal_of__isnull=True,
-                new_quantity__isnull=False,
-            )
-            .order_by("-pk")
-            .values_list("new_quantity", flat=True)
-            .first()
+    def adjusted_quantity_as_of(self, as_of=None) -> Decimal:
+        """Effective quantity as of *as_of* (None = all active rows).
+
+        Uses the latest active, non-mirror row dated on/before *as_of*, else
+        the base quantity (0 for items created via an ``ADDED`` row).
+        """
+        qs = self.item_adjustments.filter(
+            reversed_by__isnull=True,
+            reversal_of__isnull=True,
+            new_quantity__isnull=False,
         )
+        if as_of is not None:
+            qs = qs.filter(date__lte=as_of)
+        last_qty = qs.order_by("-pk").values_list("new_quantity", flat=True).first()
         if last_qty is not None:
             return last_qty
         if self.has_addition_rows:
@@ -530,25 +528,35 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         return self.quantity
 
     @property
-    def adjusted_unit_price(self) -> Decimal:
-        """Effective unit price = most recent ``new_unit_price`` from active
-        (non-reversed, non-mirror) item adjustments, else the base price.
-        An item created via an ADDED row has base 0."""
-        last_price = (
-            self.item_adjustments.filter(
-                reversed_by__isnull=True,
-                reversal_of__isnull=True,
-                new_unit_price__isnull=False,
-            )
-            .order_by("-pk")
-            .values_list("new_unit_price", flat=True)
-            .first()
+    def adjusted_quantity(self) -> Decimal:
+        """Effective quantity = most recent ``new_quantity`` from active
+        (non-reversed, non-mirror) item adjustments, else the base quantity.
+        An item created via an ADDED row has base 0 (so a reversed addition
+        leaves effective quantity 0)."""
+        return self.adjusted_quantity_as_of(None)
+
+    def adjusted_unit_price_as_of(self, as_of=None) -> Decimal:
+        """Effective unit price as of *as_of* (None = all active rows)."""
+        qs = self.item_adjustments.filter(
+            reversed_by__isnull=True,
+            reversal_of__isnull=True,
+            new_unit_price__isnull=False,
         )
+        if as_of is not None:
+            qs = qs.filter(date__lte=as_of)
+        last_price = qs.order_by("-pk").values_list("new_unit_price", flat=True).first()
         if last_price is not None:
             return last_price
         if self.has_addition_rows:
             return Decimal("0")
         return self.unit_price
+
+    @property
+    def adjusted_unit_price(self) -> Decimal:
+        """Effective unit price = most recent ``new_unit_price`` from active
+        (non-reversed, non-mirror) item adjustments, else the base price.
+        An item created via an ADDED row has base 0."""
+        return self.adjusted_unit_price_as_of(None)
 
     @property
     def adjusted_total_price(self) -> Decimal:
@@ -733,11 +741,14 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         return products
 
     @classmethod
-    def build_movement_json(cls, operation):
+    def build_movement_json(cls, operation, as_of=None):
         """
         Build a JSON-serialisable dict of invoice-item data for the
         inventory-movement form.  Each key is the invoice-item PK; each
         value contains ``quantity``, ``already_moved`` and ``max_allowed``.
+
+        ``quantity``/``max_allowed`` use the effective quantity as of *as_of*
+        (the movement date when known; defaults to all active adjustments).
         """
         import json
 
@@ -762,7 +773,7 @@ class InvoiceItem(AmountCleanMixin, BaseModel):
         data = {}
         for item in items:
             already_moved = item.already_moved or Decimal("0.00")
-            effective_qty = item.adjusted_quantity
+            effective_qty = item.adjusted_quantity_as_of(as_of)
             data[item.pk] = {
                 "quantity": float(effective_qty),
                 "already_moved": float(already_moved),
@@ -1621,7 +1632,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
                     "total"
                 ]
             ) or Decimal("0")
-            effective_qty = self.invoice_item.adjusted_quantity
+            effective_qty = self.invoice_item.adjusted_quantity_as_of(self.date)
             if already_moved + self.quantity > effective_qty:
                 raise ValidationError(
                     _(

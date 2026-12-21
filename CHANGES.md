@@ -15,6 +15,20 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Movement-date-aware effective quantity validation (2.23.2)
+
+### Fixed
+- **Movement validation and caps now use the effective quantity as of the
+  movement date** (`InvoiceItem.adjusted_quantity_as_of`):
+  `InventoryMovementLine._validate_over_delivery` uses the line's date,
+  `build_movement_json`/movement form uses the submitted date (today on GET),
+  and deferred-movement remaining uses the operation date. This matches
+  `stock.pending_items(as_of=...)`, which already filtered adjustments by date.
+- Added `adjusted_unit_price_as_of` alongside the quantity helper.
+- Specs updated: `docs/features/adjustment.md` and `docs/features/stock.md`.
+
+---
+
 ## 2026-12-21 — Price adjustments reach product cost; edit validation mirrors wizard (2.23.1)
 
 ### Fixed

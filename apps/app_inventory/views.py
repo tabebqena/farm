@@ -881,13 +881,18 @@ class _InventoryMovementCreateView(View):
             )
             return redirect("operation_detail_view", pk=operation_pk)
 
-        invoice_items_json = InvoiceItem.build_movement_json(operation)
+        invoice_items_json = InvoiceItem.build_movement_json(
+            operation, as_of=today_date.today()
+        )
 
         if request.method == "POST":
             parsed = self._parse_movement_post(request, operation, invoice_items_json)
             if not isinstance(parsed, tuple):
                 return parsed
             date, notes = parsed
+            invoice_items_json = InvoiceItem.build_movement_json(
+                operation, as_of=date
+            )
 
             response = self._create_movement_lines_post(
                 request, operation, date, notes, invoice_items_json
@@ -1186,9 +1191,9 @@ class RegisterDeferredMovementsView(View):
         """Shared deferred-movement form context."""
         return {"form": form, "operation": operation}
 
-    def _remaining_moveable_qty(self, invoice_item):
-        """Remaining qty that can be moved (net of reversals — originals that
-        have since been reversed no longer count)."""
+    def _remaining_moveable_qty(self, invoice_item, as_of=None):
+        """Remaining qty that can be moved as of *as_of* (net of reversals —
+        originals that have since been reversed no longer count)."""
         from decimal import Decimal
 
         from django.db.models import Sum
@@ -1200,7 +1205,8 @@ class RegisterDeferredMovementsView(View):
                 "total"
             ]
         ) or Decimal("0.00")
-        return max(invoice_item.adjusted_quantity - already_moved, Decimal("0.00"))
+        effective = invoice_item.adjusted_quantity_as_of(as_of)
+        return max(effective - already_moved, Decimal("0.00"))
 
     def _register_deferred_post(self, request, operation, form):
         """Handle a valid deferred-movement POST (remaining-qty guard, atomic
@@ -1214,7 +1220,7 @@ class RegisterDeferredMovementsView(View):
 
         # Determine remaining qty that can be moved (net of reversals —
         # originals that have since been reversed no longer count).
-        remaining = self._remaining_moveable_qty(invoice_item)
+        remaining = self._remaining_moveable_qty(invoice_item, as_of=operation.date)
         if qty_to_move > remaining:
             messages.error(
                 request,

@@ -217,19 +217,21 @@ falls back to its nominal `quantity`, so a pre-receipt valuation still counts.
 | `pending_items(entity, as_of)` | items where moved ≠ issued (`pending_qty` > 0 inbound, < 0 outbound); issued uses the item's effective `adjusted_quantity` as of the date | items fully moved |
 
 > **Effective quantity.** `pending_items`, `build_movement_json`, the over-delivery
-> guard and deferred-movement remaining quantity all read
-> `InvoiceItem.adjusted_quantity` (latest active, non-mirror
-> `InvoiceItemAdjustment.new_quantity`, else original `quantity`; items created
-> via an `ADDED` item adjustment use base 0, so a reversed addition reports no
-> pending), so a quantity increase creates additional pending obligations and a
-> decrease caps movements. On deferred INDIVIDUAL PURCHASE receipt,
-> obligated-only linked products are reused first; remaining heads get new
-> tagged `Product` rows via lazy creation. On SALE dispatch, the officer selects
-> the active stock product(s) matching the item template (INDIVIDUAL qty-1 per
-> tagged animal; COMMODITY qty ≤ on-hand); the selected product is linked to the
-> invoice item and internal-client buyer receipts are created too. New products
-> are costed at the invoice item's `adjusted_unit_price`, and purchase
-> price-adjustment rows sync linked product costs.
+> guard and deferred-movement remaining quantity all read the item's effective
+> quantity as of the relevant date (`adjusted_quantity_as_of`: latest active,
+> non-mirror `InvoiceItemAdjustment.new_quantity` dated on/before the date, else
+> original `quantity`; items created via an `ADDED` item adjustment use base 0,
+> so a reversed addition reports no pending). Movement validation and caps use
+> the movement date; deferred movements use the operation date; `pending_items`
+> uses its `as_of`. A quantity increase therefore creates additional pending
+> obligations and a decrease caps movements. On deferred INDIVIDUAL PURCHASE
+> receipt, obligated-only linked products are reused first; remaining heads get
+> new tagged `Product` rows via lazy creation. On SALE dispatch, the officer
+> selects the active stock product(s) matching the item template (INDIVIDUAL
+> qty-1 per tagged animal; COMMODITY qty ≤ on-hand); the selected product is
+> linked to the invoice item and internal-client buyer receipts are created too.
+> New products are costed at the invoice item's `adjusted_unit_price`, and
+> purchase price-adjustment rows sync linked product costs.
 
 **Example invariant:** 100 kg @ $2 received, then 30 kg consumed → `movement_state == {"quantity": 70.00, "value": 140.00}` ([`test_stock.py`](../../../apps/app_inventory/tests/test_stock.py:109)).
 

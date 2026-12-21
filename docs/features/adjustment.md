@@ -81,10 +81,13 @@ row links 1:1 to an accounting `Adjustment` (`related_name="item_adjustment"`).
   bulk invoice lines (e.g. 10 calves) remain allowed.
 - Inventory treats `adjusted_quantity` as the effective contract quantity:
   movement caps, movement-form `max_allowed`, deferred-movement remaining and
-  `pending_items` all follow it. An adjustment itself is purely financial — it
-  never creates or removes stock; extra quantity is received/dispatched via
-  movement lines (INDIVIDUAL purchases mint new tagged `Product` rows for extra
-  heads; SALE movements select active product(s) matching the item template).
+  `pending_items` all follow it. Movement-date-aware validation uses the
+  effective quantity as of the movement/operation date
+  (`adjusted_quantity_as_of`), matching `pending_items(as_of=...)`. An
+  adjustment itself is purely financial — it never creates or removes stock;
+  extra quantity is received/dispatched via movement lines (INDIVIDUAL
+  purchases mint new tagged `Product` rows for extra heads; SALE movements
+  select active product(s) matching the item template).
 
 ---
 

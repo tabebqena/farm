@@ -6,7 +6,7 @@ movement-form JSON and INDIVIDUAL deferred receipt product allocation all read
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -208,6 +208,63 @@ class PurchaseQuantityDecreaseBeforeReceiptTest(_QuantityAdjustmentFixture):
         )
         with self.assertRaises(ValidationError):
             over.full_clean()
+
+
+class MovementDateAwareQuantityTest(_QuantityAdjustmentFixture):
+    """Movement validation/caps use the effective quantity as of the movement date."""
+
+    def test_effective_quantity_and_caps_follow_adjustment_date(self):
+        op, item = self._make_purchase(qty=Decimal("10.00"), received=None)
+        tomorrow = date.today() + timedelta(days=1)
+        InvoiceItemAdjustment.objects.create(
+            operation=op,
+            invoice_item=item,
+            type=InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
+            new_quantity=Decimal("8.00"),
+            date=tomorrow,
+            officer=self.officer,
+        )
+        self.assertEqual(item.adjusted_quantity_as_of(date.today()), Decimal("10"))
+        self.assertEqual(item.adjusted_quantity_as_of(tomorrow), Decimal("8"))
+
+        today_json = json.loads(
+            InvoiceItem.build_movement_json(op, as_of=date.today())
+        )[str(item.pk)]
+        tomorrow_json = json.loads(
+            InvoiceItem.build_movement_json(op, as_of=tomorrow)
+        )[str(item.pk)]
+        self.assertEqual(Decimal(str(today_json["max_allowed"])), Decimal("10"))
+        self.assertEqual(Decimal(str(tomorrow_json["max_allowed"])), Decimal("8"))
+
+        today_pending = pending_items(entity=self.project, as_of=date.today())
+        tomorrow_pending = pending_items(entity=self.project, as_of=tomorrow)
+        self.assertEqual(today_pending[0]["issued_qty"], Decimal("10.00"))
+        self.assertEqual(tomorrow_pending[0]["issued_qty"], Decimal("8.00"))
+
+        product = make_product(
+            self.template, unit_price=Decimal("100.00"), quantity=1, entity=self.project
+        )
+        item.products.add(product)
+        today_line = InventoryMovementLine(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("9.00"),
+            date=date.today(),
+            officer=self.officer,
+        )
+        today_line.full_clean()  # 9 <= 10 as of today
+
+        tomorrow_line = InventoryMovementLine(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("9.00"),
+            date=tomorrow,
+            officer=self.officer,
+        )
+        with self.assertRaises(ValidationError):
+            tomorrow_line.full_clean()  # 9 > 8 as of tomorrow
 
 
 class PurchaseDeferredProductAllocationTest(_QuantityAdjustmentFixture):
