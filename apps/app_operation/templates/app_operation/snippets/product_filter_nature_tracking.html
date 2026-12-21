@@ -1,0 +1,20 @@
+{% load i18n %}
+
+<div class="col-6 col-md-3 col-lg-2">
+    <label for="filter-nature" class="form-label small mb-1">{% trans "Nature" %}</label>
+    <select id="filter-nature" class="form-select form-select-sm">
+        <option value="">{% trans "All" %}</option>
+        {% for value, label in nature_choices %}
+            <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+    </select>
+</div>
+<div class="col-6 col-md-3 col-lg-2">
+    <label for="filter-tracking" class="form-label small mb-1">{% trans "Tracking" %}</label>
+    <select id="filter-tracking" class="form-select form-select-sm">
+        <option value="">{% trans "All" %}</option>
+        {% for value, label in tracking_choices %}
+            <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+    </select>
+</div>

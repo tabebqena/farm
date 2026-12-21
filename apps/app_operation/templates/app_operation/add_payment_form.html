@@ -18,22 +18,7 @@
         <span class="fw-bold">{{ operation }}</span>
       </div>
 
-      {% if form.non_field_errors %}
-        <div class="alert alert-danger alert-dismissible fade show mb-3" role="alert">
-          <div class="d-flex align-items-start">
-            <i class="bi bi-exclamation-triangle-fill me-3 fs-5"></i>
-            <div class="flex-grow-1">
-              <strong>{% trans "Error" %}</strong>
-              <ul class="mb-0 mt-2">
-                {% for error in form.non_field_errors %}
-                  <li>{{ error }}</li>
-                {% endfor %}
-              </ul>
-            </div>
-          </div>
-          <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="{% trans 'Close' %}"></button>
-        </div>
-      {% endif %}
+      {% include 'app_operation/snippets/transaction_form_errors.html' %}
 
       <form method="post" novalidate>
         {% csrf_token %}
@@ -51,46 +36,7 @@
           <label class="form-check-label fw-bold" for="payCompletely">{% trans "Pay Completely" %}</label>
         </div>
 
-        <div class="mb-3">
-          <label for="{{ form.amount.id_for_label }}" class="form-label fw-bold">
-            {{ form.amount.label }}
-            <span class="text-danger">*</span>
-          </label>
-          <div class="input-group amount-input-group">
-            <span class="input-group-text">{{ currency }}</span>
-            {{ form.amount }}
-          </div>
-          {% if form.amount.errors %}
-            <div class="invalid-feedback d-block small text-danger">
-              <i class="bi bi-exclamation-circle me-1"></i>{{ form.amount.errors.0 }}
-            </div>
-          {% endif %}
-        </div>
-
-        <div class="mb-3">
-          <label for="{{ form.note.id_for_label }}" class="form-label fw-bold">
-            {{ form.note.label }}
-          </label>
-          {{ form.note }}
-          {% if form.note.errors %}
-            <div class="invalid-feedback d-block">
-              {{ form.note.errors.0 }}
-            </div>
-          {% endif %}
-        </div>
-
-        <div class="mb-3">
-          <label for="{{ form.date.id_for_label }}" class="form-label fw-bold">
-            {{ form.date.label }}
-            <span class="text-danger">*</span>
-          </label>
-          {{ form.date }}
-          {% if form.date.errors %}
-            <div class="invalid-feedback d-block">
-              {{ form.date.errors.0 }}
-            </div>
-          {% endif %}
-        </div>
+        {% include 'app_operation/snippets/transaction_form_fields.html' %}
 
         <button type="submit" class="btn btn-primary w-100">{% trans "Post Payment" %}</button>
       </form>

@@ -1,0 +1,15 @@
+{% load i18n %}
+{% load money %}
+
+<!-- Difference alert -->
+{% if not submit_enabled %}
+<div class="alert alert-warning">
+    {% if difference > 0 %}
+        {% with formatted_diff=difference|money %}{% blocktrans with diff=formatted_diff %}Items total is <strong>{{ diff }}</strong> short of the declared total. Add more items or adjust quantities.{% endblocktrans %}{% endwith %}
+    {% else %}
+        {% with overdiff=difference|stringformat:"s" %}
+        {% with formatted_diff=difference|money %}{% blocktrans with diff=formatted_diff %}Items total exceeds the declared total by <strong>{{ diff }}</strong>. Remove or adjust items.{% endblocktrans %}{% endwith %}
+        {% endwith %}
+    {% endif %}
+</div>
+{% endif %}

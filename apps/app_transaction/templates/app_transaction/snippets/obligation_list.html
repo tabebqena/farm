@@ -1,0 +1,212 @@
+{% load i18n %}
+{% load money %}
+
+{% if obligation_kind == 'payables' %}
+  {% trans 'Transactions that contribute to the outstanding payables of this entity.' as obligation_description %}
+  {% trans 'Payables as of' as obligation_as_of_label %}
+  {% trans 'Current Payables' as obligation_current_label %}
+  {% trans 'Total Settled' as obligation_decrease_label %}
+  {% trans 'Payables Transactions' as obligation_table_title %}
+  {% trans 'Settle' as obligation_decrease_badge %}
+  {% trans 'Payables' as obligation_running_label %}
+  {% trans 'No payables transactions recorded for this entity yet.' as obligation_empty_text %}
+{% else %}
+  {% trans 'Transactions that contribute to the outstanding receivables of this entity.' as obligation_description %}
+  {% trans 'Receivables as of' as obligation_as_of_label %}
+  {% trans 'Current Receivables' as obligation_current_label %}
+  {% trans 'Total Collected' as obligation_decrease_label %}
+  {% trans 'Receivables Transactions' as obligation_table_title %}
+  {% trans 'Collect' as obligation_decrease_badge %}
+  {% trans 'Receivables' as obligation_running_label %}
+  {% trans 'No receivables transactions recorded for this entity yet.' as obligation_empty_text %}
+{% endif %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 pb-3 border-bottom py-4">
+  <span class="flex-grow-1">
+    <div class="d-flex align-items-center">
+      <h2 class="fw-bold mb-0 me-3">{{ entity.get_display_name }}</h2>
+      {% if entity.active %}
+        <span class="badge bg-success-subtle text-success border border-success-subtle">{% trans 'Active' %}</span>
+      {% else %}
+        <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">{% trans 'Inactive' %}</span>
+      {% endif %}
+      {% if entity.is_internal %}
+        <span class="ms-2 badge bg-primary">{% trans 'Internal' %}</span>
+      {% else %}
+        <span class="ms-2 badge bg-danger">{% trans 'External' %}</span>
+      {% endif %}
+    </div>
+    <p class="text-muted mt-1 mb-0">{{ obligation_description }}</p>
+  </span>
+  <span class="d-flex align-items-center">
+    <a class="btn btn-outline-secondary" href="{% url 'entity_detail' entity.pk %}">
+      <i class="bi bi-arrow-left me-2"></i>{% trans 'Back to Entity' %}
+    </a>
+  </span>
+</div>
+
+<!-- Summary cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted text-uppercase fw-bold mb-1">{% if is_as_of_past %}{{ obligation_as_of_label }} {{ obligation_as_of|date:"Y-m-d" }}{% else %}{{ obligation_current_label }}{% endif %}</div>
+        <div class="fw-bold fs-4 {% if obligation_kind == 'payables' %}{% if current_obligation > 0 %}text-danger{% else %}text-success{% endif %}{% else %}{% if current_obligation > 0 %}text-success{% else %}text-dark{% endif %}{% endif %}">
+          {{ current_obligation|money }}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted text-uppercase fw-bold mb-1">{% trans 'Total Added' %}</div>
+        <div class="fw-bold fs-4 {% if obligation_kind == 'payables' %}text-danger{% else %}text-success{% endif %}">{{ total_increase|money }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted text-uppercase fw-bold mb-1">{{ obligation_decrease_label }}</div>
+        <div class="fw-bold fs-4 {% if obligation_kind == 'payables' %}text-success{% else %}text-danger{% endif %}">{{ total_decrease|money }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted text-uppercase fw-bold mb-1">{% trans 'Transactions' %}</div>
+        <div class="fw-bold fs-4 text-primary">{{ transactions|length }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Obligation table -->
+<div class="card border-0 shadow-sm">
+  <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h5 class="mb-0 fw-bold"><i class="bi {% if obligation_kind == 'payables' %}bi-receipt{% else %}bi-cash-coin{% endif %} me-2"></i>{{ obligation_table_title }}</h5>
+    <ul class="nav nav-pills">
+      <li class="nav-item">
+        <a class="nav-link py-1 px-3{% if obligation_view != 'outstanding' %} active{% endif %}" href="?view=all{{ as_of_query }}"{% if obligation_view != 'outstanding' %} aria-current="page"{% endif %}>{% trans 'All' %}</a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link py-1 px-3{% if obligation_view == 'outstanding' %} active{% endif %}" href="?view=outstanding{{ as_of_query }}"{% if obligation_view == 'outstanding' %} aria-current="page"{% endif %}>{% trans 'Still unpaid' %}</a>
+      </li>
+    </ul>
+    <span class="badge bg-secondary">{{ transactions|length }}</span>
+  </div>
+  {% if obligation_view == 'outstanding' %}
+    <div class="px-3 pt-2 pb-0 text-muted small">
+      {% blocktrans with shown=outstanding_transactions_count total=total_transactions_count count obligations=outstanding_obligations_count %}Showing {{ shown }} of {{ total }} transactions in {{ obligations }} still-unpaid obligation.{% plural %}Showing {{ shown }} of {{ total }} transactions in {{ obligations }} still-unpaid obligations.{% endblocktrans %}
+    </div>
+  {% endif %}
+  <div class="card-body p-0">
+    {% if transactions %}
+      <div class="record-list" style="--record-cols: {% if obligation_view == 'outstanding' %}0.95fr 1.15fr 0.7fr 1.2fr 1.5fr 0.85fr 1fr 0.95fr 0.8fr 0.65fr;{% else %}0.95fr 1.15fr 0.7fr 1.2fr 1.5fr 0.85fr 1fr 0.8fr 0.65fr;{% endif %}">
+        <div class="record-head">
+          <div class="ps-3">{% trans 'Date' %}</div>
+          <div>{% trans 'Type' %}</div>
+          <div class="text-center">{% trans 'Effect' %}</div>
+          <div>{% trans 'Counterparty' %}</div>
+          <div>{% trans 'Description' %}</div>
+          <div class="text-end">{% trans 'Amount' %}</div>
+          <div class="text-end">{{ obligation_running_label }}</div>
+          {% if obligation_view == 'outstanding' %}
+            <div class="text-end">{% trans 'Still owed' %}</div>
+          {% endif %}
+          <div class="text-center">{% trans 'Status' %}</div>
+          <div class="text-center pe-3">{% trans 'Actions' %}</div>
+        </div>
+        {% for tx in transactions %}
+          <div class="record-row{% if tx.is_reversed %} is-muted{% endif %}">
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Date' %}</span>
+              <div class="record-value text-nowrap">{{ tx.date|date:'Y-m-d H:i' }}</div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Type' %}</span>
+              <div class="record-value">
+                <span class="badge bg-light text-dark border">{{ tx.get_type_display }}</span>
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Effect' %}</span>
+              <div class="record-value text-center">
+                {% if tx.direction == 'increase' %}
+                  <span class="badge {% if obligation_kind == 'payables' %}bg-danger-subtle text-danger border border-danger-subtle{% else %}bg-success-subtle text-success border border-success-subtle{% endif %}">
+                    <i class="bi bi-plus-circle me-1"></i>{% trans 'Add' %}
+                  </span>
+                {% else %}
+                  <span class="badge {% if obligation_kind == 'payables' %}bg-success-subtle text-success border border-success-subtle{% else %}bg-danger-subtle text-danger border border-danger-subtle{% endif %}">
+                    <i class="bi bi-dash-circle me-1"></i>{{ obligation_decrease_badge }}
+                  </span>
+                {% endif %}
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Counterparty' %}</span>
+              <div class="record-value">
+                {% if tx.source == entity %}
+                  <a href="{% url 'entity_detail' tx.target.pk %}" class="text-dark text-decoration-none">{{ tx.target.get_display_name }}</a>
+                {% else %}
+                  <a href="{% url 'entity_detail' tx.source.pk %}" class="text-dark text-decoration-none">{{ tx.source.get_display_name }}</a>
+                {% endif %}
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Description' %}</span>
+              <div class="record-value">
+                {% if tx.description|length > 60 %}
+                  <span title="{{ tx.description }}">{{ tx.description|truncatechars:60 }}</span>
+                {% else %}
+                  {{ tx.description }}
+                {% endif %}
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{% trans 'Amount' %}</span>
+              <div class="record-value text-end text-nowrap {% if obligation_kind == 'payables' %}{% if tx.direction == 'increase' %}text-danger{% else %}text-success{% endif %}{% else %}{% if tx.direction == 'increase' %}text-success{% else %}text-danger{% endif %}{% endif %} fw-semibold">
+                {% if tx.direction == 'increase' %}+{% else %}-{% endif %}{{ tx.amount|money }}
+              </div>
+            </div>
+            <div class="record-cell">
+              <span class="record-label">{{ obligation_running_label }}</span>
+              <div class="record-value text-end text-nowrap fw-semibold {% if obligation_kind == 'payables' %}{% if tx.running_balance > 0 %}text-danger{% else %}text-dark{% endif %}{% else %}{% if tx.running_balance > 0 %}text-success{% else %}text-dark{% endif %}{% endif %}">
+                {{ tx.running_balance|money }}
+              </div>
+            </div>
+            {% if obligation_view == 'outstanding' %}
+              <div class="record-cell">
+                <span class="record-label">{% trans 'Still owed' %}</span>
+                <div class="record-value text-end text-nowrap fw-semibold text-danger">
+                  {{ tx.obligation_remaining|money }}
+                </div>
+              </div>
+            {% endif %}
+            {% include 'app_transaction/snippets/transaction_status_actions.html' %}
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="p-5 text-center text-muted">
+        <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+        {% if obligation_view == 'outstanding' %}
+          {% trans 'Nothing outstanding — all obligations are fully settled.' %}
+        {% else %}
+          {{ obligation_empty_text }}
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Pagination Controls -->
+{% if page_obj.has_other_pages %}
+  {% include 'includes/pagination.html' with pagination_class='mt-4' %}
+  <div class="text-center mt-2 text-muted small">
+    {% trans 'Page' %} {{ page_obj.number }} {% trans 'of' %} {{ paginator.num_pages }} |
+    {% blocktrans count counter=paginator.count %}{{ counter }} transaction{% plural %}{{ counter }} transactions{% endblocktrans %}
+  </div>
+{% endif %}

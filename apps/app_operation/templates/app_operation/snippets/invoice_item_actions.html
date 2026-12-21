@@ -1,0 +1,16 @@
+{% load i18n %}
+
+<div class="record-cell">
+  <span class="record-label">{% trans "Actions" %}</span>
+  <div class="record-value text-nowrap">
+    <a href="{{ edit_url }}"
+       class="btn btn-sm btn-outline-secondary">{% trans "Edit" %}</a>
+    <form method="post"
+          action="{{ delete_url }}"
+          class="d-inline"
+          onsubmit="return confirm('{% trans "Delete this item?" %}')">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-outline-danger">{% trans "Del" %}</button>
+    </form>
+  </div>
+</div>

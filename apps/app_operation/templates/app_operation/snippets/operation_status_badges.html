@@ -1,0 +1,24 @@
+{% load i18n %}
+
+{% if op.is_reversed %}
+<span class="badge rounded-pill bg-danger"><i
+    class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reversed' %}</span>
+{% elif op.is_reversal %}
+<span class="badge rounded-pill bg-danger"><i
+    class="bi bi-arrow-left-right me-1"></i>{% trans 'Reversal' %}</span>
+{% elif item.fully_settled %}
+<span class="badge rounded-pill bg-success"><i class="bi bi-check-circle-fill me-1"></i>
+  {% if item.kind == 'repayed' %}{% trans 'Fully Repaid' %}
+  {% elif item.kind == 'one_shot' %}{% trans 'Settled' %}
+  {% else %}{% trans 'Fully Paid' %}{% endif %}
+</span>
+{% elif item.paid %}
+<span class="badge rounded-pill bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>
+  {% if item.kind == 'repayed' %}{% trans 'Partially Repaid' %}{% else %}{% trans 'Partially Paid' %}{% endif %}
+</span>
+{% else %}
+<span class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle"><i
+    class="bi bi-exclamation-circle-fill me-1"></i>
+  {% if item.kind == 'repayed' %}{% trans 'Unrepaid' %}{% else %}{% trans 'Unpaid' %}{% endif %}
+</span>
+{% endif %}

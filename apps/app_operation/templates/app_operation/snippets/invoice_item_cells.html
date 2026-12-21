@@ -1,0 +1,27 @@
+{% load i18n %}
+{% load money %}
+
+<div class="record-cell">
+  <span class="record-label">#</span>
+  <div class="record-value">{{ forloop.counter }}</div>
+</div>
+<div class="record-cell">
+  <span class="record-label">{% trans "Product" %}</span>
+  <div class="record-value">
+    {{ item.template_name }}
+    {% if item_tag %}<br><small class="text-muted font-monospace">{{ item_tag }}</small>{% endif %}
+    {% if item.description %}<br><small class="text-muted">{{ item.description }}</small>{% endif %}
+  </div>
+</div>
+<div class="record-cell">
+  <span class="record-label">{% trans "Qty" %}</span>
+  <div class="record-value">{{ item.quantity }}</div>
+</div>
+<div class="record-cell">
+  <span class="record-label">{% trans "Unit Price" %}</span>
+  <div class="record-value">{{ item.unit_price|money }}</div>
+</div>
+<div class="record-cell">
+  <span class="record-label">{% trans "Total" %}</span>
+  <div class="record-value fw-bold">{{ item.total_price|money }}</div>
+</div>

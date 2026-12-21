@@ -1,0 +1,20 @@
+{% load i18n %}
+
+{% if item.year_header %}
+<div class="d-flex align-items-center gap-2 mt-3 mb-2">
+  <span class="fw-bold text-uppercase">{{ item.year_header }}</span>
+  <hr class="flex-grow-1 m-0 border-secondary opacity-50">
+</div>
+{% endif %}
+{% if item.month_header %}
+<div class="d-flex align-items-center gap-2 mt-2 mb-1">
+  <span class="small fw-semibold text-uppercase text-muted">{{ item.month_header|date:"F Y" }}</span>
+  <hr class="flex-grow-1 m-0 border-secondary opacity-25">
+</div>
+{% endif %}
+{% if item.day_header %}
+<div class="d-flex align-items-center gap-2 mt-2 mb-1">
+  <small class="text-muted fst-italic">{{ item.day_header|date:"l, j F Y" }}</small>
+  <hr class="flex-grow-1 m-0 border-secondary opacity-10">
+</div>
+{% endif %}

@@ -110,32 +110,7 @@
                 <span class="record-label">{% trans 'Animals' %}</span>
                 <div class="record-value text-end">{{ row.heads|floatformat:"-2" }}</div>
               </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Revenue' %}</span>
-                <div class="record-value text-end money">{{ row.revenue|money }}</div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Purchase cost' %}</span>
-                <div class="record-value text-end money">{{ row.cost|money }}</div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Primary profit' %}</span>
-                <div class="record-value text-end money">{{ row.primary|money }}</div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Allocated pool' %}</span>
-                <div class="record-value text-end money">{{ row.allocated|money }}</div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Adjusted profit' %}</span>
-                <div class="record-value text-end money">
-                  {% if row.adjusted >= 0 %}
-                    <span class="text-success">{{ row.adjusted|money_signed }}</span>
-                  {% else %}
-                    <span class="text-danger">{{ row.adjusted|money_signed }}</span>
-                  {% endif %}
-                </div>
-              </div>
+              {% include 'app_report/snippets/profit_breakdown_cells.html' %}
             </div>
           {% endfor %}
           <div class="record-row fw-bold border-top border-2">
@@ -215,32 +190,7 @@
                   &middot; {{ row.date|date:"Y-m-d" }}
                 </div>
               </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Revenue' %}</span>
-                <div class="record-value text-end money">{{ row.revenue|money }}</div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Purchase cost' %}</span>
-                <div class="record-value text-end money">{{ row.cost|money }}</div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Primary profit' %}</span>
-                <div class="record-value text-end money">{{ row.primary|money }}</div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Allocated pool' %}</span>
-                <div class="record-value text-end money">{{ row.allocated|money }}</div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Adjusted profit' %}</span>
-                <div class="record-value text-end money">
-                  {% if row.adjusted >= 0 %}
-                    <span class="text-success">{{ row.adjusted|money_signed }}</span>
-                  {% else %}
-                    <span class="text-danger">{{ row.adjusted|money_signed }}</span>
-                  {% endif %}
-                </div>
-              </div>
+              {% include 'app_report/snippets/profit_breakdown_cells.html' %}
             </div>
           {% endfor %}
         </div>

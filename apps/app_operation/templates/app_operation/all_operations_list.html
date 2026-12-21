@@ -12,132 +12,13 @@
     </span>
   </div>
 
-  <!-- Filters -->
-  <form method="get" class="card border-0 shadow-sm mb-4">
-    <div class="card-body">
-      <!-- Dates, counterparty & amount -->
-      <div class="row g-2">
-        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-          <label for="filterDateFrom" class="form-label small fw-bold mb-0">{% trans 'From date' %}</label>
-          <input type="date" id="filterDateFrom" name="date_from" value="{{ filters.date_from_raw }}"
-            class="form-control form-control-sm">
-        </div>
-        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-          <label for="filterDateTo" class="form-label small fw-bold mb-0">{% trans 'To date' %}</label>
-          <input type="date" id="filterDateTo" name="date_to" value="{{ filters.date_to_raw }}"
-            class="form-control form-control-sm">
-        </div>
-        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-          <label for="filterCounterparty" class="form-label small fw-bold mb-0">{% trans 'Counterparty' %}</label>
-          <select id="filterCounterparty" name="counterparty" class="form-select form-select-sm">
-            <option value="">{% trans 'All counterparties' %}</option>
-            {% for counterparty in counterparty_choices %}
-            <option value="{{ counterparty.id }}"
-              {% if counterparty.id == filters.counterparty %}selected{% endif %}>
-              {{ counterparty.label }}
-            </option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-          <label for="filterAmount" class="form-label small fw-bold mb-0">{% trans 'Amount' %}</label>
-          <div class="input-group input-group-sm">
-            <select id="filterAmountOp" name="amount_op" class="form-select" style="max-width: 6rem;"
-              aria-label="{% trans 'Amount' %}">
-              <option value="" {% if not filters.amount_op %}selected{% endif %}>{% trans 'Any amount' %}</option>
-              <option value="gt" {% if filters.amount_op == 'gt' %}selected{% endif %}>&gt;</option>
-              <option value="eq" {% if filters.amount_op == 'eq' %}selected{% endif %}>=</option>
-              <option value="lt" {% if filters.amount_op == 'lt' %}selected{% endif %}>&lt;</option>
-            </select>
-            <input type="number" id="filterAmount" name="amount" value="{{ filters.amount_raw }}"
-              class="form-control" step="any" aria-label="{% trans 'Amount' %}">
-          </div>
-        </div>
-      </div>
-
-      <!-- Description similarity -->
-      <div class="row g-2 mt-1">
-        <div class="col-12">
-          <label for="filterDescription" class="form-label small fw-bold mb-0">{% trans 'Description' %}</label>
-          <input type="search" id="filterDescription" name="description" value="{{ filters.description }}"
-            class="form-control form-control-sm">
-        </div>
-      </div>
-
-      <!-- Type badges -->
-      <div class="mt-3">
-        <label class="form-label small fw-bold mb-0">{% trans 'Operation type' %}</label>
-        <input type="hidden" name="types_filter" value="1">
-        <div class="d-flex flex-wrap gap-2 pt-1">
-          {% for choice in operation_type_choices %}
-          <input class="btn-check" type="checkbox" name="types"
-            value="{{ choice.value }}" id="all-operation-type-{{ forloop.counter }}"
-            autocomplete="off" {% if choice.value in filters.types %}checked{% endif %}>
-          <label class="btn btn-sm btn-outline-primary rounded-pill" for="all-operation-type-{{ forloop.counter }}">
-            {{ choice.label }}
-          </label>
-          {% empty %}
-          <small class="text-muted">{% trans 'No operation types available.' %}</small>
-          {% endfor %}
-        </div>
-        <div class="form-text mt-0">{% trans 'Click a type to toggle it, then apply. Consumption is off by default.' %}</div>
-      </div>
-
-      <!-- Actions -->
-      <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
-        <a href="{% url 'all_operations_list_view' %}"
-          class="btn btn-outline-secondary btn-sm">
-          <i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reset filters' %}
-        </a>
-        <div class="dropdown">
-          <button type="button" class="btn btn-outline-secondary btn-sm dropdown-toggle"
-            data-bs-toggle="dropdown" aria-expanded="false">
-            <i class="bi bi-download me-1"></i>{% trans 'Export' %}
-          </button>
-          <ul class="dropdown-menu dropdown-menu-end">
-            <li>
-              <button type="submit" class="dropdown-item"
-                formaction="{% url 'all_operations_export_csv_view' %}">
-                <i class="bi bi-filetype-csv me-1 text-success"></i>{% trans 'Export CSV' %}
-              </button>
-            </li>
-            <li>
-              <button type="submit" class="dropdown-item"
-                formaction="{% url 'all_operations_export_pdf_view' %}">
-                <i class="bi bi-filetype-pdf me-1 text-danger"></i>{% trans 'Export PDF' %}
-              </button>
-            </li>
-          </ul>
-        </div>
-        <button type="submit" class="btn btn-primary btn-sm">
-          <i class="bi bi-funnel me-1"></i>{% trans 'Apply filters' %}
-        </button>
-      </div>
-    </div>
-  </form>
+  {% include 'app_operation/snippets/operation_filter_form.html' with filter_scope='all' %}
 
   <div>
     <div class="op-list">
       {% for item in operations %}
       {% with op=item.operation %}
-      {% if item.year_header %}
-      <div class="d-flex align-items-center gap-2 mt-3 mb-2">
-        <span class="fw-bold text-uppercase">{{ item.year_header }}</span>
-        <hr class="flex-grow-1 m-0 border-secondary opacity-50">
-      </div>
-      {% endif %}
-      {% if item.month_header %}
-      <div class="d-flex align-items-center gap-2 mt-2 mb-1">
-        <span class="small fw-semibold text-uppercase text-muted">{{ item.month_header|date:"F Y" }}</span>
-        <hr class="flex-grow-1 m-0 border-secondary opacity-25">
-      </div>
-      {% endif %}
-      {% if item.day_header %}
-      <div class="d-flex align-items-center gap-2 mt-2 mb-1">
-        <small class="text-muted fst-italic">{{ item.day_header|date:"l, j F Y" }}</small>
-        <hr class="flex-grow-1 m-0 border-secondary opacity-10">
-      </div>
-      {% endif %}
+      {% include 'app_operation/snippets/operation_date_headers.html' %}
       <div class="card border-0 shadow-sm mb-2 {% if op.is_reversed %}bg-light opacity-75{% endif %}">
         <div class="card-body p-3">
           <div class="row g-3">
@@ -178,28 +59,7 @@
             <!-- Settlement status -->
             <div class="col-6 col-lg-2">
               <small class="text-muted d-lg-none d-block mb-1">{% trans 'Status' %}</small>
-              {% if op.is_reversed %}
-              <span class="badge rounded-pill bg-danger"><i
-                  class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reversed' %}</span>
-              {% elif op.is_reversal %}
-              <span class="badge rounded-pill bg-danger"><i
-                  class="bi bi-arrow-left-right me-1"></i>{% trans 'Reversal' %}</span>
-              {% elif item.fully_settled %}
-              <span class="badge rounded-pill bg-success"><i class="bi bi-check-circle-fill me-1"></i>
-                {% if item.kind == 'repayed' %}{% trans 'Fully Repaid' %}
-                {% elif item.kind == 'one_shot' %}{% trans 'Settled' %}
-                {% else %}{% trans 'Fully Paid' %}{% endif %}
-              </span>
-              {% elif item.paid %}
-              <span class="badge rounded-pill bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>
-                {% if item.kind == 'repayed' %}{% trans 'Partially Repaid' %}{% else %}{% trans 'Partially Paid' %}{% endif %}
-              </span>
-              {% else %}
-              <span class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle"><i
-                  class="bi bi-exclamation-circle-fill me-1"></i>
-                {% if item.kind == 'repayed' %}{% trans 'Unrepaid' %}{% else %}{% trans 'Unpaid' %}{% endif %}
-              </span>
-              {% endif %}
+              {% include 'app_operation/snippets/operation_status_badges.html' %}
             </div>
 
             <!-- Amount -->

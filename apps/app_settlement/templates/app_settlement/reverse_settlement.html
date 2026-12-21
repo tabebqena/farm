@@ -1,71 +1,29 @@
-{% extends 'base.html' %}
+{% extends 'app_base/reverse_form_base.html' %}
 {% load i18n %}
 {% load money %}
 
-{% block content %}
-  <div class="container mt-5">
-    <div class="row justify-content-center">
-      <div class="col-md-6">
-        <nav aria-label="{% trans 'Breadcrumb' %}">
-          <ol class="breadcrumb">
-            <li class="breadcrumb-item">
-              <a href="{% url 'operation_detail_view' operation.pk %}">{% trans "Voucher #" %}{{ operation.pk }}</a>
-            </li>
-            <li class="breadcrumb-item active">{% trans "Reverse write-off" %}</li>
-          </ol>
-        </nav>
+{% block breadcrumb_active %}{% trans "Reverse write-off" %}{% endblock %}
+{% block header_title %}{% trans "Reverse write-off" %}{% endblock %}
+{% block warning_detail %}<small>{% trans "This reverses the write-off and creates a counter-transaction; the collectible amount returns." %}</small>{% endblock %}
+{% block detail_rows %}
+  <div class="col-6 small text-muted">{% trans "Write-off kind:" %}</div>
+  <div class="col-6 small fw-bold text-end">{{ settlement.get_kind_display }}</div>
 
-        <div class="card border-danger shadow">
-          <div class="card-header bg-danger text-white py-3">
-            <h5 class="mb-0"><i class="bi bi-arrow-counterclockwise me-2"></i>{% trans "Reverse write-off" %}</h5>
-          </div>
+  <div class="col-6 small text-muted">{% trans "Amount:" %}</div>
+  <div class="col-6 small fw-bold text-end">{{ settlement.amount|money }}</div>
 
-          <div class="card-body">
-            <div class="alert alert-warning border-warning">
-              <h6 class="alert-heading fw-bold"><i class="bi bi-exclamation-triangle"></i> {% trans "Critical Action" %}</h6>
-              <small>{% trans "This reverses the write-off and creates a counter-transaction; the collectible amount returns." %}</small>
-            </div>
+  <div class="col-6 small text-muted">{% trans "Date:" %}</div>
+  <div class="col-6 small text-end">{{ settlement.date }}</div>
 
-            <div class="bg-light p-3 rounded mb-4 border">
-              <div class="row g-2">
-                <div class="col-6 small text-muted">{% trans "Write-off kind:" %}</div>
-                <div class="col-6 small fw-bold text-end">{{ settlement.get_kind_display }}</div>
-
-                <div class="col-6 small text-muted">{% trans "Amount:" %}</div>
-                <div class="col-6 small fw-bold text-end">{{ settlement.amount|money }}</div>
-
-                <div class="col-6 small text-muted">{% trans "Date:" %}</div>
-                <div class="col-6 small text-end">{{ settlement.date }}</div>
-
-                {% if settlement.reason %}
-                  <div class="col-6 small text-muted">{% trans "Reason:" %}</div>
-                  <div class="col-6 small text-end">{{ settlement.reason }}</div>
-                {% endif %}
-              </div>
-            </div>
-
-            <form method="post">
-              {% csrf_token %}
-
-              <div class="mb-4">
-                <label for="reversal_reason" class="form-label fw-bold">{% trans "Reversal Reason" %} <span class="text-danger">*</span></label>
-                <select name="reversal_reason_shortcut" class="form-select mb-2" onchange="document.getElementById('reversal_reason').value = this.value">
-                  <option value="">-- {% trans "Choose a standard reason" %} --</option>
-                  <option value="Data Entry Error">{% trans "Data Entry Error" %}</option>
-                  <option value="Incorrect Amount">{% trans "Incorrect Amount" %}</option>
-                  <option value="Debt Recovered">{% trans "Debt Recovered" %}</option>
-                </select>
-                <textarea name="reversal_reason" id="reversal_reason" class="form-control" rows="4" placeholder="{% trans 'Provide a detailed explanation for the audit trail...' %}" required></textarea>
-              </div>
-
-              <div class="d-grid gap-2">
-                <button type="submit" class="btn btn-danger btn-lg"><i class="bi bi-shield-lock-fill me-2"></i>{% trans "Execute Reversal" %}</button>
-                <a href="{% url 'operation_detail_view' operation.pk %}" class="btn btn-link text-muted">{% trans "Keep write-off & Go Back" %}</a>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+  {% if settlement.reason %}
+    <div class="col-6 small text-muted">{% trans "Reason:" %}</div>
+    <div class="col-6 small text-end">{{ settlement.reason }}</div>
+  {% endif %}
 {% endblock %}
+{% block reason_options %}
+  <option value="Data Entry Error">{% trans "Data Entry Error" %}</option>
+  <option value="Incorrect Amount">{% trans "Incorrect Amount" %}</option>
+  <option value="Debt Recovered">{% trans "Debt Recovered" %}</option>
+{% endblock %}
+{% block submit_label %}{% trans "Execute Reversal" %}{% endblock %}
+{% block back_label %}{% trans "Keep write-off & Go Back" %}{% endblock %}

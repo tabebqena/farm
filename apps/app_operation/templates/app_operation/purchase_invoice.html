@@ -20,14 +20,7 @@
     {% trans 'Source Fund' as source_fund_label %}
     {% include 'app_operation/snippets/create-form/fund-balance.html' with fund_entity=project fund_label=source_fund_label fund_color='primary' %}
 
-    {% if messages %}
-        {% for message in messages %}
-            <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show" role="alert">
-                {{ message }}
-                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-        {% endfor %}
-    {% endif %}
+    {% include 'app_operation/snippets/invoice_messages.html' %}
 
     <!-- Purchase summary card -->
     <div class="card mb-4">
@@ -69,18 +62,7 @@
         </div>
     </div>
 
-    <!-- Difference alert -->
-    {% if not submit_enabled %}
-    <div class="alert alert-warning">
-        {% if difference > 0 %}
-            {% with formatted_diff=difference|money %}{% blocktrans with diff=formatted_diff %}Items total is <strong>{{ diff }}</strong> short of the declared total. Add more items or adjust quantities.{% endblocktrans %}{% endwith %}
-        {% else %}
-            {% with overdiff=difference|stringformat:"s" %}
-            {% with formatted_diff=difference|money %}{% blocktrans with diff=formatted_diff %}Items total exceeds the declared total by <strong>{{ diff }}</strong>. Remove or adjust items.{% endblocktrans %}{% endwith %}
-            {% endwith %}
-        {% endif %}
-    </div>
-    {% endif %}
+    {% include 'app_operation/snippets/invoice_difference_alert.html' %}
 
     <!-- Items table -->
     <div class="card mb-4">
@@ -102,88 +84,27 @@
             </div>
             {% for item in items %}
               <div class="record-row">
-                <div class="record-cell">
-                  <span class="record-label">#</span>
-                  <div class="record-value">{{ forloop.counter }}</div>
-                </div>
-                <div class="record-cell">
-                  <span class="record-label">{% trans "Product" %}</span>
-                  <div class="record-value">
-                    {{ item.template_name }}
-                    {% if item.unique_id %}<br><small class="text-muted font-monospace">{{ item.unique_id }}</small>{% endif %}
-                    {% if item.description %}<br><small class="text-muted">{{ item.description }}</small>{% endif %}
-                  </div>
-                </div>
-                <div class="record-cell">
-                  <span class="record-label">{% trans "Qty" %}</span>
-                  <div class="record-value">{{ item.quantity }}</div>
-                </div>
-                <div class="record-cell">
-                  <span class="record-label">{% trans "Unit Price" %}</span>
-                  <div class="record-value">{{ item.unit_price|money }}</div>
-                </div>
-                <div class="record-cell">
-                  <span class="record-label">{% trans "Total" %}</span>
-                  <div class="record-value fw-bold">{{ item.total_price|money }}</div>
-                </div>
+                {% include 'app_operation/snippets/invoice_item_cells.html' with item=item item_tag=item.unique_id %}
                 <div class="record-cell">
                   <span class="record-label">{% trans "Received" %}</span>
                   <div class="record-value">{{ item.received_qty }}</div>
                 </div>
-                <div class="record-cell">
-                  <span class="record-label">{% trans "Actions" %}</span>
-                  <div class="record-value text-nowrap">
-                    <a href="{% url 'purchase_edit_item' pk=project.pk idx=item.idx %}"
-                       class="btn btn-sm btn-outline-secondary">{% trans "Edit" %}</a>
-                    <form method="post"
-                          action="{% url 'purchase_delete_item' pk=project.pk idx=item.idx %}"
-                          class="d-inline"
-                          onsubmit="return confirm('{% trans "Delete this item?" %}')">
-                      {% csrf_token %}
-                      <button type="submit" class="btn btn-sm btn-outline-danger">{% trans "Del" %}</button>
-                    </form>
-                  </div>
-                </div>
+                {% url 'purchase_edit_item' pk=project.pk idx=item.idx as edit_url %}
+                {% url 'purchase_delete_item' pk=project.pk idx=item.idx as delete_url %}
+                {% include 'app_operation/snippets/invoice_item_actions.html' with edit_url=edit_url delete_url=delete_url %}
               </div>
             {% empty %}
               <div class="record-row">
                 <div class="record-cell text-center text-muted py-3">{% trans 'No items yet. Click "Add Item" to begin.' %}</div>
               </div>
             {% endfor %}
-            <div class="bg-light">
-              <div class="kv-row is-sub fw-bold">
-                <span class="kv-label">{% trans "Items Total" %}</span>
-                <span class="kv-value money">{{ items_total|money }}</span>
-              </div>
-              <div class="kv-row is-sub">
-                <span class="kv-label">{% trans "Declared Total" %}</span>
-                <span class="kv-value money">{{ session_data.total_amount|money }}</span>
-              </div>
-              <div class="kv-row is-sub fw-bold {% if submit_enabled %}text-success{% else %}text-danger{% endif %}">
-                <span>{% trans "Difference" %}</span>
-                <span class="kv-value money">{{ difference|money }}</span>
-              </div>
-              {% if submit_enabled and difference != 0 %}
-                <div class="px-3 py-2 text-muted small">
-                  {% trans "The difference is due to rounding and is within the accepted tolerance." %}
-                </div>
-              {% endif %}
-            </div>
+            {% include 'app_operation/snippets/invoice_totals.html' %}
           </div>
     </div>
 
-    <!-- Footer actions -->
-    <div class="d-flex justify-content-between align-items-center">
-        <a href="{% url 'purchase_wizard_cancel' pk=project.pk %}" class="btn btn-outline-danger">
-            {% trans "Cancel" %}
-        </a>
-        <form method="post" action="{% url 'purchase_submit' pk=project.pk %}">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-success btn-lg"
-                {% if not submit_enabled %}disabled title="{% trans "Resolve the difference before submitting" %}"{% endif %}>
-                {% trans "Submit Purchase" %}
-            </button>
-        </form>
-    </div>
+    {% url 'purchase_wizard_cancel' pk=project.pk as cancel_url %}
+    {% url 'purchase_submit' pk=project.pk as submit_url %}
+    {% trans "Submit Purchase" as submit_label %}
+    {% include 'app_operation/snippets/invoice_footer_actions.html' with cancel_url=cancel_url submit_url=submit_url submit_label=submit_label %}
 </div>
 {% endblock %}

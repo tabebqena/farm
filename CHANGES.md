@@ -15,6 +15,33 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Deduplicated templates via shared partials/base layouts (2.25.3)
+
+### Changed
+- **Shared template partials/bases** extracted to remove byte-for-byte template
+  duplication without changing rendered content:
+  - `app_transaction/snippets/obligation_list.html` (shared by
+    `entity_payables.html` / `entity_receivables.html`) plus shared
+    `transaction_status_actions.html` used by the payment list too.
+  - `error_base.html` shared by `400.html` / `403.html` / `404.html` / `500.html`.
+  - `app_base/reverse_form_base.html` shared by the adjustment, item-adjustment,
+    operation, transaction and settlement reverse confirmations.
+  - `app_operation/wizard_base.html` shared by the purchase/sale wizards;
+    wizard steps share `wizard_step_1_basic.html`, `wizard_step_2_total.html`
+    and `wizard_step_3_payment.html` snippets.
+  - `app_operation/snippets/invoice_*.html` and `invoice_item_*.html` shared by
+    the purchase/sale invoices; `operation_filter_form.html`,
+    `operation_date_headers.html` and `operation_status_badges.html` shared by
+    the operation lists.
+  - `transaction_form_errors.html` and `transaction_form_fields.html` shared by
+    the payment/repayment forms; `form_non_field_errors.html` and
+    `locked_through_field.html` shared by person/project forms; product-filter
+    controls and profit breakdown cells shared by the report/selection screens.
+- Updated the bidi source-shape test to point at the shared invoice-totals
+  snippet.
+
+---
+
 ## 2026-12-21 — Shared obligation buckets; stock transfers in payables/receivables pages (2.25.2)
 
 ### Fixed

@@ -36,30 +36,8 @@
                                placeholder="{% trans 'Tag / ID or product name...' %}"
                                data-autofocus-desktop="1" autocomplete="off">
                     </div>
-                    <div class="col-6 col-md-3 col-lg-2">
-                        <label for="filter-nature" class="form-label small mb-1">{% trans "Nature" %}</label>
-                        <select id="filter-nature" class="form-select form-select-sm">
-                            <option value="">{% trans "All" %}</option>
-                            {% for value, label in nature_choices %}
-                                <option value="{{ value }}">{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="col-6 col-md-3 col-lg-2">
-                        <label for="filter-tracking" class="form-label small mb-1">{% trans "Tracking" %}</label>
-                        <select id="filter-tracking" class="form-select form-select-sm">
-                            <option value="">{% trans "All" %}</option>
-                            {% for value, label in tracking_choices %}
-                                <option value="{{ value }}">{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="col-6 col-md-3 col-lg-2">
-                        <button type="button" id="filter-clear"
-                                class="btn btn-outline-secondary btn-sm w-100" hidden>
-                            {% trans "Clear" %}
-                        </button>
-                    </div>
+                    {% include 'app_operation/snippets/product_filter_nature_tracking.html' %}
+                    {% include 'app_operation/snippets/product_filter_clear_button.html' %}
                 </div>
             </form>
         </div>

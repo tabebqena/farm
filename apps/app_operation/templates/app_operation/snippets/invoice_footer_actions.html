@@ -1,0 +1,14 @@
+{% load i18n %}
+
+<div class="d-flex justify-content-between align-items-center">
+    <a href="{{ cancel_url }}" class="btn btn-outline-danger">
+        {% trans "Cancel" %}
+    </a>
+    <form method="post" action="{{ submit_url }}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-success btn-lg"
+            {% if not submit_enabled %}disabled title="{% trans "Resolve the difference before submitting" %}"{% endif %}>
+            {{ submit_label }}
+        </button>
+    </form>
+</div>

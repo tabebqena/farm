@@ -1,0 +1,113 @@
+{% load i18n %}
+
+<!-- Filters -->
+<form method="get" class="card border-0 shadow-sm mb-4">
+  <div class="card-body">
+    <!-- Dates, counterparty & amount -->
+    <div class="row g-2">
+      <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+        <label for="filterDateFrom" class="form-label small fw-bold mb-0">{% trans 'From date' %}</label>
+        <input type="date" id="filterDateFrom" name="date_from" value="{{ filters.date_from_raw }}"
+          class="form-control form-control-sm">
+      </div>
+      <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+        <label for="filterDateTo" class="form-label small fw-bold mb-0">{% trans 'To date' %}</label>
+        <input type="date" id="filterDateTo" name="date_to" value="{{ filters.date_to_raw }}"
+          class="form-control form-control-sm">
+      </div>
+      <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+        <label for="filterCounterparty" class="form-label small fw-bold mb-0">{% trans 'Counterparty' %}</label>
+        <select id="filterCounterparty" name="counterparty" class="form-select form-select-sm">
+          <option value="">{% trans 'All counterparties' %}</option>
+          {% for counterparty in counterparty_choices %}
+          <option value="{{ counterparty.id }}"
+            {% if counterparty.id == filters.counterparty %}selected{% endif %}>
+            {{ counterparty.label }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+        <label for="filterAmount" class="form-label small fw-bold mb-0">{% trans 'Amount' %}</label>
+        <div class="input-group input-group-sm">
+          <select id="filterAmountOp" name="amount_op" class="form-select" style="max-width: 6rem;"
+            aria-label="{% trans 'Amount' %}">
+            <option value="" {% if not filters.amount_op %}selected{% endif %}>{% trans 'Any amount' %}</option>
+            <option value="gt" {% if filters.amount_op == 'gt' %}selected{% endif %}>&gt;</option>
+            <option value="eq" {% if filters.amount_op == 'eq' %}selected{% endif %}>=</option>
+            <option value="lt" {% if filters.amount_op == 'lt' %}selected{% endif %}>&lt;</option>
+          </select>
+          <input type="number" id="filterAmount" name="amount" value="{{ filters.amount_raw }}"
+            class="form-control" step="any" aria-label="{% trans 'Amount' %}">
+        </div>
+      </div>
+    </div>
+
+    <!-- Description similarity -->
+    <div class="row g-2 mt-1">
+      <div class="col-12">
+        <label for="filterDescription" class="form-label small fw-bold mb-0">{% trans 'Description' %}</label>
+        <input type="search" id="filterDescription" name="description" value="{{ filters.description }}"
+          class="form-control form-control-sm">
+      </div>
+    </div>
+
+    <!-- Type badges -->
+    <div class="mt-3">
+      <label class="form-label small fw-bold mb-0">{% trans 'Operation type' %}</label>
+      <input type="hidden" name="types_filter" value="1">
+      <div class="d-flex flex-wrap gap-2 pt-1">
+        {% for choice in operation_type_choices %}
+        <input class="btn-check" type="checkbox" name="types"
+          value="{{ choice.value }}" id="{% if filter_scope == 'all' %}all-operation-type-{% else %}operation-type-{% endif %}{{ forloop.counter }}"
+          autocomplete="off" {% if choice.value in filters.types %}checked{% endif %}>
+        <label class="btn btn-sm btn-outline-primary rounded-pill" for="{% if filter_scope == 'all' %}all-operation-type-{% else %}operation-type-{% endif %}{{ forloop.counter }}">
+          {{ choice.label }}
+        </label>
+        {% empty %}
+        <small class="text-muted">{% trans 'No operation types available.' %}</small>
+        {% endfor %}
+      </div>
+      <div class="form-text mt-0">{% trans 'Click a type to toggle it, then apply. Consumption is off by default.' %}</div>
+    </div>
+
+    <!-- Actions -->
+    <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
+      <a href="{% if filter_scope == 'all' %}{% url 'all_operations_list_view' %}{% else %}{% url 'operation_list_view' entity_person.pk %}{% endif %}"
+        class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-arrow-counterclockwise me-1"></i>{% trans 'Reset filters' %}
+      </a>
+      <div class="dropdown">
+        <button type="button" class="btn btn-outline-secondary btn-sm dropdown-toggle"
+          data-bs-toggle="dropdown" aria-expanded="false">
+          <i class="bi bi-download me-1"></i>{% trans 'Export' %}
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li>
+            <button type="submit" class="dropdown-item"
+              formaction="{% if filter_scope == 'all' %}{% url 'all_operations_export_csv_view' %}{% else %}{% url 'operation_export_csv_view' entity_person.pk %}{% endif %}">
+              <i class="bi bi-filetype-csv me-1 text-success"></i>{% trans 'Export CSV' %}
+            </button>
+          </li>
+          <li>
+            <button type="submit" class="dropdown-item"
+              formaction="{% if filter_scope == 'all' %}{% url 'all_operations_export_pdf_view' %}{% else %}{% url 'operation_export_pdf_view' entity_person.pk %}{% endif %}">
+              <i class="bi bi-filetype-pdf me-1 text-danger"></i>{% trans 'Export PDF' %}
+            </button>
+          </li>
+          {% if filter_scope != 'all' %}
+          <li>
+            <button type="submit" class="dropdown-item"
+              formaction="{% url 'operation_export_markdown_view' entity_person.pk %}">
+              <i class="bi bi-filetype-md me-1 text-dark"></i>{% trans 'Export Markdown' %}
+            </button>
+          </li>
+          {% endif %}
+        </ul>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">
+        <i class="bi bi-funnel me-1"></i>{% trans 'Apply filters' %}
+      </button>
+    </div>
+  </div>
+</form>

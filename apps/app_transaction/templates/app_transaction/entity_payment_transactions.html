@@ -153,24 +153,7 @@
                   {{ tx.running_balance|money }}
                 </div>
               </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Status' %}</span>
-                <div class="record-value text-center">
-                  {% if tx.is_reversed %}
-                    <span class="badge bg-danger">{% trans 'REVERSED' %}</span>
-                  {% elif tx.is_reversal %}
-                    <span class="badge bg-secondary">{% trans 'REVERSAL' %}</span>
-                  {% else %}
-                    <span class="badge bg-success">{% trans 'ACTIVE' %}</span>
-                  {% endif %}
-                </div>
-              </div>
-              <div class="record-cell">
-                <span class="record-label">{% trans 'Actions' %}</span>
-                <div class="record-value text-center text-nowrap">
-                  <a href="{% url 'transaction_detail' tx.pk %}" class="btn btn-sm btn-outline-primary" title="{% trans 'View transaction details' %}"><i class="bi bi-eye me-1"></i>{% trans 'View' %}</a>
-                </div>
-              </div>
+              {% include 'app_transaction/snippets/transaction_status_actions.html' %}
             </div>
           {% endfor %}
         </div>

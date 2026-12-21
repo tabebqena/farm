@@ -19,51 +19,7 @@
           <div class="text-center">{% trans 'Actions' %}</div>
         </div>
         {% for tx in payment_transactions %}
-          <div class="record-row{% if tx.is_reversed %} is-muted{% endif %}">
-            <div class="record-cell">
-              <span class="record-label">{% trans 'Date' %}</span>
-              <div class="record-value text-nowrap">{{ tx.date|date:'Y-m-d' }}</div>
-            </div>
-            <div class="record-cell">
-              <span class="record-label">{% trans 'Amount' %}</span>
-              <div class="record-value text-end text-nowrap fw-semibold">{{ tx.amount|money }}</div>
-            </div>
-            <div class="record-cell">
-              <span class="record-label">{% trans 'Description' %}</span>
-              <div class="record-value">
-                {% if tx.description|length > 50 %}
-                  <span class="tx-description-short">{{ tx.description|truncatechars:50 }}</span>
-                  <span class="tx-description-full d-none">{{ tx.description }}</span>
-                  <button class="btn btn-sm btn-link p-0 text-muted tx-toggle-btn" data-bs-toggle="collapse" data-bs-target="#tx-desc-{{ tx.pk }}" aria-expanded="false" title="{% trans 'Toggle full description' %}"><i class="bi bi-arrows-expand"></i></button>
-                  <div class="collapse" id="tx-desc-{{ tx.pk }}">
-                    <span class="text-muted small">{{ tx.description }}</span>
-                  </div>
-                {% else %}
-                  {{ tx.description }}
-                {% endif %}
-              </div>
-            </div>
-            <div class="record-cell">
-              <span class="record-label">{% trans 'Status' %}</span>
-              <div class="record-value text-center">
-                {% if tx.is_reversed %}
-                  <span class="badge bg-danger">{% trans 'REVERSED' %}</span>
-                {% elif tx.is_reversal %}
-                  <span class="badge bg-secondary">{% trans 'REVERSAL' %}</span>
-                {% else %}
-                  <span class="badge bg-success">{% trans 'ACTIVE' %}</span>
-                {% endif %}
-              </div>
-            </div>
-            <div class="record-cell">
-              <span class="record-label">{% trans 'Actions' %}</span>
-              <div class="record-value text-center text-nowrap">
-                {% if not tx.is_reversed and not tx.is_reversal and not is_one_shot_operation and can_write %}
-                  <a href="{% url 'transaction_reverse_view' tx.pk %}" class="btn btn-sm btn-outline-danger" title="{% trans 'Reverse this transaction' %}"><i class="bi bi-arrow-counterclockwise"></i></a>
-                {% endif %}
-              </div>
-            </div>
-          </div>
+          {% include 'app_operation/snippets/detail/transaction_row.html' with tx=tx desc_id_prefix='tx-desc' muted_row_class='is-muted' hide_reverse_if_one_shot=is_one_shot_operation %}
         {% endfor %}
       </div>
     </div>

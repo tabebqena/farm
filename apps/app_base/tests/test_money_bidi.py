@@ -125,8 +125,8 @@ class SimilarFormSummaryBidiTests(SimpleTestCase):
         self.assertIn('class="fw-bold fs-5 money"', source)
 
     def test_invoice_summary_rows(self):
-        for name in ("purchase_invoice.html", "sale_invoice.html"):
-            source = _project_file(
-                "apps", "app_operation", "templates", "app_operation", name,
-            )
-            self.assertEqual(source.count('class="kv-value money"'), 3, name)
+        source = _project_file(
+            "apps", "app_operation", "templates", "app_operation", "snippets",
+            "invoice_totals.html",
+        )
+        self.assertEqual(source.count('class="kv-value money"'), 3)
