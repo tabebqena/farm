@@ -39,6 +39,7 @@ from .create_operation import (
     sale_submit_view,
     sale_wizard_view,
 )
+from .balance_history import EntityBalanceHistoryFragmentView
 from .delete import OperationHardDeleteView
 from .detail import OperationDetailView
 from .edit import OperationUpdateView
@@ -64,6 +65,7 @@ from .reverse import OperationReverseView
 
 __all__ = [
     "AdjustmentsListView",
+    "EntityBalanceHistoryFragmentView",
     "InvoiceItemsListView",
     "OperationItemsFragmentView",
     "OperationAttachmentUploadView",

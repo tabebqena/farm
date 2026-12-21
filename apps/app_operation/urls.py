@@ -18,6 +18,11 @@ urlpatterns = [
         name="operation_list_view",
     ),
     path(
+        "<int:person_pk>/balance-history/",
+        views.EntityBalanceHistoryFragmentView.as_view(),
+        name="entity_balance_history_fragment",
+    ),
+    path(
         "<int:person_pk>/export/csv/",
         views.OperationExportCsvView.as_view(),
         name="operation_export_csv_view",

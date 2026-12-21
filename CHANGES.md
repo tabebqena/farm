@@ -15,6 +15,34 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — Lazy balance-history modal on the entity operation list (2.27.0)
+
+### Added
+- **Balance history button and modal** on the entity operation list
+  (`operation_list.html`), shown for entities whose fund balance is surfaced
+  (`shows_balance`). Clicking "History" opens an XL modal and fetches the chart
+  on demand from `entity_balance_history_fragment`
+  (`/<entity>/balance-history/`); the list page itself runs no history query.
+- **Chart fragment endpoint** (`EntityBalanceHistoryFragmentView`) loads the
+  entity's history with `load_balance_history()`, builds SVG geometry with
+  `build_balance_chart()` and renders a modal-content fragment: current
+  balance, date range, responsive step-line SVG with labelled axes, grid,
+  optional zero line and point tooltips when there are at most 150 points.
+  Empty histories show a "No balance activity yet" state; the footer links to
+  Payment Transactions.
+- **Lazy modal script** (`static/js/operation-balance-history-modal.js`),
+  modelled on the existing items modal, with spinner reset, loading state and
+  error fallback. The SVG geometry now exposes label anchor coordinates
+  (`y_label_x`, `x_label_y`) for template rendering.
+
+### Tests
+- Added `apps/app_operation/tests/views/test_views_entity_balance_history.py`:
+  list button without a history query, hidden button for external entities,
+  fragment SVG rendering and reconciliation with `entity.balance`,
+  empty-state rendering and unknown-entity 404.
+
+---
+
 ## 2026-12-22 — Entity balance-history series and SVG chart geometry (2.26.0)
 
 ### Added

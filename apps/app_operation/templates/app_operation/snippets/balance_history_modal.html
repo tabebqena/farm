@@ -1,0 +1,18 @@
+{% load i18n %}
+{# Lazy "Balance history" modal shell for the entity operation list. #}
+{# static/js/operation-balance-history-modal.js loads .modal-content from #}
+{# entity_balance_history_fragment when the button is clicked. #}
+<div class="modal fade" id="entityBalanceHistoryModal" tabindex="-1"
+  aria-labelledby="entityBalanceHistoryModalLabel" aria-hidden="true"
+  data-error-message="{% trans 'Could not load the balance history. Please try again.' %}"
+  data-loading-label="{% trans 'Loading…' %}">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+          <span class="visually-hidden">{% trans 'Loading…' %}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

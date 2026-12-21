@@ -89,6 +89,8 @@ class BalanceChartGeometry:
     plot_right: float
     plot_top: float
     plot_bottom: float
+    y_label_x: float
+    x_label_y: float
     line_path: str
     points: tuple[BalanceChartPoint, ...]
     x_ticks: tuple[BalanceChartXTick, ...]
@@ -251,6 +253,8 @@ def build_balance_chart(
         plot_right=plot_right,
         plot_top=plot_top,
         plot_bottom=plot_bottom,
+        y_label_x=plot_left - 8,
+        x_label_y=plot_bottom + 20,
         line_path=" ".join(path),
         points=points,
         x_ticks=tuple(x_ticks),

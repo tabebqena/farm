@@ -9,9 +9,17 @@
     <h2>{% trans 'Operation History:' %} <a
         href="{% url 'entity_detail' entity_person.pk %}">{{ entity_person.name }}</a></h2>
     {% if entity_person.shows_balance %}
-    <div class="fs-2 fw-bold mb-3 {% if balance >= 0 %}text-success{% else %}text-danger{% endif %}">
-      {{ balance|money }}
-      <i class="bi bi-wallet2 fs-4 {% if balance >= 0 %}text-success{% else %}text-danger{% endif %}"></i>
+    <div class="d-flex align-items-center gap-2">
+      <div class="fs-2 fw-bold mb-3 {% if balance >= 0 %}text-success{% else %}text-danger{% endif %}">
+        {{ balance|money }}
+        <i class="bi bi-wallet2 fs-4 {% if balance >= 0 %}text-success{% else %}text-danger{% endif %}"></i>
+      </div>
+      <button type="button" class="btn btn-outline-secondary btn-sm mb-3"
+        data-balance-history-url="{% url 'entity_balance_history_fragment' entity_person.pk %}"
+        title="{% trans 'Show balance history chart' %}"
+        aria-label="{% trans 'Show balance history chart' %}">
+        <i class="bi bi-graph-up me-md-1"></i><span class="d-none d-md-inline">{% trans 'History' %}</span>
+      </button>
     </div>
     {% endif %}
     <div class="dropdown">
@@ -275,10 +283,12 @@
     {% endif %}
   </div>
 </div>
+{% include 'app_operation/snippets/balance_history_modal.html' %}
 {% include 'app_operation/snippets/items_modal.html' %}
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/operation-balance-history-modal.js' %}"></script>
 <script src="{% static 'js/operation-items-modal.js' %}"></script>
 <script src="{% static 'js/operation-balance-toggle.js' %}"></script>
 {% endblock %}
