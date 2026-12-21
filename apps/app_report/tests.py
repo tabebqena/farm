@@ -1299,6 +1299,44 @@ class BasicNumbersReportingTest(ReportBaseTestCase):
         self.assertEqual(receivables_by_key["loans_given"], Decimal("50.00"))
         self.assertEqual(receivables_by_key["clients"], Decimal("35.00"))
 
+    def test_stock_transfer_obligation_components_reconcile_to_model_totals(self):
+        receiver = make_project_entity("Stock Receiver Project")
+        giver = make_project_entity("Stock Giver Project")
+        # Project as giver (target): receivable. Project as receiver (source): payable.
+        self._tx(
+            receiver,
+            self.project,
+            TransactionType.STOCK_TRANSFER_ISSUANCE,
+            "550.00",
+        )
+        self._tx(
+            self.project,
+            giver,
+            TransactionType.STOCK_TRANSFER_ISSUANCE,
+            "225.00",
+        )
+
+        stmt = reporting.basic_numbers(self.project)
+        as_of = date.today()
+        self.assertEqual(stmt["payables"]["total"], self.project.payables_at(as_of))
+        self.assertEqual(
+            sum(row["amount"] for row in stmt["payables"]["components"]),
+            stmt["payables"]["total"],
+        )
+        self.assertEqual(stmt["receivables"]["total"], self.project.receivables_at(as_of))
+        self.assertEqual(
+            sum(row["amount"] for row in stmt["receivables"]["components"]),
+            stmt["receivables"]["total"],
+        )
+        payables_by_key = {
+            row["key"]: row["amount"] for row in stmt["payables"]["components"]
+        }
+        receivables_by_key = {
+            row["key"]: row["amount"] for row in stmt["receivables"]["components"]
+        }
+        self.assertEqual(payables_by_key["stock_received"], Decimal("225.00"))
+        self.assertEqual(receivables_by_key["stock_delivered"], Decimal("550.00"))
+
     def test_inventory_by_nature(self):
         template = make_product_template("Basic Calves")
         Stakeholder.objects.create(

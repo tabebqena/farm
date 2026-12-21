@@ -15,6 +15,28 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Shared obligation buckets; stock transfers in payables/receivables pages (2.25.2)
+
+### Fixed
+- **Payables/receivables list pages now include `STOCK_TRANSFER_ISSUANCE`.**
+  The entity obligation views had a copied transaction-type list that omitted
+  the stock-transfer issuance, so their totals drifted from
+  `Entity.payables_at()` / `receivables_at()` (which already included it), and
+  from the report obligation components. The views, the entity model, and the
+  report breakdown now all consume one shared definition.
+
+### Changed
+- Added `apps/app_transaction/obligations.py` as the single source of truth for
+  payable/receivable increase/decrease buckets and their per-counterpart
+  component partition. `Entity._payables_at_compute` /
+  `_receivables_at_compute`, `_ObligationListView._obligation_context`, and
+  `app_report.reporting` components delegate to it (removes the duplicated
+  type lists and the drift risk).
+- Added regression tests reconciling the stock-transfer payables/receivables
+  pages and report components against `payables_at()` / `receivables_at()`.
+
+---
+
 ## 2026-12-21 — Refresh exported adjustment header for ledger-authoritative model (2.25.1)
 
 ### Changed

@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from apps.app_adjustment.models import Adjustment, AdjustmentType
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
+from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import (
     PurchaseOperation,
@@ -1419,6 +1420,67 @@ class EntityObligationRepaymentReversalTests(TestCase):
         self.assertEqual(response.context["total_increase"], Decimal("1000.00"))
         self.assertEqual(response.context["total_decrease"], Decimal("0.00"))
         self.assertEqual(response.context["current_obligation"], Decimal("1000.00"))
+
+
+class EntityStockTransferObligationViewTests(TestCase):
+    """Stock-transfer issuances appear in payables/receivables and reconcile."""
+
+    def setUp(self):
+        self.client = Client()
+        self.officer = _make_officer()
+        self.giver = _make_entity("Stock Giver", EntityType.PROJECT)
+        self.receiver = _make_entity("Stock Receiver", EntityType.PROJECT)
+        self.operation = Operation.objects.create(
+            source=self.giver,
+            destination=self.receiver,
+            amount=Decimal("55000.00"),
+            operation_type=OperationType.STOCK_TRANSFER,
+            date=timezone.now(),
+            officer=self.officer,
+            description="Stock transfer",
+        )
+        # Destination/receiver is the payer (source); giver is the payee (target).
+        Transaction.objects.create(
+            source=self.receiver,
+            target=self.giver,
+            type=TransactionType.STOCK_TRANSFER_ISSUANCE,
+            amount=Decimal("55000.00"),
+            officer=self.officer,
+            description="Stock transfer issuance",
+            date=timezone.now(),
+            document=self.operation,
+            operation=self.operation,
+        )
+
+    def _assert_page_reconciles(self, url, entity, attr):
+        response = self.client.get(url)
+        as_of = response.context["obligation_as_of"]
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["transactions"]), 1)
+        self.assertEqual(
+            response.context["transactions"][0].type,
+            TransactionType.STOCK_TRANSFER_ISSUANCE,
+        )
+        self.assertEqual(
+            response.context["current_obligation"], getattr(entity, attr)(as_of)
+        )
+        self.assertEqual(response.context["current_obligation"], Decimal("55000.00"))
+
+    def test_payables_page_reconciles_with_model_for_stock_transfer(self):
+        self.client.force_login(self.officer)
+        self._assert_page_reconciles(
+            reverse("entity_payables_list", kwargs={"entity_pk": self.receiver.pk}),
+            self.receiver,
+            "payables_at",
+        )
+
+    def test_receivables_page_reconciles_with_model_for_stock_transfer(self):
+        self.client.force_login(self.officer)
+        self._assert_page_reconciles(
+            reverse("entity_receivables_list", kwargs={"entity_pk": self.giver.pk}),
+            self.giver,
+            "receivables_at",
+        )
 
 
 class TransactionBatchOriginTests(TestCase):

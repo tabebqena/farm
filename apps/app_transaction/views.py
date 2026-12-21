@@ -24,6 +24,7 @@ from apps.app_base.dates import end_of_day, start_of_day
 from apps.app_base.reversal import request_reversal
 from apps.app_entity.models import Entity
 from apps.app_transaction.models import Transaction
+from apps.app_transaction.obligations import buckets_for_kind
 from apps.app_transaction.reversal_policy import transaction_reversal_block
 from apps.app_transaction.running_balance import running_balance_rows
 from apps.app_transaction.transaction_type import TransactionType
@@ -314,69 +315,14 @@ class _ObligationListView(View):
             if parsed_as_of is not None and parsed_as_of <= as_of:
                 as_of = parsed_as_of
 
-        T = TransactionType
-        if kind == "payables":
-            increase_source_types = [
-                T.PURCHASE_ISSUANCE,
-                T.PURCHASE_ADJUSTMENT_INCREASE,
-                T.SALE_ISSUANCE,
-                T.SALE_ADJUSTMENT_INCREASE,
-                T.EXPENSE_ISSUANCE,
-                T.EXPENSE_ADJUSTMENT_INCREASE,
-                T.PROJECT_REFUND_ISSUANCE,
-            ]
-            decrease_source_types = [
-                T.PURCHASE_PAYMENT,
-                T.SALE_COLLECTION,
-                T.EXPENSE_PAYMENT,
-                T.WORKER_ADVANCE_REPAYMENT,
-                T.LOAN_REPAYMENT,
-                T.PROJECT_REFUND_PAYMENT,
-            ]
-            increase_target_types = [T.WORKER_ADVANCE_PAYMENT, T.LOAN_PAYMENT]
-            decrease_target_types = [
-                T.PURCHASE_ADJUSTMENT_DECREASE,
-                T.SALE_ADJUSTMENT_DECREASE,
-                T.EXPENSE_ADJUSTMENT_DECREASE,
-                T.SALE_BAD_DEBT_WRITE_OFF,
-                T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
-                T.LOAN_BAD_DEBT_WRITE_OFF,
-            ]
-        else:  # receivables
-            increase_source_types = [T.WORKER_ADVANCE_PAYMENT, T.LOAN_PAYMENT]
-            decrease_source_types = [
-                T.PURCHASE_ADJUSTMENT_DECREASE,
-                T.SALE_ADJUSTMENT_DECREASE,
-                T.EXPENSE_ADJUSTMENT_DECREASE,
-                T.SALE_BAD_DEBT_WRITE_OFF,
-                T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
-                T.LOAN_BAD_DEBT_WRITE_OFF,
-            ]
-            increase_target_types = [
-                T.PURCHASE_ISSUANCE,
-                T.PURCHASE_ADJUSTMENT_INCREASE,
-                T.SALE_ISSUANCE,
-                T.SALE_ADJUSTMENT_INCREASE,
-                T.EXPENSE_ISSUANCE,
-                T.EXPENSE_ADJUSTMENT_INCREASE,
-                T.PROJECT_REFUND_ISSUANCE,
-            ]
-            decrease_target_types = [
-                T.PURCHASE_PAYMENT,
-                T.SALE_COLLECTION,
-                T.EXPENSE_PAYMENT,
-                T.WORKER_ADVANCE_REPAYMENT,
-                T.LOAN_REPAYMENT,
-                T.PROJECT_REFUND_PAYMENT,
-            ]
-
+        buckets = buckets_for_kind(kind)
         annotated_transactions, total_increase, total_decrease = (
             _build_obligation_transactions(
                 entity,
-                increase_source_types,
-                decrease_source_types,
-                increase_target_types,
-                decrease_target_types,
+                buckets.increase_source,
+                buckets.decrease_source,
+                buckets.increase_target,
+                buckets.decrease_target,
                 as_of=as_of,
             )
         )

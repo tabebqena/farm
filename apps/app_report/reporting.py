@@ -31,6 +31,10 @@ from apps.app_inventory.stock import (
     stock_value,
 )
 from apps.app_transaction.models import Transaction
+from apps.app_transaction.obligations import (
+    PAYABLE_COMPONENTS as _PAYABLE_COMPONENT_BUCKETS,
+    RECEIVABLE_COMPONENTS as _RECEIVABLE_COMPONENT_BUCKETS,
+)
 from apps.app_transaction.transaction_type import TransactionType
 
 # ---------------------------------------------------------------------------
@@ -899,8 +903,7 @@ def _inventory_by_nature(entity, as_of):
     return [grouped[nature] for nature in sorted(grouped)]
 
 
-def _obligation_component(entity, as_of, *, inc_source=(), dec_source=(),
-                          inc_target=(), dec_target=()):
+def _obligation_component(entity, as_of, buckets):
     """One payables/receivables component, using the model's as-of buckets.
 
     Mirrors ``Entity.payables_at`` / ``receivables_at`` exactly (same
@@ -909,10 +912,10 @@ def _obligation_component(entity, as_of, *, inc_source=(), dec_source=(),
     """
     total = Decimal("0.00")
     for direction, types, sign in (
-        ("outgoing", inc_source, 1),
-        ("outgoing", dec_source, -1),
-        ("incoming", inc_target, 1),
-        ("incoming", dec_target, -1),
+        ("outgoing", buckets.increase_source, 1),
+        ("outgoing", buckets.decrease_source, -1),
+        ("incoming", buckets.increase_target, 1),
+        ("incoming", buckets.decrease_target, -1),
     ):
         if types:
             total += sign * _money(
@@ -922,131 +925,39 @@ def _obligation_component(entity, as_of, *, inc_source=(), dec_source=(),
 
 
 _T = TransactionType
-_PAYABLE_COMPONENTS = [
-    (
-        "suppliers",
-        _("Suppliers"),
-        dict(
-            inc_source=(_T.PURCHASE_ISSUANCE, _T.PURCHASE_ADJUSTMENT_INCREASE),
-            dec_source=(_T.PURCHASE_PAYMENT,),
-            dec_target=(_T.PURCHASE_ADJUSTMENT_DECREASE,),
-        ),
-    ),
-    (
-        "expenses_due",
-        _("Expenses due"),
-        dict(
-            inc_source=(_T.EXPENSE_ISSUANCE, _T.EXPENSE_ADJUSTMENT_INCREASE),
-            dec_source=(_T.EXPENSE_PAYMENT,),
-            dec_target=(_T.EXPENSE_ADJUSTMENT_DECREASE,),
-        ),
-    ),
-    (
-        "clients_as_sellers",
-        _("Purchases from clients"),
-        dict(
-            inc_source=(_T.SALE_ISSUANCE, _T.SALE_ADJUSTMENT_INCREASE),
-            dec_source=(_T.SALE_COLLECTION,),
-            dec_target=(_T.SALE_ADJUSTMENT_DECREASE, _T.SALE_BAD_DEBT_WRITE_OFF),
-        ),
-    ),
-    (
-        "loans_received",
-        _("Loans received"),
-        dict(
-            inc_target=(_T.LOAN_PAYMENT,),
-            dec_source=(_T.LOAN_REPAYMENT,),
-            dec_target=(_T.LOAN_BAD_DEBT_WRITE_OFF,),
-        ),
-    ),
-    (
-        "worker_advances_received",
-        _("Worker advances received"),
-        dict(
-            inc_target=(_T.WORKER_ADVANCE_PAYMENT,),
-            dec_source=(_T.WORKER_ADVANCE_REPAYMENT,),
-            dec_target=(_T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,),
-        ),
-    ),
-    (
-        "project_refunds_due",
-        _("Project refunds due"),
-        dict(
-            inc_source=(_T.PROJECT_REFUND_ISSUANCE,),
-            dec_source=(_T.PROJECT_REFUND_PAYMENT,),
-        ),
-    ),
-    (
-        "stock_received",
-        _("Stock transfers received"),
-        dict(inc_source=(_T.STOCK_TRANSFER_ISSUANCE,)),
-    ),
-]
 
-_RECEIVABLE_COMPONENTS = [
-    (
-        "clients",
-        _("Clients"),
-        dict(
-            inc_target=(_T.SALE_ISSUANCE, _T.SALE_ADJUSTMENT_INCREASE),
-            dec_target=(_T.SALE_COLLECTION,),
-            dec_source=(_T.SALE_ADJUSTMENT_DECREASE, _T.SALE_BAD_DEBT_WRITE_OFF),
-        ),
-    ),
-    (
-        "vendors",
-        _("Vendors"),
-        dict(
-            inc_target=(_T.PURCHASE_ISSUANCE, _T.PURCHASE_ADJUSTMENT_INCREASE),
-            dec_target=(_T.PURCHASE_PAYMENT,),
-            dec_source=(_T.PURCHASE_ADJUSTMENT_DECREASE,),
-        ),
-    ),
-    (
-        "other",
-        _("Other receivables"),
-        dict(
-            inc_target=(
-                _T.EXPENSE_ISSUANCE,
-                _T.EXPENSE_ADJUSTMENT_INCREASE,
-                _T.PROJECT_REFUND_ISSUANCE,
-            ),
-            dec_target=(_T.EXPENSE_PAYMENT, _T.PROJECT_REFUND_PAYMENT),
-            dec_source=(_T.EXPENSE_ADJUSTMENT_DECREASE,),
-        ),
-    ),
-    (
-        "loans_given",
-        _("Loans given"),
-        dict(
-            inc_source=(_T.LOAN_PAYMENT,),
-            dec_target=(_T.LOAN_REPAYMENT,),
-            dec_source=(_T.LOAN_BAD_DEBT_WRITE_OFF,),
-        ),
-    ),
-    (
-        "worker_advances_given",
-        _("Worker advances given"),
-        dict(
-            inc_source=(_T.WORKER_ADVANCE_PAYMENT,),
-            dec_target=(_T.WORKER_ADVANCE_REPAYMENT,),
-            dec_source=(_T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,),
-        ),
-    ),
-    (
-        "stock_delivered",
-        _("Stock transfers delivered"),
-        dict(inc_target=(_T.STOCK_TRANSFER_ISSUANCE,)),
-    ),
-]
+_PAYABLE_COMPONENT_LABELS = {
+    "suppliers": _("Suppliers"),
+    "expenses_due": _("Expenses due"),
+    "clients_as_sellers": _("Purchases from clients"),
+    "loans_received": _("Loans received"),
+    "worker_advances_received": _("Worker advances received"),
+    "project_refunds_due": _("Project refunds due"),
+    "stock_received": _("Stock transfers received"),
+}
+
+_RECEIVABLE_COMPONENT_LABELS = {
+    "clients": _("Clients"),
+    "vendors": _("Vendors"),
+    "other": _("Other receivables"),
+    "loans_given": _("Loans given"),
+    "worker_advances_given": _("Worker advances given"),
+    "stock_delivered": _("Stock transfers delivered"),
+}
 
 
-def _obligation_components(entity, as_of, spec):
+def _obligation_components(entity, as_of, spec, labels):
     components = []
-    for key, label, buckets in spec:
-        amount = _obligation_component(entity, as_of, **buckets)
+    for component in spec:
+        amount = _obligation_component(entity, as_of, component.buckets)
         if amount:
-            components.append({"key": key, "label": label, "amount": amount})
+            components.append(
+                {
+                    "key": component.key,
+                    "label": labels[component.key],
+                    "amount": amount,
+                }
+            )
     return components
 
 
@@ -1143,13 +1054,19 @@ def _basic_numbers_compute(entity, start=None, end=None):
         "payables": {
             "total": _money(entity.payables_at(as_of)),
             "components": _obligation_components(
-                entity, as_of, _PAYABLE_COMPONENTS
+                entity,
+                as_of,
+                _PAYABLE_COMPONENT_BUCKETS,
+                _PAYABLE_COMPONENT_LABELS,
             ),
         },
         "receivables": {
             "total": _money(entity.receivables_at(as_of)),
             "components": _obligation_components(
-                entity, as_of, _RECEIVABLE_COMPONENTS
+                entity,
+                as_of,
+                _RECEIVABLE_COMPONENT_BUCKETS,
+                _RECEIVABLE_COMPONENT_LABELS,
             ),
         },
         "cash": _money(entity.balance_at(as_of)),

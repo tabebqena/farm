@@ -714,44 +714,20 @@ class Entity(ImmutableMixin, BaseModel):
             lambda: self._payables_at_compute(dt),
         )
 
+    def _obligation_balance_at(self, buckets, dt) -> Decimal:
+        """Net reversal-aware obligation balance for *buckets* as of *dt*."""
+        return (
+            self._tx_sum_excluding_reversed("outgoing", buckets.increase_source, dt)
+            - self._tx_sum_excluding_reversed("outgoing", buckets.decrease_source, dt)
+            + self._tx_sum_excluding_reversed("incoming", buckets.increase_target, dt)
+            - self._tx_sum_excluding_reversed("incoming", buckets.decrease_target, dt)
+        )
+
     def _payables_at_compute(self, dt) -> Decimal:
         """Amount this entity owes as of *dt* (net, reversal-aware)."""
-        from apps.app_transaction.transaction_type import TransactionType as T
+        from apps.app_transaction.obligations import PAYABLES
 
-        increase_as_source = [
-            T.PURCHASE_ISSUANCE,
-            T.PURCHASE_ADJUSTMENT_INCREASE,
-            T.SALE_ISSUANCE,
-            T.SALE_ADJUSTMENT_INCREASE,
-            T.EXPENSE_ISSUANCE,
-            T.EXPENSE_ADJUSTMENT_INCREASE,
-            T.PROJECT_REFUND_ISSUANCE,
-            T.STOCK_TRANSFER_ISSUANCE,
-        ]
-        decrease_as_source = [
-            T.PURCHASE_PAYMENT,
-            T.SALE_COLLECTION,
-            T.EXPENSE_PAYMENT,
-            T.WORKER_ADVANCE_REPAYMENT,
-            T.LOAN_REPAYMENT,
-            T.PROJECT_REFUND_PAYMENT,
-        ]
-        increase_as_target = [T.WORKER_ADVANCE_PAYMENT, T.LOAN_PAYMENT]
-        decrease_as_target = [
-            T.PURCHASE_ADJUSTMENT_DECREASE,
-            T.SALE_ADJUSTMENT_DECREASE,
-            T.EXPENSE_ADJUSTMENT_DECREASE,
-            # Bad-debt write-off: the debtor's obligation is extinguished.
-            T.SALE_BAD_DEBT_WRITE_OFF,
-            T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
-            T.LOAN_BAD_DEBT_WRITE_OFF,
-        ]
-        return (
-            self._tx_sum_excluding_reversed("outgoing", increase_as_source, dt)
-            - self._tx_sum_excluding_reversed("outgoing", decrease_as_source, dt)
-            + self._tx_sum_excluding_reversed("incoming", increase_as_target, dt)
-            - self._tx_sum_excluding_reversed("incoming", decrease_as_target, dt)
-        )
+        return self._obligation_balance_at(PAYABLES, dt)
 
     def receivables_at(self, dt) -> Decimal:
         """Amount owed to this entity as of *dt*, cached until the next ledger write."""
@@ -763,42 +739,9 @@ class Entity(ImmutableMixin, BaseModel):
 
     def _receivables_at_compute(self, dt) -> Decimal:
         """Amount owed to this entity as of *dt* (net, reversal-aware)."""
-        from apps.app_transaction.transaction_type import TransactionType as T
+        from apps.app_transaction.obligations import RECEIVABLES
 
-        increase_as_source = [T.WORKER_ADVANCE_PAYMENT, T.LOAN_PAYMENT]
-        decrease_as_source = [
-            T.PURCHASE_ADJUSTMENT_DECREASE,
-            T.SALE_ADJUSTMENT_DECREASE,
-            T.EXPENSE_ADJUSTMENT_DECREASE,
-            # Bad-debt write-off: the creditor's receivable is extinguished.
-            T.SALE_BAD_DEBT_WRITE_OFF,
-            T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
-            T.LOAN_BAD_DEBT_WRITE_OFF,
-        ]
-        increase_as_target = [
-            T.PURCHASE_ISSUANCE,
-            T.PURCHASE_ADJUSTMENT_INCREASE,
-            T.SALE_ISSUANCE,
-            T.SALE_ADJUSTMENT_INCREASE,
-            T.EXPENSE_ISSUANCE,
-            T.EXPENSE_ADJUSTMENT_INCREASE,
-            T.PROJECT_REFUND_ISSUANCE,
-            T.STOCK_TRANSFER_ISSUANCE,
-        ]
-        decrease_as_target = [
-            T.PURCHASE_PAYMENT,
-            T.SALE_COLLECTION,
-            T.EXPENSE_PAYMENT,
-            T.WORKER_ADVANCE_REPAYMENT,
-            T.LOAN_REPAYMENT,
-            T.PROJECT_REFUND_PAYMENT,
-        ]
-        return (
-            self._tx_sum_excluding_reversed("outgoing", increase_as_source, dt)
-            - self._tx_sum_excluding_reversed("outgoing", decrease_as_source, dt)
-            + self._tx_sum_excluding_reversed("incoming", increase_as_target, dt)
-            - self._tx_sum_excluding_reversed("incoming", decrease_as_target, dt)
-        )
+        return self._obligation_balance_at(RECEIVABLES, dt)
 
     def profit_loss(
         self,
