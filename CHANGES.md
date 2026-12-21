@@ -15,6 +15,28 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — Reversal timestamp guard and legacy reversal-date repair (2.27.2)
+
+### Fixed
+- **Reversal precedence checks** (`apps/app_base/models.py`,
+  `apps/app_transaction/models.py`): `ReversableModel.reverse()` and
+  `Transaction._reverse_creating_mirror()` now compare full timestamps instead
+  of business dates, rejecting same-day reversals dated before the original
+  record (for example Cairo midnight before a 03:00 original).
+- **Legacy reversal dates**: added the `repair_reversal_dates` management
+  command (dry-run by default, `--apply` to write, optional `--entity-id`).
+  It aligns reversal documents that predate their originals and moves mirror
+  transactions onto `max(reversal_document.date, original_transaction.date)`
+  inside one atomic block, restoring the affected end-of-day balances.
+
+### Tests
+- Same-day earlier reversal timestamp rejection at document and transaction
+  level.
+- `test_repair_reversal_dates.py`: dry-run report/no writes and `--apply`
+  repairing a legacy corrupted reversal, including restored day balances.
+
+---
+
 ## 2026-12-22 — Reversal dates drive end-of-day balances; reversals cannot predate originals (2.27.1)
 
 ### Fixed

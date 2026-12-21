@@ -867,9 +867,9 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
         date = date or timezone.now()
         original_date = getattr(self, "date", None)
         if original_date is not None:
-            from apps.app_base.dates import as_business_date
+            from apps.app_base.dates import to_utc
 
-            if as_business_date(date) < as_business_date(original_date):
+            if to_utc(date) < to_utc(original_date):
                 raise ValidationError(
                     _("The reversal date cannot be before the original date.")
                 )

@@ -418,9 +418,9 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
                 datetime.datetime.combine(resolved_date, datetime.time.min)
             )
 
-        from apps.app_base.dates import as_business_date
+        from apps.app_base.dates import to_utc
 
-        if as_business_date(resolved_date) < as_business_date(self.date):
+        if to_utc(resolved_date) < to_utc(self.date):
             raise ValidationError(
                 _("A reversal cannot be dated before the original transaction.")
             )

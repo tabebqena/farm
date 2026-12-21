@@ -234,5 +234,28 @@ class BalancesByDateTest(TestCase):
             Decimal("100.0000"),
         )
 
+    def test_reversal_cannot_precede_original_same_day_timestamp(self):
+        """Same-day reversal must not be earlier than the original timestamp."""
+        from django.core.exceptions import ValidationError
+
+        from apps.app_base.dates import BUSINESS_TZ
+
+        original = CashInjectionOperation.objects.create(
+            source=self.world,
+            destination=self.person,
+            officer=self.officer,
+            operation_type=OperationType.CASH_INJECTION,
+            amount=Decimal("100.00"),
+            date=datetime.datetime(2024, 1, 10, 3, 0, tzinfo=BUSINESS_TZ),
+        )
+        with self.assertRaises(ValidationError):
+            original.reverse(
+                officer=self.officer,
+                date=datetime.date(2024, 1, 10),
+                reason="Midnight is before 3am",
+            )
+        original.refresh_from_db()
+        self.assertFalse(original.is_reversed)
+
     def test_empty_dates_returns_empty_dict(self):
         self.assertEqual(balances_by_date(self.person, []), {})

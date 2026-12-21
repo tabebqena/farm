@@ -499,7 +499,7 @@ class TransactionReversalTests(TestCase):
         with self.assertRaises(ValidationError):
             self.tx.reverse(
                 officer=self.officer,
-                date=original_date - timedelta(days=1),
+                date=original_date - timedelta(seconds=1),
             )
         self.assertFalse(self.tx.is_reversed)
         self.assertEqual(
