@@ -32,7 +32,20 @@ from farm.shortcuts import get_object_or_404
 
 
 class _OperationListMixin:
-    """Shared date-group helpers for operation list views."""
+    """Shared date-group and pagination helpers for operation list views."""
+
+    def _paginate_operations(self, request, operations):
+        """Paginate *operations* (25/page) and annotate period headers."""
+        paginator = Paginator(operations, 25)
+        page_number = request.GET.get("page", 1)
+        try:
+            page_obj = paginator.page(page_number)
+        except PageNotAnInteger:
+            page_obj = paginator.page(1)
+        except EmptyPage:
+            page_obj = paginator.page(paginator.num_pages)
+        page_operations = self._annotate_period_headers(page_obj.object_list)
+        return paginator, page_obj, page_operations
 
     @staticmethod
     def _annotate_period_headers(operations):
@@ -110,18 +123,9 @@ class OperationListView(_OperationListMixin, View):
             {"operation": op, **op.settlement_summary()} for op in proxy_operations
         ]
 
-        paginator = Paginator(operations, 25)
-        page_number = request.GET.get('page', 1)
-        try:
-            page_obj = paginator.page(page_number)
-        except PageNotAnInteger:
-            page_obj = paginator.page(1)
-        except EmptyPage:
-            page_obj = paginator.page(paginator.num_pages)
-
-        # Annotate rows with the period boundaries they start so the template
-        # can render distinct year / month / day separators between groups.
-        page_operations = self._annotate_period_headers(page_obj.object_list)
+        paginator, page_obj, page_operations = self._paginate_operations(
+            request, operations
+        )
 
         # End-of-day cash balance for the gear menu's optional extra
         # (rendered hidden below each day's cards; the page script only
@@ -202,18 +206,9 @@ class AllOperationsListView(_OperationListMixin, View):
             for op in cast_operations(filtered_operations)
         ]
 
-        paginator = Paginator(operations, 25)
-        page_number = request.GET.get("page", 1)
-        try:
-            page_obj = paginator.page(page_number)
-        except PageNotAnInteger:
-            page_obj = paginator.page(1)
-        except EmptyPage:
-            page_obj = paginator.page(paginator.num_pages)
-
-        # Annotate rows with the period boundaries they start so the template
-        # can render distinct year / month / day separators between groups.
-        page_operations = self._annotate_period_headers(page_obj.object_list)
+        paginator, page_obj, page_operations = self._paginate_operations(
+            request, operations
+        )
 
         # Preserve active filters across pagination links.
         querystring = querystring_without_page(request)

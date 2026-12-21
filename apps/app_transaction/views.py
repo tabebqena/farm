@@ -31,6 +31,20 @@ from apps.app_transaction.transaction_type import TransactionType
 from farm.shortcuts import get_object_or_404, paginate
 
 
+def _load_entity(entity_pk):
+    """Load the URL entity with the shared debug logging."""
+    entity = get_object_or_404(
+        Entity,
+        pk=entity_pk,
+        error_message=_("Entity not found or has been deleted."),
+    )
+    logger.debug(
+        f"Entity loaded | entity_id={entity.id} | entity_type={entity.entity_type} | "
+        f"entity_name={entity.name}"
+    )
+    return entity
+
+
 def _ultimate_obligation_keys(annotated_transactions):
     """Map each transaction pk to the key of its ultimate parent operation.
 
@@ -187,15 +201,7 @@ class EntityPaymentTransactionsView(View):
             f"Fetching entity transactions | entity_pk={entity_pk} | "
             f"user={request.user.username}"
         )
-        entity = get_object_or_404(
-            Entity,
-            pk=entity_pk,
-            error_message=_("Entity not found or has been deleted."),
-        )
-        logger.debug(
-            f"Entity loaded | entity_id={entity.id} | entity_type={entity.entity_type} | "
-            f"entity_name={entity.name}"
-        )
+        entity = _load_entity(entity_pk)
 
         selected_type = request.GET.get("type", "").strip()
         transactions = (
@@ -292,15 +298,7 @@ class _ObligationListView(View):
         logger.debug(
             f"Fetching entity {kind} | entity_pk={entity_pk} | user={request.user.username}"
         )
-        entity = get_object_or_404(
-            Entity,
-            pk=entity_pk,
-            error_message=_("Entity not found or has been deleted."),
-        )
-        logger.debug(
-            f"Entity loaded | entity_id={entity.id} | entity_type={entity.entity_type} | "
-            f"entity_name={entity.name}"
-        )
+        entity = _load_entity(entity_pk)
 
         # Optional ?as_of=YYYY-MM-DD snapshot date (used by the Basic Numbers
         # drill-down for a past range end). Invalid or future dates fall back

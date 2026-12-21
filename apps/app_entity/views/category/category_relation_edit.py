@@ -56,12 +56,8 @@ class CategoryRelationEditView(View):
         )
         return relation, category, parent, None
 
-    def get(self, request, *args, **kwargs):
+    def _render_form(self, request, category, parent, relation):
         """Render the category-relation edit form."""
-        relation, category, parent, response = self._setup(kwargs["pk"])
-        if response is not None:
-            return response
-
         return render(
             request,
             "app_entity/category/category_relation_edit_form.html",
@@ -71,6 +67,14 @@ class CategoryRelationEditView(View):
                 "relation": relation,
             },
         )
+
+    def get(self, request, *args, **kwargs):
+        """Render the category-relation edit form."""
+        relation, category, parent, response = self._setup(kwargs["pk"])
+        if response is not None:
+            return response
+
+        return self._render_form(request, category, parent, relation)
 
     def _relation_audit(self, action, relation, category, parent, request, **extra):
         """Write the ``audit_logger.info`` line for a category-relation action."""
@@ -165,15 +169,7 @@ class CategoryRelationEditView(View):
         messages.error(
             request, gettext("Update failed: %(error)s") % {"error": str(e)}
         )
-        return render(
-            request,
-            "app_entity/category/category_relation_edit_form.html",
-            {
-                "category": category,
-                "parent": parent,
-                "relation": relation,
-            },
-        )
+        return self._render_form(request, category, parent, relation)
 
     def post(self, request, *args, **kwargs):
         """Apply the requested relation action (remove/activate/save)."""

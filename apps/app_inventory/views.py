@@ -566,17 +566,14 @@ class ProjectProductTemplatesSetupView(View):
             messages.error(self.request, _("The current user is not an officer"))
         return target_entity
 
-    def get(self, request, *args, **kwargs):
-        """Render the product-template toggle form for an entity."""
-        target_entity = self._setup(kwargs["entity_pk"])
-
+    def _render_toggle_form(self, request, target_entity):
+        """Render the product-template toggle form for *target_entity*."""
         all_templates = ProductTemplate.objects.all().order_by(
             "nature", "sub_category", "name"
         )
         enabled_template_ids = target_entity.product_templates.values_list(
             "id", flat=True
         )
-
         return render(
             request,
             "app_inventory/product_template_toggle_form.html",
@@ -586,6 +583,11 @@ class ProjectProductTemplatesSetupView(View):
                 "enabled_template_ids": list(enabled_template_ids),
             },
         )
+
+    def get(self, request, *args, **kwargs):
+        """Render the product-template toggle form for an entity."""
+        target_entity = self._setup(kwargs["entity_pk"])
+        return self._render_toggle_form(request, target_entity)
 
     def post(self, request, *args, **kwargs):
         """Sync the entity's assigned product templates from the submitted ids."""
@@ -609,22 +611,7 @@ class ProjectProductTemplatesSetupView(View):
                 request, _("Transaction Error: %(error)s") % {"error": str(e)}
             )
 
-        all_templates = ProductTemplate.objects.all().order_by(
-            "nature", "sub_category", "name"
-        )
-        enabled_template_ids = target_entity.product_templates.values_list(
-            "id", flat=True
-        )
-
-        return render(
-            request,
-            "app_inventory/product_template_toggle_form.html",
-            {
-                "entity": target_entity,
-                "templates": all_templates,
-                "enabled_template_ids": list(enabled_template_ids),
-            },
-        )
+        return self._render_toggle_form(request, target_entity)
 
 
 class ProductTemplateDetailView(View):
@@ -689,12 +676,8 @@ class CreateProductTemplateView(View):
     creation in an atomic transaction.
     """
 
-    def get(self, request, *args, **kwargs):
-        """Render an empty product-template creation form."""
-        if not request.user.is_staff:
-            raise Http404(_("Not an officer"))
-
-        form = ProductTemplateForm()
+    def _render_form(self, request, form):
+        """Render the product-template creation form."""
         return render(
             request,
             "app_inventory/product_template_form.html",
@@ -704,6 +687,13 @@ class CreateProductTemplateView(View):
                 "tracking_modes": ProductTemplate.TrackingMode.choices,
             },
         )
+
+    def get(self, request, *args, **kwargs):
+        """Render an empty product-template creation form."""
+        if not request.user.is_staff:
+            raise Http404(_("Not an officer"))
+
+        return self._render_form(request, ProductTemplateForm())
 
     def post(self, request, *args, **kwargs):
         """Create a product template from a valid form submission."""
@@ -731,15 +721,7 @@ class CreateProductTemplateView(View):
                     request, _("Transaction Error: %(error)s") % {"error": str(e)}
                 )
 
-        return render(
-            request,
-            "app_inventory/product_template_form.html",
-            {
-                "form": form,
-                "natures": ProductTemplate.Nature.choices,
-                "tracking_modes": ProductTemplate.TrackingMode.choices,
-            },
-        )
+        return self._render_form(request, form)
 
 
 class _InventoryMovementCreateView(View):

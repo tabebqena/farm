@@ -15,6 +15,35 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Deduplicated shared form, model and view helpers (2.25.4)
+
+### Changed
+- **Shared form factories** (`apps/app_base/form_fields.py`): standard amount
+  widget/field, date field and optional description helpers replace repeated
+  DecimalField/NumberInput blocks across operation, adjustment, settlement and
+  inventory forms. Purchase/sale wizard step 2/3 and item forms now share base
+  classes/field factories.
+- **Shared model field factories** (`apps/app_base/model_fields.py`): batch
+  number, origin and money field factories replace repeated field definitions
+  on invoice items, movement lines, expense lines, adjustments, transactions and
+  capital valuations. `ProductCapitalValuation` now inherits `BatchNumberMixin`
+  instead of redefining batch methods.
+- **Shared proxies mixins** (`apps/app_operation/models/proxies/mixins.py`):
+  shareholder-related entity lookup and variant-config dispatch used by
+  project-funding/refund and capital-valuation/correction proxies; centralized
+  `cast_operation()` in the proxy registry.
+- **Shared entity edit view** (`apps/app_entity/views/entity_edit_base.py`):
+  PersonEditView/ProjectEditView delegate to one tested base flow.
+- **Shared wizard helpers**: project guard, picker renderer and step-error
+  rendering in `wizard_base.py` replace repeated blocks in purchase/sale wizards.
+- **Other extractions**: upload `ImageFileMixin` + `is_image_name`, inventory
+  form-control helpers (`_invoice_item_widgets`, `_filter_operation_items`),
+  view render helpers for product-template forms, pagination helper for
+  operation lists, entity/operation fetch helpers, shared expense-line change
+  submission, and notebooklm runner base/poll_source reuse.
+
+---
+
 ## 2026-12-21 — Deduplicated templates via shared partials/base layouts (2.25.3)
 
 ### Changed

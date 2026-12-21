@@ -13,9 +13,10 @@ from apps.app_base.fields import BusinessDateTimeField
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.models import BaseModel
+from apps.app_base.uploads import ImageFileMixin
 
 
-class OperationAttachment(BaseModel):
+class OperationAttachment(ImageFileMixin, BaseModel):
     """A file attached to an :class:`Operation`."""
 
     operation = models.ForeignKey(
@@ -35,15 +36,6 @@ class OperationAttachment(BaseModel):
         null=True,
         blank=True,
     )
-
-    @property
-    def is_image(self) -> bool:
-        """Whether the file is an image browsers can render inline."""
-        from pathlib import Path
-
-        from apps.app_base.uploads import IMAGE_EXTENSIONS
-
-        return Path(self.file.name).suffix.lower() in IMAGE_EXTENSIONS
 
     def __str__(self):
         return f"{self.title or self.file.name} (Operation {self.operation_id})"

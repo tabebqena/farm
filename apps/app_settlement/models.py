@@ -139,13 +139,9 @@ class ObligationSettlement(
 
     def _cast_operation(self):
         """Return the parent operation cast to its concrete proxy class."""
-        op = self.operation
-        from apps.app_operation.models.proxies import PROXY_MAP
+        from apps.app_operation.models.proxies import cast_operation
 
-        proxy_cls = PROXY_MAP.get(op.operation_type)
-        if proxy_cls:
-            op.__class__ = proxy_cls
-        return op
+        return cast_operation(self.operation)
 
     @property
     def is_sale_write_off(self) -> bool:

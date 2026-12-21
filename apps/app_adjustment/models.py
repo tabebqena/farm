@@ -20,6 +20,11 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
+from apps.app_base.model_fields import (
+    batch_number_field,
+    money_amount_field,
+    origin_model_field,
+)
 from apps.app_base.fields import BusinessDateTimeField
 from apps.app_base.line_contract import BatchNumberMixin, LineAdjustmentMixin
 from apps.app_base.logging_utils import audit_logger, logger
@@ -336,13 +341,9 @@ class Adjustment(
 
     def _cast_operation(self):
         """Return self.operation cast to its proper proxy subclass."""
-        op = self.operation
-        from apps.app_operation.models.proxies import PROXY_MAP
+        from apps.app_operation.models.proxies import cast_operation
 
-        proxy_cls = PROXY_MAP.get(op.operation_type)
-        if proxy_cls:
-            op.__class__ = proxy_cls
-        return op
+        return cast_operation(self.operation)
 
     @property
     def _issuance_transaction_type(self):
@@ -591,24 +592,14 @@ class InvoiceItemAdjustment(
     )
     #: Batch number within the operation: rows created in one action share
     #: the number (1, 2, 3, ...).
-    batch_number = models.PositiveIntegerField(
-        _("batch number"),
-        blank=True,
-        editable=False,
-        help_text=_(
-            "Sequential batch number within the operation (1, 2, 3, ...). "
-            "Adjustments created in one action share the number; one created "
-            "on its own is a batch of one."
-        ),
+    batch_number = batch_number_field(
+        help_text="Sequential batch number within the operation (1, 2, 3, ...). "
+        "Adjustments created in one action share the number; one created "
+        "on its own is a batch of one.",
     )
     #: AUTO = written with the operation, MANUAL = a later action.
-    origin = models.CharField(
-        _("origin"),
-        max_length=8,
-        choices=Origin.choices,
-        blank=True,
-        editable=False,
-        help_text=_("AUTO when written with the operation, MANUAL for later actions."),
+    origin = origin_model_field(
+        help_text="AUTO when written with the operation, MANUAL for later actions."
     )
     #: Local active marker: at most one active row per invoice item.
     is_active = models.BooleanField(_("active"), default=True, editable=False)
@@ -1039,15 +1030,9 @@ class ExpenseLineAdjustment(
         related_name="line_adjustments",
         verbose_name=_("expense line"),
     )
-    previous_amount = models.DecimalField(
-        _("previous amount"), max_digits=22, decimal_places=MONEY_PLACES
-    )
-    new_amount = models.DecimalField(
-        _("new amount"), max_digits=22, decimal_places=MONEY_PLACES
-    )
-    delta = models.DecimalField(
-        _("delta"), max_digits=22, decimal_places=MONEY_PLACES
-    )
+    previous_amount = money_amount_field(_("previous amount"))
+    new_amount = money_amount_field(_("new amount"))
+    delta = money_amount_field(_("delta"))
     reason = models.TextField(_("reason"), blank=True)
     date = BusinessDateTimeField(_("date"))
     officer = models.ForeignKey(
@@ -1058,24 +1043,14 @@ class ExpenseLineAdjustment(
     )
     #: Batch number within the operation: rows created in one action share
     #: the number (1, 2, 3, ...).
-    batch_number = models.PositiveIntegerField(
-        _("batch number"),
-        blank=True,
-        editable=False,
-        help_text=_(
-            "Sequential batch number within the operation (1, 2, 3, ...). "
-            "Changes created in one action share the number; one created on "
-            "its own is a batch of one."
-        ),
+    batch_number = batch_number_field(
+        help_text="Sequential batch number within the operation (1, 2, 3, ...). "
+        "Changes created in one action share the number; one created on "
+        "its own is a batch of one.",
     )
     #: AUTO = written with the operation, MANUAL = a later action.
-    origin = models.CharField(
-        _("origin"),
-        max_length=8,
-        choices=Origin.choices,
-        blank=True,
-        editable=False,
-        help_text=_("AUTO when written with the operation, MANUAL for later actions."),
+    origin = origin_model_field(
+        help_text="AUTO when written with the operation, MANUAL for later actions."
     )
     #: Local active marker: at most one active row per expense line.
     is_active = models.BooleanField(_("active"), default=True, editable=False)
@@ -1319,15 +1294,9 @@ class PriceAdjustment(
         related_name="price_adjustments",
         verbose_name=_("operation"),
     )
-    previous_amount = models.DecimalField(
-        _("previous amount"), max_digits=22, decimal_places=MONEY_PLACES, default=Decimal("0")
-    )
-    new_amount = models.DecimalField(
-        _("new amount"), max_digits=22, decimal_places=MONEY_PLACES
-    )
-    delta = models.DecimalField(
-        _("delta"), max_digits=22, decimal_places=MONEY_PLACES
-    )
+    previous_amount = money_amount_field(_("previous amount"), default=Decimal("0"))
+    new_amount = money_amount_field(_("new amount"))
+    delta = money_amount_field(_("delta"))
     reason = models.TextField(_("reason"), blank=True)
     date = BusinessDateTimeField(_("date"))
     officer = models.ForeignKey(
@@ -1336,18 +1305,8 @@ class PriceAdjustment(
         related_name="price_adjustments_supervised",
         verbose_name=_("officer"),
     )
-    batch_number = models.PositiveIntegerField(
-        _("batch number"),
-        blank=True,
-        editable=False,
-    )
-    origin = models.CharField(
-        _("origin"),
-        max_length=8,
-        choices=Origin.choices,
-        blank=True,
-        editable=False,
-    )
+    batch_number = batch_number_field()
+    origin = origin_model_field()
     is_active = models.BooleanField(_("active"), default=True, editable=False)
 
     @property

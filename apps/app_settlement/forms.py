@@ -10,26 +10,14 @@ from decimal import Decimal
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_base.form_fields import amount_field, date_field
 from apps.app_base.form_logging import LoggingFormMixin
 
 
 class SettlementForm(LoggingFormMixin, forms.Form):
     """Amount / reason / date form for a bad-debt write-off."""
 
-    amount = forms.DecimalField(
-        label=_("Amount"),
-        min_value=Decimal("0.01"),
-        decimal_places=4,
-        max_digits=22,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
-    )
+    amount = amount_field(_("Amount"), min_value=Decimal("0.01"), placeholder=True)
 
     reason = forms.CharField(
         label=_("Reason"),
@@ -46,7 +34,4 @@ class SettlementForm(LoggingFormMixin, forms.Form):
         ),
     )
 
-    date = forms.DateField(
-        label=_("Date"),
-        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
-    )
+    date = date_field()

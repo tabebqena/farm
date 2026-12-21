@@ -24,6 +24,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.batch import Origin
+from apps.app_base.model_fields import batch_number_field, origin_model_field
 from apps.app_base.fields import BusinessDateTimeField
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
 from apps.app_base.models import BaseModel
@@ -118,24 +119,14 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
 
     #: Batch number within the owning document (operation/adjustment): rows
     #: created in one action share the number (1, 2, 3, ...).
-    batch_number = models.PositiveIntegerField(
-        _("batch number"),
-        blank=True,
-        editable=False,
-        help_text=_(
-            "Sequential batch number within the document (1, 2, 3, ...). "
-            "Transactions created in one action share the number; one created "
-            "on its own is a batch of one."
-        ),
+    batch_number = batch_number_field(
+        help_text="Sequential batch number within the document (1, 2, 3, ...). "
+        "Transactions created in one action share the number; one created "
+        "on its own is a batch of one.",
     )
     #: AUTO = written by the action that created the document, MANUAL = later.
-    origin = models.CharField(
-        _("origin"),
-        max_length=8,
-        choices=Origin.choices,
-        blank=True,
-        editable=False,
-        help_text=_("AUTO when written with the document, MANUAL for later actions."),
+    origin = origin_model_field(
+        help_text="AUTO when written with the document, MANUAL for later actions."
     )
 
     @property

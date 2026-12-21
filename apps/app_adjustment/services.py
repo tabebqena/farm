@@ -91,10 +91,58 @@ def _reverse_row_only(row, *, officer, date, reason, mirror_reason=None):
     return mirror
 
 
+def _supersede_active_row(active, *, officer, date):
+    """Reverse the currently active adjustment row, if any."""
+    if active is None:
+        return None
+    return _reverse_row_only(
+        active,
+        officer=officer,
+        date=date,
+        reason=SUPERSEDE_REASON,
+        mirror_reason=SUPERSEDE_REASON,
+    )
+
+
 def _item_baseline(item):
     if item.has_addition_rows:
         return Decimal("0"), Decimal("0")
     return item.quantity, item.unit_price
+
+
+def _create_item_adjustment_row(
+    rows,
+    affected_items,
+    *,
+    operation,
+    item,
+    kind,
+    adjustment_type,
+    new_quantity,
+    new_unit_price,
+    reason,
+    date,
+    officer,
+    batch_number,
+):
+    """Persist an InvoiceItemAdjustment snapshot and track its item."""
+    row = InvoiceItemAdjustment(
+        operation=operation,
+        invoice_item=item,
+        kind=kind,
+        type=adjustment_type,
+        new_quantity=new_quantity,
+        new_unit_price=new_unit_price,
+        reason=reason,
+        date=date,
+        officer=officer,
+        batch_number=batch_number,
+        is_active=True,
+    )
+    row.save()
+    rows.append(row)
+    affected_items[item.pk] = item
+    return row
 
 
 def _item_current(item, active):
@@ -249,50 +297,36 @@ def apply_item_changes(
 
             if is_baseline_reset:
                 if active is not None:
-                    _reverse_row_only(
-                        active,
-                        officer=officer,
-                        date=date,
-                        reason=SUPERSEDE_REASON,
-                        mirror_reason=SUPERSEDE_REASON,
-                    )
+                    _supersede_active_row(active, officer=officer, date=date)
                     affected_items[item.pk] = item
                 continue
 
             if active is not None:
-                _reverse_row_only(
-                    active,
-                    officer=officer,
-                    date=date,
-                    reason=SUPERSEDE_REASON,
-                    mirror_reason=SUPERSEDE_REASON,
-                )
+                _supersede_active_row(active, officer=officer, date=date)
 
             delta = quantize_money(
                 target_q * target_p - baseline_q * baseline_p
             )
             if delta == 0:
                 raise ValidationError(_("Net adjustment is zero — nothing to record."))
-            row = InvoiceItemAdjustment(
+            _create_item_adjustment_row(
+                rows,
+                affected_items,
                 operation=operation,
-                invoice_item=item,
+                item=item,
                 kind=(
                     InvoiceItemAdjustmentKind.ADDED
                     if item.has_addition_rows
                     else InvoiceItemAdjustmentKind.EDITED
                 ),
-                type=inc_type if delta > 0 else dec_type,
+                adjustment_type=inc_type if delta > 0 else dec_type,
                 new_quantity=target_q,
                 new_unit_price=target_p,
                 reason=reason,
                 date=date,
                 officer=officer,
                 batch_number=batch_number,
-                is_active=True,
             )
-            row.save()
-            rows.append(row)
-            affected_items[item.pk] = item
 
         for added in additions:
             template = added.get("product_template")
@@ -322,22 +356,20 @@ def apply_item_changes(
                 ).Origin.MANUAL,
             )
             item.save()
-            row = InvoiceItemAdjustment(
+            _create_item_adjustment_row(
+                rows,
+                affected_items,
                 operation=operation,
-                invoice_item=item,
+                item=item,
                 kind=InvoiceItemAdjustmentKind.ADDED,
-                type=inc_type,
+                adjustment_type=inc_type,
                 new_quantity=new_qty,
                 new_unit_price=new_price,
                 reason=reason,
                 date=date,
                 officer=officer,
                 batch_number=batch_number,
-                is_active=True,
             )
-            row.save()
-            rows.append(row)
-            affected_items[item.pk] = item
 
         _refresh_header(operation, officer=officer, date=date, reason=reason)
         for item in affected_items.values():
@@ -463,22 +495,10 @@ def apply_expense_changes(operation, changes, *, officer, reason="", date=None):
                     )
                 if new_amount == baseline:
                     if active is not None:
-                        _reverse_row_only(
-                            active,
-                            officer=officer,
-                            date=date,
-                            reason=SUPERSEDE_REASON,
-                            mirror_reason=SUPERSEDE_REASON,
-                        )
+                        _supersede_active_row(active, officer=officer, date=date)
                     continue
                 if active is not None:
-                    _reverse_row_only(
-                        active,
-                        officer=officer,
-                        date=date,
-                        reason=SUPERSEDE_REASON,
-                        mirror_reason=SUPERSEDE_REASON,
-                    )
+                    _supersede_active_row(active, officer=officer, date=date)
                 is_added_line = baseline == 0
                 if is_added_line:
                     kind = ExpenseLineAdjustmentKind.ADDED
@@ -508,22 +528,10 @@ def apply_expense_changes(operation, changes, *, officer, reason="", date=None):
                     raise ValidationError(_("The expense line is already removed."))
                 if baseline == 0:
                     if active is not None:
-                        _reverse_row_only(
-                            active,
-                            officer=officer,
-                            date=date,
-                            reason=SUPERSEDE_REASON,
-                            mirror_reason=SUPERSEDE_REASON,
-                        )
+                        _supersede_active_row(active, officer=officer, date=date)
                     continue
                 if active is not None:
-                    _reverse_row_only(
-                        active,
-                        officer=officer,
-                        date=date,
-                        reason=SUPERSEDE_REASON,
-                        mirror_reason=SUPERSEDE_REASON,
-                    )
+                    _supersede_active_row(active, officer=officer, date=date)
                 row = ExpenseLineAdjustment(
                     operation=operation,
                     expense_line=line,
@@ -607,13 +615,7 @@ def record_price_adjustment(
             raise ValidationError(_("Net adjustment is zero — nothing to record."))
 
         if active is not None:
-            _reverse_row_only(
-                active,
-                officer=officer,
-                date=date,
-                reason=SUPERSEDE_REASON,
-                mirror_reason=SUPERSEDE_REASON,
-            )
+            _supersede_active_row(active, officer=officer, date=date)
         row = None
         if target != 0:
             row = PriceAdjustment(

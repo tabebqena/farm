@@ -107,6 +107,7 @@ from apps.app_base.notebooklm_client import (  # noqa: E402
     canonical_export_sha256,
     load_env_file,
     notebook_resource,
+    poll_source,
     token_data_from_env,
     validate_export,
 )
@@ -166,23 +167,18 @@ class _SubprocessMixin:
         )
 
 
-class DockerRunner(_SubprocessMixin):
-    """Run Django commands inside the running ``web`` container."""
+class _RunnerBase(_SubprocessMixin):
+    """Shared Django-command operations for host and container runners."""
 
-    CONTAINER_EXPORT = "/tmp/farm-database-notebooklm.md"
+    _container_suffix = ""
 
-    def __init__(self, app_dir: Path, compose_cmd: list[str]) -> None:
-        self.app_dir = app_dir
-        self._compose = compose_cmd
-
-    def _exec(self, *args: str) -> list[str]:
-        return [*self._compose, "exec", "-T", "web", *args]
+    def _manage_command(self, *args: str) -> list[str]:
+        raise NotImplementedError()
 
     def entity_target(self, entity_id: int) -> dict:
         rc, stdout, stderr = self._run_text(
-            self._exec(
-                "python", "manage.py", "entity_notebook_target",
-                "--entity-id", str(entity_id),
+            self._manage_command(
+                "entity_notebook_target", "--entity-id", str(entity_id)
             )
         )
         if rc != 0:
@@ -193,9 +189,7 @@ class DockerRunner(_SubprocessMixin):
         return parse_target_json(stdout)
 
     def fingerprint(self) -> dict:
-        rc, stdout, stderr = self._run_text(
-            self._exec("python", "manage.py", "fingerprint")
-        )
+        rc, stdout, stderr = self._run_text(self._manage_command("fingerprint"))
         if rc != 0:
             raise SyncError(
                 f"fingerprint failed (exit {rc}): {stderr.strip()[-400:]}"
@@ -204,6 +198,46 @@ class DockerRunner(_SubprocessMixin):
         if not parsed.get("db"):
             raise SyncError("fingerprint output had no db= line")
         return parsed
+
+    def mark_exported(
+        self,
+        entity_id: int,
+        *,
+        exported_from: datetime | None,
+        exported_through: datetime,
+        source_name: str = "",
+    ) -> None:
+        args = [
+            "entity_notebook_mark_exported",
+            "--entity-id", str(entity_id),
+            "--exported-through", exported_through.isoformat(),
+            "--source-name", source_name,
+        ]
+        if exported_from is not None:
+            args += ["--exported-from", exported_from.isoformat()]
+        rc, _stdout, stderr = self._run_text(self._manage_command(*args))
+        if rc != 0:
+            raise SyncError(
+                f"entity_notebook_mark_exported failed{self._container_suffix} "
+                f"(exit {rc}): {stderr.strip()[-400:]}"
+            )
+
+
+class DockerRunner(_RunnerBase):
+    """Run Django commands inside the running ``web`` container."""
+
+    CONTAINER_EXPORT = "/tmp/farm-database-notebooklm.md"
+    _container_suffix = " inside the container"
+
+    def __init__(self, app_dir: Path, compose_cmd: list[str]) -> None:
+        self.app_dir = app_dir
+        self._compose = compose_cmd
+
+    def _exec(self, *args: str) -> list[str]:
+        return [*self._compose, "exec", "-T", "web", *args]
+
+    def _manage_command(self, *args: str) -> list[str]:
+        return self._exec("python", "manage.py", *args)
 
     def export_markdown_bytes(
         self,
@@ -241,60 +275,15 @@ class DockerRunner(_SubprocessMixin):
             # Best-effort: the file lives in the container's /tmp.
             self._run_text(self._exec("rm", "-f", self.CONTAINER_EXPORT))
 
-    def mark_exported(
-        self,
-        entity_id: int,
-        *,
-        exported_from: datetime | None,
-        exported_through: datetime,
-        source_name: str = "",
-    ) -> None:
-        command = [
-            "python", "manage.py", "entity_notebook_mark_exported",
-            "--entity-id", str(entity_id),
-            "--exported-through", exported_through.isoformat(),
-            "--source-name", source_name,
-        ]
-        if exported_from is not None:
-            command += ["--exported-from", exported_from.isoformat()]
-        rc, _stdout, stderr = self._run_text(self._exec(*command))
-        if rc != 0:
-            raise SyncError(
-                "entity_notebook_mark_exported failed inside the container "
-                f"(exit {rc}): {stderr.strip()[-400:]}"
-            )
 
-
-class LocalRunner(_SubprocessMixin):
+class LocalRunner(_RunnerBase):
     """Run Django commands directly (dev checkout, no Docker)."""
 
     def __init__(self, app_dir: Path) -> None:
         self.app_dir = app_dir
 
-    def _manage(self, *args: str) -> list[str]:
+    def _manage_command(self, *args: str) -> list[str]:
         return [sys.executable, "manage.py", *args]
-
-    def entity_target(self, entity_id: int) -> dict:
-        rc, stdout, stderr = self._run_text(
-            self._manage(
-                "entity_notebook_target", "--entity-id", str(entity_id)
-            )
-        )
-        if rc != 0:
-            raise ConfigError(
-                f"could not resolve entity #{entity_id} (exit {rc}): "
-                f"{stderr.strip()[-400:]}"
-            )
-        return parse_target_json(stdout)
-
-    def fingerprint(self) -> dict:
-        rc, stdout, stderr = self._run_text(self._manage("fingerprint"))
-        if rc != 0:
-            raise SyncError(f"fingerprint failed (exit {rc}): {stderr.strip()[-400:]}")
-        parsed = parse_fingerprint(stdout)
-        if not parsed.get("db"):
-            raise SyncError("fingerprint output had no db= line")
-        return parsed
 
     def export_markdown_bytes(
         self,
@@ -310,35 +299,12 @@ class LocalRunner(_SubprocessMixin):
             args += ["--since", since.isoformat()]
         if until is not None:
             args += ["--until", until.isoformat()]
-        rc, stdout, stderr = self._run_text(self._manage(*args))
+        rc, stdout, stderr = self._run_text(self._manage_command(*args))
         if rc != 0:
             raise SyncError(
                 f"export_markdown failed (exit {rc}): {stderr.strip()[-400:]}"
             )
         return stdout.encode("utf-8")
-
-    def mark_exported(
-        self,
-        entity_id: int,
-        *,
-        exported_from: datetime | None,
-        exported_through: datetime,
-        source_name: str = "",
-    ) -> None:
-        args = [
-            "entity_notebook_mark_exported",
-            "--entity-id", str(entity_id),
-            "--exported-through", exported_through.isoformat(),
-            "--source-name", source_name,
-        ]
-        if exported_from is not None:
-            args += ["--exported-from", exported_from.isoformat()]
-        rc, _stdout, stderr = self._run_text(self._manage(*args))
-        if rc != 0:
-            raise SyncError(
-                "entity_notebook_mark_exported failed "
-                f"(exit {rc}): {stderr.strip()[-400:]}"
-            )
 
 
 # --------------------------------------------------------------------------- #
@@ -533,31 +499,6 @@ def ping_healthcheck(url: str | None, suffix: str, log) -> None:
 # --------------------------------------------------------------------------- #
 # Polling
 # --------------------------------------------------------------------------- #
-def poll_source(client, source_name, timeout_seconds, sleep, monotonic,
-                initial=5.0, maximum=30.0):
-    deadline = monotonic() + timeout_seconds
-    interval = initial
-    while True:
-        source = client.get_source(source_name)
-        state = source.get("state")
-        if state == "ACTIVE":
-            return source
-        if state == "FAILED":
-            error = source.get("error") or {}
-            raise UploadError(
-                f"source {source_name} failed processing: "
-                f"code={error.get('code')} message={error.get('message')}"
-            )
-        if monotonic() >= deadline:
-            raise PollTimeout(
-                f"source {source_name} still {state or 'PROCESSING'} after "
-                f"{timeout_seconds:.0f}s; the pending marker is retained and "
-                "the next run will reconcile it instead of re-uploading"
-            )
-        sleep(interval)
-        interval = min(interval * 2, maximum)
-
-
 # --------------------------------------------------------------------------- #
 # The sync itself
 # --------------------------------------------------------------------------- #

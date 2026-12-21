@@ -66,6 +66,23 @@ class _ExpenseLineChangeBaseView(View):
             },
         )
 
+    def _submit_changes(self, request, operation, form, mode, changes, *, line, success_message):
+        """Apply *changes*, re-rendering on error or redirecting on success."""
+        try:
+            apply_line_changes(
+                operation,
+                changes,
+                officer=request.user,
+                reason=form.cleaned_data.get("reason", ""),
+                date=form.cleaned_data["date"],
+            )
+        except Exception as exc:
+            messages.error(request, _("Error: {}").format(str(exc)))
+            form.add_error(None, str(exc))
+            return self._render(request, operation, form, mode, line)
+        messages.success(request, success_message)
+        return redirect("operation_detail_view", pk=operation.pk)
+
 
 class ExpenseLineAddView(_ExpenseLineChangeBaseView):
     """Add a new line to an existing expense."""
@@ -78,35 +95,30 @@ class ExpenseLineAddView(_ExpenseLineChangeBaseView):
         return self._render(request, operation, form, "add")
 
     def post(self, request, *args, **kwargs):
-        pk = kwargs["pk"]
-        operation, response = self._load_operation(pk)
+        operation, response = self._load_operation(kwargs["pk"])
         if response is not None:
             return response
         form = ExpenseLineAddForm(request.POST, project=operation.source)
         if not form.is_valid():
             messages.error(request, _("Please correct the errors below."))
             return self._render(request, operation, form, "add")
-        try:
-            apply_line_changes(
-                operation,
-                [
-                    {
-                        "action": "add",
-                        "description": form.cleaned_data["description"],
-                        "category": form.cleaned_data["category"],
-                        "amount": form.cleaned_data["amount"],
-                    }
-                ],
-                officer=request.user,
-                reason=form.cleaned_data.get("reason", ""),
-                date=form.cleaned_data["date"],
-            )
-        except Exception as exc:
-            messages.error(request, _("Error: {}").format(str(exc)))
-            form.add_error(None, str(exc))
-            return self._render(request, operation, form, "add")
-        messages.success(request, _("Expense line added successfully."))
-        return redirect("operation_detail_view", pk=pk)
+        changes = [
+            {
+                "action": "add",
+                "description": form.cleaned_data["description"],
+                "category": form.cleaned_data["category"],
+                "amount": form.cleaned_data["amount"],
+            }
+        ]
+        return self._submit_changes(
+            request,
+            operation,
+            form,
+            "add",
+            changes,
+            line=None,
+            success_message=_("Expense line added successfully."),
+        )
 
 
 class ExpenseLineEditView(_ExpenseLineChangeBaseView):
@@ -123,37 +135,32 @@ class ExpenseLineEditView(_ExpenseLineChangeBaseView):
         return self._render(request, operation, form, "edit", line)
 
     def post(self, request, *args, **kwargs):
-        pk = kwargs["pk"]
-        operation, response = self._load_operation(pk)
+        operation, response = self._load_operation(kwargs["pk"])
         if response is not None:
             return response
         line = self._load_line(operation, kwargs["line_pk"])
         if line is None:
-            return redirect("operation_detail_view", pk=pk)
+            return redirect("operation_detail_view", pk=operation.pk)
         form = ExpenseLineEditAmountForm(request.POST)
         if not form.is_valid():
             messages.error(request, _("Please correct the errors below."))
             return self._render(request, operation, form, "edit", line)
-        try:
-            apply_line_changes(
-                operation,
-                [
-                    {
-                        "action": "edit",
-                        "line": line,
-                        "amount": form.cleaned_data["amount"],
-                    }
-                ],
-                officer=request.user,
-                reason=form.cleaned_data.get("reason", ""),
-                date=form.cleaned_data["date"],
-            )
-        except Exception as exc:
-            messages.error(request, _("Error: {}").format(str(exc)))
-            form.add_error(None, str(exc))
-            return self._render(request, operation, form, "edit", line)
-        messages.success(request, _("Expense line amount updated successfully."))
-        return redirect("operation_detail_view", pk=pk)
+        changes = [
+            {
+                "action": "edit",
+                "line": line,
+                "amount": form.cleaned_data["amount"],
+            }
+        ]
+        return self._submit_changes(
+            request,
+            operation,
+            form,
+            "edit",
+            changes,
+            line=line,
+            success_message=_("Expense line amount updated successfully."),
+        )
 
 
 class ExpenseLineRemoveView(_ExpenseLineChangeBaseView):
@@ -170,28 +177,22 @@ class ExpenseLineRemoveView(_ExpenseLineChangeBaseView):
         return self._render(request, operation, form, "remove", line)
 
     def post(self, request, *args, **kwargs):
-        pk = kwargs["pk"]
-        operation, response = self._load_operation(pk)
+        operation, response = self._load_operation(kwargs["pk"])
         if response is not None:
             return response
         line = self._load_line(operation, kwargs["line_pk"])
         if line is None:
-            return redirect("operation_detail_view", pk=pk)
+            return redirect("operation_detail_view", pk=operation.pk)
         form = ExpenseLineRemoveForm(request.POST)
         if not form.is_valid():
             messages.error(request, _("Please correct the errors below."))
             return self._render(request, operation, form, "remove", line)
-        try:
-            apply_line_changes(
-                operation,
-                [{"action": "remove", "line": line}],
-                officer=request.user,
-                reason=form.cleaned_data.get("reason", ""),
-                date=form.cleaned_data["date"],
-            )
-        except Exception as exc:
-            messages.error(request, _("Error: {}").format(str(exc)))
-            form.add_error(None, str(exc))
-            return self._render(request, operation, form, "remove", line)
-        messages.success(request, _("Expense line removed successfully."))
-        return redirect("operation_detail_view", pk=pk)
+        return self._submit_changes(
+            request,
+            operation,
+            form,
+            "remove",
+            [{"action": "remove", "line": line}],
+            line=line,
+            success_message=_("Expense line removed successfully."),
+        )

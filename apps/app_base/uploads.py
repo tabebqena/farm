@@ -48,6 +48,20 @@ def validate_uploaded_file(uploaded) -> str | None:
     return None
 
 
+def is_image_name(name: str) -> bool:
+    """Whether a file name has an image extension browsers can render inline."""
+    return Path(name).suffix.lower() in IMAGE_EXTENSIONS
+
+
 def is_image_file(uploaded) -> bool:
     """Whether the upload is an image that browsers can render inline."""
-    return Path(uploaded.name).suffix.lower() in IMAGE_EXTENSIONS
+    return is_image_name(uploaded.name)
+
+
+class ImageFileMixin:
+    """Property mixin for uploaded files rendered inline when images."""
+
+    @property
+    def is_image(self) -> bool:
+        """Whether the file is an image browsers can render inline."""
+        return is_image_name(self.file.name)

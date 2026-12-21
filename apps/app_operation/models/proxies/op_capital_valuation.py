@@ -11,9 +11,10 @@ from apps.app_base.batch import Origin
 from apps.app_base.money import MONEY_QUANTUM
 from apps.app_operation.models.operation import Operation, StockEventMixin
 from apps.app_operation.models.operation_type import OperationType
+from apps.app_operation.models.proxies.mixins import VariantConfigMixin
 
 
-class CapitalValuationOperation(StockEventMixin, Operation):
+class CapitalValuationOperation(VariantConfigMixin, StockEventMixin, Operation):
     """Single proxy for Capital Gain (system -> project) and Capital Loss
     (project -> system).
 
@@ -53,46 +54,6 @@ class CapitalValuationOperation(StockEventMixin, Operation):
     class Meta:
         proxy = True
         verbose_name = _("Capital Valuation")
-
-    # ------------------------------------------------------------------
-    # Class-level helpers (registry / create-view resolution)
-    # ------------------------------------------------------------------
-
-    @classmethod
-    def operation_type_for_url(cls, url_str):
-        """Return the operation type for a URL slug, or None if unknown."""
-        for op_type, cfg in cls._VARIANT_CONFIG.items():
-            if cfg["url_str"] == url_str:
-                return op_type
-        return None
-
-    @classmethod
-    def _type_config(cls, operation_type):
-        """Per-type config dict used by ``Operation.resolve_request``."""
-        return cls._VARIANT_CONFIG.get(operation_type, {})
-
-    # ------------------------------------------------------------------
-    # Instance-level per-type dispatch
-    # ------------------------------------------------------------------
-
-    def _variant(self):
-        """Per-type config dict for this row's operation type."""
-        return self._VARIANT_CONFIG[self.operation_type]
-
-    @property
-    def label(self):
-        """Display label for this variant."""
-        return self._variant()["label"]
-
-    @property
-    def _source_role(self):
-        """How the source entity is resolved for this variant."""
-        return self._variant()["_source_role"]
-
-    @property
-    def _dest_role(self):
-        """How the destination entity is resolved for this variant."""
-        return self._variant()["_dest_role"]
 
     def clean_source(self):
         """Enforce the correct source entity type for each valuation variant."""

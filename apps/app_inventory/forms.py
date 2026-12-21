@@ -13,6 +13,7 @@ from django.forms import BaseModelFormSet, modelformset_factory
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
+from apps.app_base.form_fields import amount_widget
 from apps.app_base.form_logging import LoggingFormMixin
 from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
@@ -91,14 +92,8 @@ class ProductTemplateForm(LoggingFormMixin, forms.ModelForm):
 # ---------------------------------------------------------------------------
 
 
-class HasTagSelect(forms.Select):
-    """Select widget that stamps each ProductTemplate option with data-has-tag
-    and its minimum quantity increment (for client-side unit validation)."""
-
-    def __init__(self, *args, **kwargs):
-        self.has_tag_pks = set()
-        self.minimum_quantity_pks = {}
-        super().__init__(*args, **kwargs)
+class _OptionStampSelect(forms.Select):
+    """Select widget whose options are enriched by ``_stamp_option``."""
 
     def create_option(
         self, name, value, label, selected, index, subindex=None, attrs=None
@@ -108,12 +103,56 @@ class HasTagSelect(forms.Select):
         )
         if value:
             pk = str(value.value if hasattr(value, "value") else value)
-            option["attrs"]["data-has-tag"] = (
-                "true" if pk in self.has_tag_pks else "false"
-            )
-            if pk in self.minimum_quantity_pks:
-                option["attrs"]["data-minimum-quantity"] = self.minimum_quantity_pks[pk]
+            self._stamp_option(option, pk)
         return option
+
+    def _stamp_option(self, option, pk):
+        raise NotImplementedError()
+
+
+class HasTagSelect(_OptionStampSelect):
+    """Select widget that stamps each ProductTemplate option with data-has-tag
+    and its minimum quantity increment (for client-side unit validation)."""
+
+    def __init__(self, *args, **kwargs):
+        self.has_tag_pks = set()
+        self.minimum_quantity_pks = {}
+        super().__init__(*args, **kwargs)
+
+    def _stamp_option(self, option, pk):
+        option["attrs"]["data-has-tag"] = (
+            "true" if pk in self.has_tag_pks else "false"
+        )
+        if pk in self.minimum_quantity_pks:
+            option["attrs"]["data-minimum-quantity"] = self.minimum_quantity_pks[pk]
+
+
+def _invoice_item_widgets():
+    """Shared widgets for invoice-item create/select model forms."""
+    return {
+        "description": forms.TextInput(
+            attrs={
+                "class": "form-control form-control-sm",
+                "placeholder": _("Description (optional)"),
+            }
+        ),
+        "quantity": amount_widget(small=True, extra_classes="qty-input"),
+        "unit_price": amount_widget(small=True, extra_classes="price-input"),
+    }
+
+
+def _filter_operation_items(form, operation):
+    """Restrict an item form's item/product choices to *operation*."""
+    form.fields["invoice_item"].queryset = InvoiceItem.objects.filter(
+        operation=operation
+    ).select_related("product_template")
+    if operation.operation_type == OperationType.SALE:
+        owner = operation.inventory_owner_entity
+        form.fields["product"].queryset = Product.objects.filter(
+            entity=owner
+        ).select_related("product_template").order_by(
+            "product_template__name", "unique_id", "pk"
+        )
 
 
 class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
@@ -181,28 +220,7 @@ class InvoiceItemCreateForm(LoggingFormMixin, forms.ModelForm):
         model = InvoiceItem
         fields = ("product_template", "description", "quantity", "unit_price")
         # `product_template` here is the FK to ProductTemplate (what type is being acquired)
-        widgets = {
-            "description": forms.TextInput(
-                attrs={
-                    "class": "form-control form-control-sm",
-                    "placeholder": _("Description (optional)"),
-                }
-            ),
-            "quantity": forms.NumberInput(
-                attrs={
-                    "class": "form-control form-control-sm amount-input qty-input",
-                    "step": "0.0001",
-                    "inputmode": "decimal",
-                }
-            ),
-            "unit_price": forms.NumberInput(
-                attrs={
-                    "class": "form-control form-control-sm amount-input price-input",
-                    "step": "0.0001",
-                    "inputmode": "decimal",
-                }
-            ),
-        }
+        widgets = _invoice_item_widgets()
 
     def __init__(self, *args, project=None, is_birth=False, **kwargs):
         super().__init__(*args, **kwargs)
@@ -392,7 +410,7 @@ InvoiceItemCreateFormSet = forms.inlineformset_factory(
 # ---------------------------------------------------------------------------
 
 
-class ProductSelect(forms.Select):
+class ProductSelect(_OptionStampSelect):
     """Select widget that stamps each Product option with its on-hand quantity,
     unit, quantity step and carried price.
 
@@ -405,27 +423,19 @@ class ProductSelect(forms.Select):
         self.product_limits = {}
         super().__init__(*args, **kwargs)
 
-    def create_option(
-        self, name, value, label, selected, index, subindex=None, attrs=None
-    ):
-        option = super().create_option(
-            name, value, label, selected, index, subindex=subindex, attrs=attrs
-        )
-        if value:
-            pk = str(value.value if hasattr(value, "value") else value)
-            limits = self.product_limits.get(pk)
-            if limits:
-                option["attrs"].update(
-                    {
-                        "data-available": limits["available"],
-                        "data-unit": limits["unit"],
-                        "data-step": limits["step"],
-                        "data-price": limits["price"],
-                        "data-tag": limits.get("tag", ""),
-                        "data-individual": limits.get("individual", "false"),
-                    }
-                )
-        return option
+    def _stamp_option(self, option, pk):
+        limits = self.product_limits.get(pk)
+        if limits:
+            option["attrs"].update(
+                {
+                    "data-available": limits["available"],
+                    "data-unit": limits["unit"],
+                    "data-step": limits["step"],
+                    "data-price": limits["price"],
+                    "data-tag": limits.get("tag", ""),
+                    "data-individual": limits.get("individual", "false"),
+                }
+            )
 
 
 class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
@@ -469,28 +479,7 @@ class InvoiceItemSelectForm(LoggingFormMixin, forms.ModelForm):
     class Meta:
         model = InvoiceItem
         fields = ("quantity", "unit_price", "description")
-        widgets = {
-            "description": forms.TextInput(
-                attrs={
-                    "class": "form-control form-control-sm",
-                    "placeholder": _("Description (optional)"),
-                }
-            ),
-            "quantity": forms.NumberInput(
-                attrs={
-                    "class": "form-control form-control-sm amount-input qty-input",
-                    "step": "0.0001",
-                    "inputmode": "decimal",
-                }
-            ),
-            "unit_price": forms.NumberInput(
-                attrs={
-                    "class": "form-control form-control-sm amount-input price-input",
-                    "step": "0.0001",
-                    "inputmode": "decimal",
-                }
-            ),
-        }
+        widgets = _invoice_item_widgets()
 
     def __init__(
         self,
@@ -827,29 +816,13 @@ class InventoryMovementLineForm(LoggingFormMixin, forms.ModelForm):
         model = InventoryMovementLine
         fields = ("invoice_item", "product", "quantity", "group_key")
         widgets = {
-            "quantity": forms.NumberInput(
-                attrs={
-                    "class": "form-control form-control-sm amount-input",
-                    "step": "0.0001",
-                    "placeholder": "0.00",
-                    "inputmode": "decimal",
-                }
-            ),
+            "quantity": amount_widget(small=True, placeholder=True),
         }
 
     def __init__(self, *args, operation=None, **kwargs):
         super().__init__(*args, **kwargs)
         if operation is not None:
-            self.fields["invoice_item"].queryset = InvoiceItem.objects.filter(
-                operation=operation
-            ).select_related("product_template")
-            if operation.operation_type == OperationType.SALE:
-                owner = operation.inventory_owner_entity
-                self.fields["product"].queryset = Product.objects.filter(
-                    entity=owner
-                ).select_related("product_template").order_by(
-                    "product_template__name", "unique_id", "pk"
-                )
+            _filter_operation_items(self, operation)
             # Pre-set the operation on the instance so model-level field
             # validation (non-nullable FK) doesn't reject it before the view
             # has a chance to assign line.operation after form validation.
@@ -974,16 +947,7 @@ class DeferredMovementForm(LoggingFormMixin, forms.Form):
         super().__init__(*args, **kwargs)
         self.operation = operation
         if operation is not None:
-            self.fields["invoice_item"].queryset = InvoiceItem.objects.filter(
-                operation=operation
-            ).select_related("product_template")
-            if operation.operation_type == OperationType.SALE:
-                owner = operation.inventory_owner_entity
-                self.fields["product"].queryset = Product.objects.filter(
-                    entity=owner
-                ).select_related("product_template").order_by(
-                    "product_template__name", "unique_id", "pk"
-                )
+            _filter_operation_items(self, operation)
 
     def clean(self):
         cleaned = super().clean()

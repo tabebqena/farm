@@ -7,12 +7,14 @@ external source as a one-shot transaction.
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
-from apps.app_entity.models import EntityType
 from apps.app_operation.models.operation import OneShotTransactionMixin, Operation
+from apps.app_operation.models.proxies.mixins import ShareholderRelatedEntitiesMixin
 from apps.app_transaction.transaction_type import TransactionType
 
 
-class ProjectFundingOperation(OneShotTransactionMixin, Operation):
+class ProjectFundingOperation(
+    ShareholderRelatedEntitiesMixin, OneShotTransactionMixin, Operation
+):
     """Concrete operation proxy for project funding.
 
     Records funds injected into a project from an external source as a one-shot
@@ -50,22 +52,6 @@ class ProjectFundingOperation(OneShotTransactionMixin, Operation):
     def project(self):
         """The project being funded (the destination entity)."""
         return self.destination
-
-    @classmethod
-    def get_related_entities(cls, url_entity, config):
-        """Projects that list *url_entity* as an active shareholder."""
-        from apps.app_entity.models import Entity, StakeholderRole
-
-        return (
-            Entity.objects.filter(
-                entity_type=EntityType.PROJECT,
-                stakeholders__target=url_entity,
-                stakeholders__active=True,
-                stakeholders__role=StakeholderRole.SHAREHOLDER,
-            )
-            .distinct()
-            .all()
-        )
 
     def clean_source(self):
         """Require the funding source to be a Person entity."""

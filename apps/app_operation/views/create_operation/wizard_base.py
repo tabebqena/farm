@@ -23,6 +23,34 @@ from apps.app_operation.amounts import line_total
 logger = logging.getLogger(__name__)
 
 
+def load_wizard_project(request, pk):
+    """Load the URL project for a wizard, constructing the 404 message."""
+    from apps.app_entity.models import Entity, EntityType
+    from farm.shortcuts import get_object_or_404
+
+    project = get_object_or_404(
+        Entity,
+        pk=pk,
+        entity_type=EntityType.PROJECT,
+        error_message="Project not found or has been deleted.",
+    )
+    return project, None
+
+
+def render_wizard_picker(request, template_name, project, templates, **extra):
+    """Render a wizard's template/product picker page."""
+    from apps.app_inventory.models import ProductTemplate
+
+    context = {
+        "project": project,
+        "templates": templates,
+        "nature_choices": ProductTemplate.Nature.choices,
+        "tracking_choices": ProductTemplate.TrackingMode.choices,
+    }
+    context.update(extra)
+    return render(request, template_name, context)
+
+
 def sum_item_totals(items):
     """Sum of rounded (quantity × unit_price) line amounts."""
     return sum(
@@ -240,21 +268,36 @@ class Wizard:
     # Step 1-3 POST handlers
     # ------------------------------------------------------------------
 
+    def _step_error_context(self, project, session, step, form, *, next_param=""):
+        """Render context for a step validation error."""
+        context = {
+            "project": project,
+            "step": step,
+            "steps": self.steps,
+            "current_step": self.steps[step],
+            "form": form,
+        }
+        if step == 2:
+            context["step1_data"] = self.resolve_step1_display(session)
+        if step == 3:
+            context["total_amount"] = session.get("total_amount")
+        if step in (2, 3):
+            context["next_param"] = next_param
+        return context
+
+    def _render_step_error(self, request, project, session, step, form, *, next_param=""):
+        """Render the current step again after a validation failure."""
+        return render(
+            request,
+            self.template_name,
+            self._step_error_context(project, session, step, form, next_param=next_param),
+        )
+
     def _handle_step_1_post(self, request, project, session):
         """Validate step 1 (date/counterpart/description) into the session."""
         form = self.step1_form_class(request.POST, project=project)
         if not form.is_valid():
-            return render(
-                request,
-                self.template_name,
-                {
-                    "project": project,
-                    "step": 1,
-                    "steps": self.steps,
-                    "current_step": self.steps[1],
-                    "form": form,
-                },
-            )
+            return self._render_step_error(request, project, session, 1, form)
         session.update(
             {
                 "date": form.cleaned_data["date"].isoformat(),
@@ -273,18 +316,8 @@ class Wizard:
         next_param = request.POST.get("next", "")
         form = self.step2_form_class(request.POST)
         if not form.is_valid():
-            return render(
-                request,
-                self.template_name,
-                {
-                    "project": project,
-                    "step": 2,
-                    "steps": self.steps,
-                    "current_step": self.steps[2],
-                    "form": form,
-                    "step1_data": self.resolve_step1_display(session),
-                    "next_param": next_param,
-                },
+            return self._render_step_error(
+                request, project, session, 2, form, next_param=next_param
             )
         session["total_amount"] = str(form.cleaned_data["total_amount"])
         self.save_session(request, project.pk, session)
@@ -297,35 +330,15 @@ class Wizard:
         next_param = request.POST.get("next", "")
         form = self.step3_form_class(request.POST)
         if not form.is_valid():
-            return render(
-                request,
-                self.template_name,
-                {
-                    "project": project,
-                    "step": 3,
-                    "steps": self.steps,
-                    "current_step": self.steps[3],
-                    "form": form,
-                    "total_amount": session.get("total_amount"),
-                    "next_param": next_param,
-                },
+            return self._render_step_error(
+                request, project, session, 3, form, next_param=next_param
             )
         paid = form.cleaned_data["amount_paid"]
         total = Decimal(session["total_amount"])
         if paid > total:
             form.add_error("amount_paid", _("Payment cannot exceed the declared total."))
-            return render(
-                request,
-                self.template_name,
-                {
-                    "project": project,
-                    "step": 3,
-                    "steps": self.steps,
-                    "current_step": self.steps[3],
-                    "form": form,
-                    "total_amount": session.get("total_amount"),
-                    "next_param": next_param,
-                },
+            return self._render_step_error(
+                request, project, session, 3, form, next_param=next_param
             )
 
         # A World counterparty must be paid in full at creation — no partial
@@ -341,18 +354,8 @@ class Wizard:
                 "amount_paid",
                 _("Payment must equal the full total when the counterparty is the World."),
             )
-            return render(
-                request,
-                self.template_name,
-                {
-                    "project": project,
-                    "step": 3,
-                    "steps": self.steps,
-                    "current_step": self.steps[3],
-                    "form": form,
-                    "total_amount": session.get("total_amount"),
-                    "next_param": next_param,
-                },
+            return self._render_step_error(
+                request, project, session, 3, form, next_param=next_param
             )
 
         session["amount_paid"] = str(paid)

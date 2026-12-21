@@ -49,13 +49,11 @@ class OperationQuerySet(models.QuerySet):
         Call this when you need type-specific behavior on query results.
         Usage: Operation.objects.filter(...).cast()
         """
-        from apps.app_operation.models.proxies import PROXY_MAP
+        from apps.app_operation.models.proxies import cast_operation
 
         results = list(self)
         for obj in results:
-            proxy_cls = PROXY_MAP.get(obj.operation_type)
-            if proxy_cls:
-                obj.__class__ = proxy_cls
+            cast_operation(obj)
         return results
 
 
@@ -68,9 +66,6 @@ class OperationManager(models.Manager):
 
     def cast(self, instance):
         """Cast a single Operation instance to its proxy subclass."""
-        from apps.app_operation.models.proxies import PROXY_MAP
+        from apps.app_operation.models.proxies import cast_operation
 
-        proxy_cls = PROXY_MAP.get(instance.operation_type)
-        if proxy_cls:
-            instance.__class__ = proxy_cls
-        return instance
+        return cast_operation(instance)

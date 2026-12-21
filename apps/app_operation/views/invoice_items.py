@@ -22,6 +22,20 @@ from apps.app_operation.models.operation_type import OperationType
 from farm.shortcuts import get_object_or_404
 
 
+def _load_operation(pk):
+    """Load and cast the operation for this view, with its debug log."""
+    operation = get_object_or_404(
+        Operation, pk=pk, error_message="Operation not found or has been deleted."
+    )
+    operation = Operation.objects.cast(operation)
+    logger.debug(
+        f"Operation loaded | operation_id={operation.pk} | "
+        f"operation_type={operation.operation_type} | "
+        f"has_invoice={type(operation).has_invoice}"
+    )
+    return operation
+
+
 class InvoiceItemsListView(View):
     """Display all invoice items for an operation in a dedicated list view.
 
@@ -107,15 +121,7 @@ class InvoiceItemsListView(View):
             f"Fetching operation for invoice items list | operation_pk={pk} | "
             f"user={request.user.username}"
         )
-        operation = get_object_or_404(
-            Operation, pk=pk, error_message="Operation not found or has been deleted."
-        )
-        operation = Operation.objects.cast(operation)
-        logger.debug(
-            f"Operation loaded | operation_id={operation.pk} | "
-            f"operation_type={operation.operation_type} | "
-            f"has_invoice={type(operation).has_invoice}"
-        )
+        operation = _load_operation(pk)
 
         logger.debug(
             f"Fetching invoice items, adjustments, and movement data | "
@@ -182,15 +188,7 @@ class OperationItemsFragmentView(View):
             f"Fetching operation items fragment | operation_pk={pk} | "
             f"user={request.user.username}"
         )
-        operation = get_object_or_404(
-            Operation, pk=pk, error_message="Operation not found or has been deleted."
-        )
-        operation = Operation.objects.cast(operation)
-        logger.debug(
-            f"Operation loaded | operation_id={operation.pk} | "
-            f"operation_type={operation.operation_type} | "
-            f"has_invoice={type(operation).has_invoice}"
-        )
+        operation = _load_operation(pk)
 
         items = None
         expense_lines = None

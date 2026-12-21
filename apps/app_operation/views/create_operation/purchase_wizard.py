@@ -9,7 +9,6 @@ from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 
-from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.models import ProductTemplate
 from apps.app_operation.forms import (
     PurchaseItemForm,
@@ -20,7 +19,7 @@ from apps.app_operation.forms import (
 from apps.app_operation.models import PurchaseOperation
 from farm.shortcuts import get_object_or_404
 
-from .wizard_base import Wizard
+from .wizard_base import Wizard, load_wizard_project as _load_project, render_wizard_picker
 
 # ---------------------------------------------------------------------------
 # Wizard config
@@ -53,21 +52,6 @@ PURCHASE_WIZARD = Wizard(
 # ---------------------------------------------------------------------------
 # Project guard
 # ---------------------------------------------------------------------------
-
-
-def _load_project(request, pk):
-    """Return (project, None) or (None, redirect_response).
-
-    There is no hard block on a project without vendor Stakeholders: the World
-    entity is always available as an ad-hoc vendor.
-    """
-    project = get_object_or_404(
-        Entity,
-        pk=pk,
-        entity_type=EntityType.PROJECT,
-        error_message="Project not found or has been deleted.",
-    )
-    return project, None
 
 
 # ---------------------------------------------------------------------------
@@ -133,15 +117,11 @@ def purchase_select_template_view(request, pk):
     templates = ProductTemplate.objects.filter(entities=project).order_by(
         "nature", "name"
     )
-    return render(
+    return render_wizard_picker(
         request,
         "app_operation/purchase_select_template.html",
-        {
-            "project": project,
-            "templates": templates,
-            "nature_choices": ProductTemplate.Nature.choices,
-            "tracking_choices": ProductTemplate.TrackingMode.choices,
-        },
+        project,
+        templates,
     )
 
 

@@ -9,12 +9,14 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.money import quantize_money
 from apps.app_base.reversal import active_records_q
-from apps.app_entity.models import EntityType
 from apps.app_operation.models.operation import OneShotTransactionMixin, Operation
+from apps.app_operation.models.proxies.mixins import ShareholderRelatedEntitiesMixin
 from apps.app_transaction.transaction_type import TransactionType
 
 
-class ProjectRefundOperation(OneShotTransactionMixin, Operation):
+class ProjectRefundOperation(
+    ShareholderRelatedEntitiesMixin, OneShotTransactionMixin, Operation
+):
     """Concrete operation proxy for a project refund.
 
     Records funds returned from a project back to an external source as a one-shot
@@ -54,22 +56,6 @@ class ProjectRefundOperation(OneShotTransactionMixin, Operation):
     def funder(self):
         """The person receiving the refund."""
         return self.destination
-
-    @classmethod
-    def get_related_entities(cls, url_entity, config):
-        """Projects that list *url_entity* as an active shareholder."""
-        from apps.app_entity.models import Entity, StakeholderRole
-
-        return (
-            Entity.objects.filter(
-                entity_type=EntityType.PROJECT,
-                stakeholders__target=url_entity,
-                stakeholders__active=True,
-                stakeholders__role=StakeholderRole.SHAREHOLDER,
-            )
-            .distinct()
-            .all()
-        )
 
     def clean_source(self):
         """Require the refund source to be a Project entity."""

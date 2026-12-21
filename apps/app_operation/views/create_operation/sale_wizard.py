@@ -12,8 +12,6 @@ from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 
-from farm.shortcuts import get_object_or_404
-from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.models import Product, ProductTemplate
 from apps.app_inventory.stock import movement_state, portfolio as stock_portfolio
 from apps.app_operation.forms import (
@@ -24,7 +22,7 @@ from apps.app_operation.forms import (
 )
 from apps.app_operation.models import OperationType, SaleOperation
 
-from .wizard_base import Wizard
+from .wizard_base import Wizard, load_wizard_project as _load_project, render_wizard_picker
 
 # ---------------------------------------------------------------------------
 # Wizard config
@@ -88,22 +86,6 @@ def _inbound_invoice_item(product):
         items,
         key=lambda item: (item.operation.date, item.operation.created_at, item.pk),
     )
-
-
-# ---------------------------------------------------------------------------
-# Project guard
-# ---------------------------------------------------------------------------
-
-
-def _load_project(request, pk):
-    """Return (project, None) or (None, redirect_response)."""
-    project = get_object_or_404(
-        Entity,
-        pk=pk,
-        entity_type=EntityType.PROJECT,
-        error_message="Project not found or has been deleted.",
-    )
-    return project, None
 
 
 # ---------------------------------------------------------------------------
@@ -203,15 +185,11 @@ def sale_select_product_view(request, pk):
         )
     templates = sorted(by_template.items(), key=lambda kv: (kv[0].nature, kv[0].name))
 
-    return render(
+    return render_wizard_picker(
         request,
         "app_operation/sale_select_product.html",
-        {
-            "project": project,
-            "templates": templates,
-            "nature_choices": ProductTemplate.Nature.choices,
-            "tracking_choices": ProductTemplate.TrackingMode.choices,
-        },
+        project,
+        templates,
     )
 
 

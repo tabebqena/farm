@@ -9,10 +9,11 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.app_operation.models.operation import OneShotTransactionMixin, Operation
 from apps.app_operation.models.operation_type import OperationType
+from apps.app_operation.models.proxies.mixins import VariantConfigMixin
 from apps.app_transaction.transaction_type import TransactionType
 
 
-class CorrectionOperation(OneShotTransactionMixin, Operation):
+class CorrectionOperation(VariantConfigMixin, OneShotTransactionMixin, Operation):
     """Single proxy for Correction Credit (system -> person/project) and
     Correction Debit (person/project -> system).
 
@@ -61,31 +62,6 @@ class CorrectionOperation(OneShotTransactionMixin, Operation):
         proxy = True
         verbose_name = _("Correction")
 
-    # ------------------------------------------------------------------
-    # Class-level helpers (registry / create-view resolution)
-    # ------------------------------------------------------------------
-
-    @classmethod
-    def operation_type_for_url(cls, url_str):
-        """Return the operation type for a URL slug, or None if unknown."""
-        for op_type, cfg in cls._VARIANT_CONFIG.items():
-            if cfg["url_str"] == url_str:
-                return op_type
-        return None
-
-    @classmethod
-    def _type_config(cls, operation_type):
-        """Per-type config dict used by ``Operation.resolve_request``."""
-        return cls._VARIANT_CONFIG.get(operation_type, {})
-
-    # ------------------------------------------------------------------
-    # Instance-level per-type dispatch
-    # ------------------------------------------------------------------
-
-    def _variant(self):
-        """Per-type config dict for this row's operation type."""
-        return self._VARIANT_CONFIG[self.operation_type]
-
     @property
     def _issuance_transaction_type(self):
         """The issuance transaction type for this variant."""
@@ -97,11 +73,6 @@ class CorrectionOperation(OneShotTransactionMixin, Operation):
         return self._variant()["_payment_transaction_type"]
 
     @property
-    def label(self):
-        """Display label for this variant."""
-        return self._variant()["label"]
-
-    @property
     def theme_color(self):
         """Bootstrap theme colour for this variant."""
         return self._variant()["theme_color"]
@@ -110,16 +81,6 @@ class CorrectionOperation(OneShotTransactionMixin, Operation):
     def theme_icon(self):
         """Bootstrap icon name for this variant."""
         return self._variant()["theme_icon"]
-
-    @property
-    def _source_role(self):
-        """How the source entity is resolved for this variant."""
-        return self._variant()["_source_role"]
-
-    @property
-    def _dest_role(self):
-        """How the destination entity is resolved for this variant."""
-        return self._variant()["_dest_role"]
 
     @property
     def payment_source_fund(self):

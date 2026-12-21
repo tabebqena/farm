@@ -19,7 +19,8 @@ from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.batch import Origin
-from apps.app_base.line_contract import OperationLineMixin
+from apps.app_base.line_contract import BatchNumberMixin, OperationLineMixin
+from apps.app_base.model_fields import batch_number_field, origin_model_field
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
 from apps.app_base.models import BaseModel, NumberCounter
@@ -175,6 +176,16 @@ class ProductTemplate(BaseModel):
         blank=True,
     )
 
+    _CONSUMABLE_OPS = frozenset(
+        {
+            "PURCHASE",
+            "SALE",
+            "CONSUMPTION",
+            "CAPITAL_GAIN",
+            "CAPITAL_LOSS",
+            "STOCK_TRANSFER",
+        }
+    )
     _ALLOWED_OP_TYPES: dict[str, frozenset] = {
         "ANIMAL": frozenset(
             {
@@ -187,26 +198,8 @@ class ProductTemplate(BaseModel):
                 "STOCK_TRANSFER",
             }
         ),
-        "FEED": frozenset(
-            {
-                "PURCHASE",
-                "SALE",
-                "CONSUMPTION",
-                "CAPITAL_GAIN",
-                "CAPITAL_LOSS",
-                "STOCK_TRANSFER",
-            }
-        ),
-        "MEDICINE": frozenset(
-            {
-                "PURCHASE",
-                "SALE",
-                "CONSUMPTION",
-                "CAPITAL_GAIN",
-                "CAPITAL_LOSS",
-                "STOCK_TRANSFER",
-            }
-        ),
+        "FEED": _CONSUMABLE_OPS,
+        "MEDICINE": _CONSUMABLE_OPS,
         "PRODUCT": frozenset(
             {
                 "PURCHASE",
@@ -400,24 +393,14 @@ class InvoiceItem(OperationLineMixin, AmountCleanMixin, BaseModel):
 
     #: Batch number within the operation: items created in one action share
     #: the number (1, 2, 3, ...).
-    batch_number = models.PositiveIntegerField(
-        _("batch number"),
-        blank=True,
-        editable=False,
-        help_text=_(
-            "Sequential batch number within the operation (1, 2, 3, ...). "
-            "Items created in one action share the number; one created on "
-            "its own is a batch of one."
-        ),
+    batch_number = batch_number_field(
+        help_text="Sequential batch number within the operation (1, 2, 3, ...). "
+        "Items created in one action share the number; one created on "
+        "its own is a batch of one.",
     )
     #: AUTO = written with the operation, MANUAL = a later action.
-    origin = models.CharField(
-        _("origin"),
-        max_length=8,
-        choices=Origin.choices,
-        blank=True,
-        editable=False,
-        help_text=_("AUTO when written with the operation, MANUAL for later actions."),
+    origin = origin_model_field(
+        help_text="AUTO when written with the operation, MANUAL for later actions."
     )
 
     @property
@@ -751,6 +734,33 @@ class InvoiceItem(OperationLineMixin, AmountCleanMixin, BaseModel):
         products = list(self.products.all())
         created_count = 0
 
+        def _create_line(product, quantity):
+            return InventoryMovementLine.objects.create(
+                operation=operation,
+                invoice_item=self,
+                product=product,
+                quantity=quantity,
+                date=date,
+                officer=officer,
+                notes=notes,
+                group_key=group_key,
+                origin=origin,
+            )
+
+        def _create_unassigned_individual_line():
+            line = InventoryMovementLine(
+                operation=operation,
+                invoice_item=self,
+                product=None,  # lazy-created by save()
+                quantity=Decimal("1.00"),
+                date=date,
+                officer=officer,
+                notes=notes,
+                group_key=group_key,
+                origin=origin,
+            )
+            line.save()
+
         if operation.operation_type == OperationType.SALE and product is not None:
             qty = (
                 Decimal("1.00")
@@ -781,48 +791,17 @@ class InvoiceItem(OperationLineMixin, AmountCleanMixin, BaseModel):
                     product for product in products if product.is_obligated_only
                 ][:heads_to_move]
                 for product in reusable:
-                    InventoryMovementLine.objects.create(
-                        operation=operation,
-                        invoice_item=self,
-                        product=product,
-                        quantity=Decimal("1.00"),
-                        date=date,
-                        officer=officer,
-                        notes=notes,
-                        group_key=group_key,
-                        origin=origin,
-                    )
+                    _create_line(product, Decimal("1.00"))
                     created_count += 1
                 for _head_idx in range(max(heads_to_move - created_count, 0)):
-                    line = InventoryMovementLine(
-                        operation=operation,
-                        invoice_item=self,
-                        product=None,  # lazy-created by save()
-                        quantity=Decimal("1.00"),
-                        date=date,
-                        officer=officer,
-                        notes=notes,
-                        group_key=group_key,
-                        origin=origin,
-                    )
-                    line.save()
+                    _create_unassigned_individual_line()
                     created_count += 1
             elif products:
                 # Outbound/other operations move the existing linked products.
                 for product in products:
                     if created_count >= heads_to_move:
                         break
-                    InventoryMovementLine.objects.create(
-                        operation=operation,
-                        invoice_item=self,
-                        product=product,
-                        quantity=Decimal("1.00"),
-                        date=date,
-                        officer=officer,
-                        notes=notes,
-                        group_key=group_key,
-                        origin=origin,
-                    )
+                    _create_line(product, Decimal("1.00"))
                     created_count += 1
             elif operation.operation_type == OperationType.SALE:
                 raise ValidationError(
@@ -833,35 +812,13 @@ class InvoiceItem(OperationLineMixin, AmountCleanMixin, BaseModel):
                 # No products materialised yet — create one line per head; each
                 # line lazy-creates its own tagged Product (INDIVIDUAL).
                 for _head_idx in range(max(heads_to_move, 1)):
-                    line = InventoryMovementLine(
-                        operation=operation,
-                        invoice_item=self,
-                        product=None,  # lazy-created by save()
-                        quantity=Decimal("1.00"),
-                        date=date,
-                        officer=officer,
-                        notes=notes,
-                        group_key=group_key,
-                        origin=origin,
-                    )
-                    line.save()
+                    _create_unassigned_individual_line()
                     created_count += 1
         else:
             # COMMODITY: single line with full qty.
             # If no product exists yet, product=None is fine —
             # InventoryMovementLine.save() will lazy-create one for PURCHASE.
-            product = products[0] if products else None
-            InventoryMovementLine.objects.create(
-                operation=operation,
-                invoice_item=self,
-                product=product,
-                quantity=qty_to_move,
-                date=date,
-                officer=officer,
-                notes=notes,
-                group_key=group_key,
-                origin=origin,
-            )
+            _create_line(products[0] if products else None, qty_to_move)
             created_count = 1
 
         return created_count
@@ -1411,13 +1368,8 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
     )
     #: AUTO = written with the operation, MANUAL = a later action (deferred
     #: receipt, reversal, ...).
-    origin = models.CharField(
-        _("origin"),
-        max_length=8,
-        choices=Origin.choices,
-        blank=True,
-        editable=False,
-        help_text=_("AUTO when written with the operation, MANUAL for later actions."),
+    origin = origin_model_field(
+        help_text="AUTO when written with the operation, MANUAL for later actions."
     )
     officer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -2047,7 +1999,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
         ordering = ["-date", "-created_at"]
 
 
-class ProductCapitalValuation(ImmutableMixin, BaseModel):
+class ProductCapitalValuation(BatchNumberMixin, ImmutableMixin, BaseModel):
     """
     Value-only capital gain/loss entry linking a Product to a signed value for a
     Capital Gain/Loss operation.
@@ -2061,6 +2013,7 @@ class ProductCapitalValuation(ImmutableMixin, BaseModel):
     (``operation__reversed_by__isnull=True``).
     """
 
+    _batch_counter_kind = NumberCounter.Kind.CAPITAL_VALUATION_BATCH
     _immutable_fields = {
         "operation": {},
         "product": {},
@@ -2112,72 +2065,15 @@ class ProductCapitalValuation(ImmutableMixin, BaseModel):
     )
     #: Batch number within the operation: valuations created in one action
     #: share the number (1, 2, 3, ...).
-    batch_number = models.PositiveIntegerField(
-        _("batch number"),
-        blank=True,
-        editable=False,
-        help_text=_(
-            "Sequential batch number within the operation (1, 2, 3, ...). "
-            "Valuations created in one action share the number; one created "
-            "on its own is a batch of one."
-        ),
+    batch_number = batch_number_field(
+        help_text="Sequential batch number within the operation (1, 2, 3, ...). "
+        "Valuations created in one action share the number; one created "
+        "on its own is a batch of one.",
     )
     #: AUTO = written with the operation, MANUAL = a later action.
-    origin = models.CharField(
-        _("origin"),
-        max_length=8,
-        choices=Origin.choices,
-        blank=True,
-        editable=False,
-        help_text=_("AUTO when written with the operation, MANUAL for later actions."),
+    origin = origin_model_field(
+        help_text="AUTO when written with the operation, MANUAL for later actions."
     )
-
-    @classmethod
-    def _live_next_batch_number(cls, operation) -> int:
-        from django.db.models import Max
-
-        highest = cls.objects.filter(operation=operation).aggregate(
-            value=Max("batch_number")
-        )["value"]
-        return (highest or 0) + 1
-
-    @classmethod
-    def next_batch_number(cls, operation) -> int:
-        """Peek the next free batch number for *operation* (never consumes)."""
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        return counters.peek_number(
-            counters.operation_scope_ct(),
-            operation.pk,
-            0,
-            NumberCounter.Kind.CAPITAL_VALUATION_BATCH,
-            live_next=cls._live_next_batch_number(operation),
-        )
-
-    def _prepare_batch_number(self) -> None:
-        from apps.app_base import counters
-        from apps.app_base.models import NumberCounter
-
-        if self.operation_id is None:
-            return
-        if self.batch_number is None:
-            if self._state.adding:
-                self.batch_number = counters.allocate_number(
-                    counters.operation_scope_ct(),
-                    self.operation_id,
-                    0,
-                    NumberCounter.Kind.CAPITAL_VALUATION_BATCH,
-                    live_next=type(self)._live_next_batch_number(self.operation),
-                )
-        else:
-            counters.sync_number(
-                counters.operation_scope_ct(),
-                self.operation_id,
-                0,
-                NumberCounter.Kind.CAPITAL_VALUATION_BATCH,
-                self.batch_number,
-            )
 
     def full_clean(
         self, exclude=None, validate_unique=True, validate_constraints=True

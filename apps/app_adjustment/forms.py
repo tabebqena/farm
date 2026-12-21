@@ -10,6 +10,7 @@ from decimal import Decimal
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_base.form_fields import amount_field, date_field
 from apps.app_base.form_logging import LoggingFormMixin
 from apps.app_operation.models.operation_type import OperationType
 from .models import AdjustmentType
@@ -23,31 +24,13 @@ class AccountingAdjustmentForm(LoggingFormMixin, forms.Form):
         widget=forms.Select(attrs={"class": "form-select"}),
     )
 
-    amount = forms.DecimalField(
-        label=_("Amount"),
-        min_value=Decimal("0.01"),
-        decimal_places=4,
-        max_digits=22,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
-    )
-
+    amount = amount_field(_("Amount"), min_value=Decimal("0.01"), placeholder=True)
     reason = forms.CharField(
         label=_("Reason"),
         required=False,
         widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}),
     )
-
-    date = forms.DateField(
-        label=_("Date"),
-        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
-    )
+    date = date_field()
 
     def __init__(self, *args, operation_type=None, **kwargs):
         super().__init__(*args, **kwargs)

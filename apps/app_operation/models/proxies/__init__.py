@@ -49,6 +49,14 @@ PROXY_MAP: dict[str, type[Operation]] = {
     OperationType.STOCK_TRANSFER: StockTransferOperation,
 }
 
+def cast_operation(operation):
+    """Return *operation* re-typed to its proxy subclass in place."""
+    proxy_cls = PROXY_MAP.get(operation.operation_type)
+    if proxy_cls:
+        operation.__class__ = proxy_cls
+    return operation
+
+
 # Reverse lookup: slug → proxy class. A single proxy may register several slugs
 # (e.g. CorrectionOperation serves both "correction-credit" and "correction-debit").
 _URL_MAP: dict[str, type[Operation]] = {}

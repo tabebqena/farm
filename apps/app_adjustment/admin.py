@@ -42,6 +42,20 @@ class FinancialAdjustmentTypeFilter(admin.SimpleListFilter):
         return queryset
 
 
+def _audit_list_display(*prefix):
+    """Common admin list_display tail for signed adjustment audit rows."""
+    return (
+        *prefix,
+        "kind",
+        "previous_amount",
+        "new_amount",
+        "delta",
+        "is_active",
+        "date",
+        "officer",
+    )
+
+
 @admin.register(Adjustment)
 class AdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`Adjustment` with a user-facing financial-type filter."""
@@ -77,18 +91,7 @@ class InvoiceItemAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
 class ExpenseLineAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`ExpenseLineAdjustment`."""
 
-    list_display = (
-        "id",
-        "operation",
-        "expense_line",
-        "kind",
-        "previous_amount",
-        "new_amount",
-        "delta",
-        "is_active",
-        "date",
-        "officer",
-    )
+    list_display = _audit_list_display("id", "operation", "expense_line")
     list_filter = ("kind", "origin", "is_active", "date")
     search_fields = ("operation__description", "reason", "expense_line__description")
     raw_id_fields = ("operation", "expense_line", "officer")
@@ -99,17 +102,7 @@ class ExpenseLineAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
 class PriceAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
     """Admin for :class:`PriceAdjustment` (signed total-adjustment audit rows)."""
 
-    list_display = (
-        "id",
-        "operation",
-        "kind",
-        "previous_amount",
-        "new_amount",
-        "delta",
-        "is_active",
-        "date",
-        "officer",
-    )
+    list_display = _audit_list_display("id", "operation")
     list_filter = ("kind", "origin", "is_active", "date")
     search_fields = ("operation__description", "reason")
     raw_id_fields = ("operation", "officer")

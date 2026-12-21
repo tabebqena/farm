@@ -28,6 +28,7 @@ from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import ImmutableMixin
 from apps.app_base.models import BaseModel
 from apps.app_base.money import quantize_money
+from apps.app_base.uploads import ImageFileMixin
 
 User = get_user_model()
 
@@ -172,7 +173,7 @@ def normalize_notebook_uid(value: str | None) -> str:
     return raw
 
 
-class EntityFile(BaseModel):
+class EntityFile(ImageFileMixin, BaseModel):
     """A document or image attached to an entity (person or project).
 
     Each file carries its own date and title; images are displayed inline in
@@ -198,15 +199,6 @@ class EntityFile(BaseModel):
         null=True,
         blank=True,
     )
-
-    @property
-    def is_image(self) -> bool:
-        """Whether the file is an image browsers can render inline."""
-        from pathlib import Path
-
-        from apps.app_base.uploads import IMAGE_EXTENSIONS
-
-        return Path(self.file.name).suffix.lower() in IMAGE_EXTENSIONS
 
     def __str__(self):
         return f"{self.title} ({self.entity})"

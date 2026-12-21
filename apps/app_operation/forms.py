@@ -13,6 +13,11 @@ from django.forms import BaseModelFormSet, modelformset_factory
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from apps.app_base.form_fields import (
+    amount_field,
+    date_field,
+    optional_description_field,
+)
 from apps.app_base.form_logging import LoggingFormMixin
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
 from apps.app_entity.models.category import FinancialCategory
@@ -20,25 +25,91 @@ from apps.app_inventory.models import Product
 from apps.app_operation.models.expense_line import ExpenseLine
 
 
-class PurchaseWizardStep1Form(LoggingFormMixin, forms.Form):
-    """Form for purchase wizard step 1: basic info (date, vendor, description)."""
-
-    date = forms.DateField(
-        label=_("Date"),
-        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
-    )
-
-    vendor = forms.ModelChoiceField(
-        label=_("Vendor"),
+def _counterpart_field(label):
+    """Model choice field for a wizard's vendor/client counterpart."""
+    return forms.ModelChoiceField(
+        label=label,
         queryset=Entity.objects.none(),
         widget=forms.Select(attrs={"class": "form-select"}),
     )
 
-    description = forms.CharField(
+
+def _wizard_description_field():
+    """Optional description field shared by wizard step 1 forms."""
+    return forms.CharField(
         label=_("Description"),
         required=False,
         widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}),
     )
+
+
+def _item_line_fields():
+    """Description/quantity/unit-price fields shared by wizard item forms."""
+    return (
+        optional_description_field(),
+        amount_field(
+            _("Quantity"),
+            min_value=Decimal("0.01"),
+            max_digits=12,
+        ),
+        amount_field(
+            _("Unit Price"),
+            min_value=Decimal("0.0001"),
+            max_digits=17,
+        ),
+    )
+
+
+def _expense_description_field():
+    """Description input shared by the expense-line forms."""
+    return forms.CharField(
+        label=_("Description"),
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control form-control-sm",
+                "placeholder": _("What was this expense?"),
+                "autocomplete": "off",
+            }
+        ),
+    )
+
+
+def _expense_category_field():
+    """Searchable category selector shared by the expense-line forms."""
+    return forms.ModelChoiceField(
+        label=_("Category"),
+        queryset=FinancialCategory.objects.none(),
+        empty_label="— select —",
+        widget=forms.Select(
+            attrs={
+                "class": "form-select form-select-sm",
+                "autocomplete": "off",
+                # Enhanced by static/js/searchable-select.js into a type-to-filter
+                # dropdown; the native select stays the submitted value.
+                "data-searchable": "true",
+                "data-no-results": _("No matches"),
+                "data-required-message": _("Please select a category from the list."),
+            }
+        ),
+    )
+
+
+def _set_project_categories(form, project):
+    """Restrict *form*'s category choices to *project*'s active links."""
+    if project is not None:
+        form.fields["category"].queryset = FinancialCategory.objects.filter(
+            entities_relations__entity=project,
+            entities_relations__is_active=True,
+        ).order_by("name")
+
+
+class PurchaseWizardStep1Form(LoggingFormMixin, forms.Form):
+    """Form for purchase wizard step 1: basic info (date, vendor, description)."""
+
+    date = date_field()
+    vendor = _counterpart_field(_("Vendor"))
+    description = _wizard_description_field()
 
     def __init__(self, *args, project=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -58,42 +129,24 @@ class PurchaseWizardStep1Form(LoggingFormMixin, forms.Form):
             ).exclude(is_internal=True)
 
 
-class PurchaseWizardStep2Form(LoggingFormMixin, forms.Form):
-    """Form for purchase wizard step 2: declared invoice total."""
+class _WizardStep2Form(LoggingFormMixin, forms.Form):
+    """Shared declared-total field for purchase/sale wizard step 2."""
 
-    total_amount = forms.DecimalField(
-        label=_("Total Invoice Amount"),
+    total_amount = amount_field(
+        _("Total Invoice Amount"),
         min_value=Decimal("0.01"),
-        decimal_places=4,
-        max_digits=22,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
+        placeholder=True,
     )
 
 
-class PurchaseWizardStep3Form(LoggingFormMixin, forms.Form):
-    """Form for purchase wizard step 3: optional initial payment."""
+class _WizardStep3Form(LoggingFormMixin, forms.Form):
+    """Shared optional-payment field for purchase/sale wizard step 3."""
 
-    amount_paid = forms.DecimalField(
-        label=_("Payment Amount"),
+    amount_paid = amount_field(
+        _("Payment Amount"),
         min_value=Decimal("0"),
-        decimal_places=4,
-        max_digits=22,
         required=False,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
+        placeholder=True,
     )
 
     def clean_amount_paid(self):
@@ -101,47 +154,19 @@ class PurchaseWizardStep3Form(LoggingFormMixin, forms.Form):
         return value if value is not None else Decimal("0")
 
 
+class PurchaseWizardStep2Form(_WizardStep2Form):
+    """Form for purchase wizard step 2: declared invoice total."""
+
+
+class PurchaseWizardStep3Form(_WizardStep3Form):
+    """Form for purchase wizard step 3: optional initial payment."""
+
+
 class PurchaseItemForm(LoggingFormMixin, forms.Form):
     """Form for adding or editing a single invoice item in the purchase invoice view."""
 
     product_template_id = forms.IntegerField(widget=forms.HiddenInput)
-
-    description = forms.CharField(
-        label=_("Description"),
-        required=False,
-        widget=forms.TextInput(
-            attrs={"class": "form-control", "placeholder": _("Optional")}
-        ),
-    )
-
-    quantity = forms.DecimalField(
-        label=_("Quantity"),
-        min_value=Decimal("0.01"),
-        decimal_places=4,
-        max_digits=12,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "inputmode": "decimal",
-            }
-        ),
-    )
-
-    unit_price = forms.DecimalField(
-        label=_("Unit Price"),
-        min_value=Decimal("0.0001"),
-        decimal_places=4,
-        max_digits=17,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "inputmode": "decimal",
-            }
-        ),
-    )
-
+    description, quantity, unit_price = _item_line_fields()
     unique_id = forms.CharField(
         label=_("Tag / ID"),
         required=False,
@@ -149,22 +174,13 @@ class PurchaseItemForm(LoggingFormMixin, forms.Form):
             attrs={"class": "form-control", "placeholder": _("Tag / ID")}
         ),
     )
-
-    received_qty = forms.DecimalField(
-        label=_("Received Qty"),
+    received_qty = amount_field(
+        _("Received Qty"),
         min_value=Decimal("0"),
-        decimal_places=4,
         max_digits=12,
         required=False,
-        initial=Decimal("0"),
         help_text=_("Quantity physically received (0 = none yet)"),
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "inputmode": "decimal",
-            }
-        ),
+        initial=Decimal("0"),
     )
 
     def __init__(self, *args, template=None, **kwargs):
@@ -202,22 +218,9 @@ class PurchaseItemForm(LoggingFormMixin, forms.Form):
 class SaleWizardStep1Form(LoggingFormMixin, forms.Form):
     """Form for sale wizard step 1: basic info (date, client, description)."""
 
-    date = forms.DateField(
-        label=_("Date"),
-        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
-    )
-
-    client = forms.ModelChoiceField(
-        label=_("Client"),
-        queryset=Entity.objects.none(),
-        widget=forms.Select(attrs={"class": "form-select"}),
-    )
-
-    description = forms.CharField(
-        label=_("Description"),
-        required=False,
-        widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}),
-    )
+    date = date_field()
+    client = _counterpart_field(_("Client"))
+    description = _wizard_description_field()
 
     def __init__(self, *args, project=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -230,47 +233,12 @@ class SaleWizardStep1Form(LoggingFormMixin, forms.Form):
             self.fields["client"].queryset = Entity.objects.filter(pk__in=client_ids)
 
 
-class SaleWizardStep2Form(LoggingFormMixin, forms.Form):
+class SaleWizardStep2Form(_WizardStep2Form):
     """Form for sale wizard step 2: declared invoice total."""
 
-    total_amount = forms.DecimalField(
-        label=_("Total Invoice Amount"),
-        min_value=Decimal("0.01"),
-        decimal_places=4,
-        max_digits=22,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
-    )
 
-
-class SaleWizardStep3Form(LoggingFormMixin, forms.Form):
+class SaleWizardStep3Form(_WizardStep3Form):
     """Form for sale wizard step 3: optional initial payment."""
-
-    amount_paid = forms.DecimalField(
-        label=_("Payment Amount"),
-        min_value=Decimal("0"),
-        decimal_places=4,
-        max_digits=22,
-        required=False,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
-    )
-
-    def clean_amount_paid(self):
-        value = self.cleaned_data.get("amount_paid")
-        return value if value is not None else Decimal("0")
 
 
 class SaleItemForm(LoggingFormMixin, forms.Form):
@@ -279,42 +247,7 @@ class SaleItemForm(LoggingFormMixin, forms.Form):
     reduces its presence / marks it SOLD); no new product is minted."""
 
     product_id = forms.IntegerField(widget=forms.HiddenInput)
-
-    description = forms.CharField(
-        label=_("Description"),
-        required=False,
-        widget=forms.TextInput(
-            attrs={"class": "form-control", "placeholder": _("Optional")}
-        ),
-    )
-
-    quantity = forms.DecimalField(
-        label=_("Quantity"),
-        min_value=Decimal("0.01"),
-        decimal_places=4,
-        max_digits=12,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "inputmode": "decimal",
-            }
-        ),
-    )
-
-    unit_price = forms.DecimalField(
-        label=_("Unit Price"),
-        min_value=Decimal("0.0001"),
-        decimal_places=4,
-        max_digits=17,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "inputmode": "decimal",
-            }
-        ),
-    )
+    description, quantity, unit_price = _item_line_fields()
 
     def __init__(self, *args, product=None, entity=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -393,26 +326,12 @@ class SaleItemForm(LoggingFormMixin, forms.Form):
 class PaymentForm(LoggingFormMixin, forms.Form):
     """Form for recording a payment transaction on an operation."""
 
-    date = forms.DateField(
-        label=_("Date"),
-        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
-    )
-
-    amount = forms.DecimalField(
-        label=_("Payment Amount"),
+    date = date_field()
+    amount = amount_field(
+        _("Payment Amount"),
         min_value=Decimal("0.01"),
-        decimal_places=4,
-        max_digits=22,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
+        placeholder=True,
     )
-
     note = forms.CharField(
         label=_("Note"),
         required=False,
@@ -472,53 +391,17 @@ class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
     the project's linked active categories.
     """
 
-    description = forms.CharField(
-        label=_("Description"),
-        max_length=200,
-        widget=forms.TextInput(
-            attrs={
-                "class": "form-control form-control-sm",
-                "placeholder": _("What was this expense?"),
-                "autocomplete": "off",
-            }
-        ),
-    )
-
-    category = forms.ModelChoiceField(
-        label=_("Category"),
-        queryset=FinancialCategory.objects.none(),
-        empty_label="— select —",
-        widget=forms.Select(
-            attrs={
-                "class": "form-select form-select-sm",
-                "autocomplete": "off",
-                # Enhanced by static/js/searchable-select.js into a type-to-filter
-                # dropdown; the native select stays the submitted value.
-                "data-searchable": "true",
-                "data-no-results": _("No matches"),
-                "data-required-message": _("Please select a category from the list."),
-            }
-        ),
-    )
-
-    amount = forms.DecimalField(
-        label=_("Amount"),
+    description = _expense_description_field()
+    category = _expense_category_field()
+    amount = amount_field(
+        _("Amount"),
         # Positivity is enforced by the model's AmountCleanMixin — the form
         # passes the raw decimal through so a zero/negative value surfaces as
         # a model validation error (not a form-level min_value rejection).
-        decimal_places=4,
-        max_digits=22,
-        widget=forms.NumberInput(
-            attrs={
-                "class": (
-                    "form-control form-control-sm amount-input "
-                    "line-amount-input flex-grow-1"
-                ),
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
+        min_value=None,
+        small=True,
+        extra_classes="line-amount-input flex-grow-1",
+        placeholder=True,
     )
 
     class Meta:
@@ -527,11 +410,7 @@ class ExpenseLineForm(LoggingFormMixin, forms.ModelForm):
 
     def __init__(self, *args, project=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if project is not None:
-            self.fields["category"].queryset = FinancialCategory.objects.filter(
-                entities_relations__entity=project,
-                entities_relations__is_active=True,
-            ).order_by("name")
+        _set_project_categories(self, project)
 
 
 class BaseExpenseLineFormSet(BaseModelFormSet):
@@ -578,10 +457,7 @@ ExpenseLineFormSet = modelformset_factory(
 class _ExpenseLineMetaForm(LoggingFormMixin, forms.Form):
     """Shared date/reason fields for the expense-line change forms."""
 
-    date = forms.DateField(
-        label=_("Date"),
-        widget=forms.DateInput(attrs={"type": "date", "class": "form-control"}),
-    )
+    date = date_field()
     reason = forms.CharField(
         label=_("Reason"),
         required=False,
@@ -603,69 +479,28 @@ class _ExpenseLineMetaForm(LoggingFormMixin, forms.Form):
 class ExpenseLineAddForm(_ExpenseLineMetaForm):
     """Add a new line to an existing expense."""
 
-    description = forms.CharField(
-        label=_("Description"),
-        max_length=200,
-        widget=forms.TextInput(
-            attrs={
-                "class": "form-control form-control-sm",
-                "placeholder": _("What was this expense?"),
-                "autocomplete": "off",
-            }
-        ),
-    )
-    category = forms.ModelChoiceField(
-        label=_("Category"),
-        queryset=FinancialCategory.objects.none(),
-        empty_label="— select —",
-        widget=forms.Select(
-            attrs={
-                "class": "form-select form-select-sm",
-                "autocomplete": "off",
-                "data-searchable": "true",
-                "data-no-results": _("No matches"),
-                "data-required-message": _("Please select a category from the list."),
-            }
-        ),
-    )
-    amount = forms.DecimalField(
-        label=_("Amount"),
-        decimal_places=4,
-        max_digits=22,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control form-control-sm amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
+    description = _expense_description_field()
+    category = _expense_category_field()
+    amount = amount_field(
+        _("Amount"),
+        min_value=None,
+        small=True,
+        placeholder=True,
     )
 
     def __init__(self, *args, project=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if project is not None:
-            self.fields["category"].queryset = FinancialCategory.objects.filter(
-                entities_relations__entity=project,
-                entities_relations__is_active=True,
-            ).order_by("name")
+        _set_project_categories(self, project)
 
 
 class ExpenseLineEditAmountForm(_ExpenseLineMetaForm):
     """Change the effective amount of an existing expense line."""
 
-    amount = forms.DecimalField(
-        label=_("New amount"),
-        decimal_places=4,
-        max_digits=22,
-        widget=forms.NumberInput(
-            attrs={
-                "class": "form-control form-control-sm amount-input",
-                "step": "0.0001",
-                "placeholder": "0.00",
-                "inputmode": "decimal",
-            }
-        ),
+    amount = amount_field(
+        _("New amount"),
+        min_value=None,
+        small=True,
+        placeholder=True,
     )
 
 

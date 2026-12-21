@@ -15,6 +15,33 @@ from apps.app_base.logging_utils import logger
 from apps.app_entity.models import Entity, EntityType, normalize_notebook_uid
 
 
+def _locked_through_field():
+    """Shared books-lock date field used by person and project forms."""
+    return forms.DateField(
+        required=False,
+        label=_("Books locked through"),
+        help_text=_(
+            "Staff only: entries dated on or before this day are locked. "
+            "Can only move forward."
+        ),
+        widget=forms.DateInput(
+            format="%Y-%m-%d",
+            attrs={"type": "date", "class": "form-control"},
+        ),
+    )
+
+
+def _notebook_uid_widget():
+    """Shared notebook UID text input widget."""
+    return forms.TextInput(
+        attrs={
+            "class": "form-control",
+            "placeholder": _("NotebookLM notebook UID"),
+            "autocomplete": "off",
+        }
+    )
+
+
 class _NotebookUidFormMixin:
     """Normalize the NotebookLM notebook id entered on entity edit forms."""
 
@@ -26,7 +53,35 @@ class _NotebookUidFormMixin:
             raise forms.ValidationError(exc) from exc
 
 
-class PersonForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
+class _LockedThroughFormMixin:
+    """Shared books-lock validation for person and project forms."""
+
+    def _pop_locked_through_unless_staff(self, user):
+        if self.instance.pk and user is not None and getattr(user, "is_staff", False):
+            return
+        self.fields.pop("locked_through", None)
+
+    def clean_locked_through(self):
+        value = self.cleaned_data.get("locked_through")
+        if value is not None and value > date.today():
+            raise forms.ValidationError(_("Locked-through date cannot be in the future."))
+        current = getattr(self.instance, "locked_through", None)
+        if value is not None and current is not None and value < current:
+            raise forms.ValidationError(
+                _("The lock date can only move forward (currently %(current)s).")
+                % {"current": current}
+            )
+        if value is None and current is not None:
+            raise forms.ValidationError(
+                _("The lock date can only move forward (currently %(current)s).")
+                % {"current": current}
+            )
+        return value
+
+
+class PersonForm(
+    _NotebookUidFormMixin, _LockedThroughFormMixin, LoggingFormMixin, forms.ModelForm
+):
     """Form for editing a Person entity."""
 
     start_date = forms.DateField(
@@ -40,18 +95,7 @@ class PersonForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
         ),
     )
 
-    locked_through = forms.DateField(
-        required=False,
-        label=_("Books locked through"),
-        help_text=_(
-            "Staff only: entries dated on or before this day are locked. "
-            "Can only move forward."
-        ),
-        widget=forms.DateInput(
-            format="%Y-%m-%d",
-            attrs={"type": "date", "class": "form-control"},
-        ),
-    )
+    locked_through = _locked_through_field()
 
     class Meta:
         model = Entity
@@ -78,13 +122,7 @@ class PersonForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
                     "placeholder": _("Personal notes"),
                 }
             ),
-            "notebook_uid": forms.TextInput(
-                attrs={
-                    "class": "form-control",
-                    "placeholder": _("NotebookLM notebook UID"),
-                    "autocomplete": "off",
-                }
-            ),
+            "notebook_uid": _notebook_uid_widget(),
             "is_worker": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "is_vendor": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "is_client": forms.CheckboxInput(attrs={"class": "form-check-input"}),
@@ -108,10 +146,7 @@ class PersonForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["name"].required = True
         self.instance.entity_type = EntityType.PERSON
-        if self.instance.pk and user is not None and getattr(user, "is_staff", False):
-            pass  # staff may set the books lock on existing entities
-        else:
-            self.fields.pop("locked_through", None)
+        self._pop_locked_through_unless_staff(user)
 
         if "start_date" in self.fields:
             self.fields["start_date"].widget.attrs["max"] = date.today().isoformat()
@@ -123,23 +158,6 @@ class PersonForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
         if value is not None and value > date.today():
             raise forms.ValidationError(_("Start date cannot be in the future."))
         return value or date.today()
-
-    def clean_locked_through(self):
-        value = self.cleaned_data.get("locked_through")
-        if value is not None and value > date.today():
-            raise forms.ValidationError(_("Locked-through date cannot be in the future."))
-        current = getattr(self.instance, "locked_through", None)
-        if value is not None and current is not None and value < current:
-            raise forms.ValidationError(
-                _("The lock date can only move forward (currently %(current)s).")
-                % {"current": current}
-            )
-        if value is None and current is not None:
-            raise forms.ValidationError(
-                _("The lock date can only move forward (currently %(current)s).")
-                % {"current": current}
-            )
-        return value
 
     def clean_name(self):
         name = self.cleaned_data.get("name")
@@ -165,21 +183,12 @@ class PersonForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
         return name
 
 
-class ProjectForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
+class ProjectForm(
+    _NotebookUidFormMixin, _LockedThroughFormMixin, LoggingFormMixin, forms.ModelForm
+):
     """Form for editing a Project entity."""
 
-    locked_through = forms.DateField(
-        required=False,
-        label=_("Books locked through"),
-        help_text=_(
-            "Staff only: entries dated on or before this day are locked. "
-            "Can only move forward."
-        ),
-        widget=forms.DateInput(
-            format="%Y-%m-%d",
-            attrs={"type": "date", "class": "form-control"},
-        ),
-    )
+    locked_through = _locked_through_field()
 
     class Meta:
         model = Entity
@@ -204,13 +213,7 @@ class ProjectForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
                     "placeholder": _("Project scope and goals"),
                 }
             ),
-            "notebook_uid": forms.TextInput(
-                attrs={
-                    "class": "form-control",
-                    "placeholder": _("NotebookLM notebook UID"),
-                    "autocomplete": "off",
-                }
-            ),
+            "notebook_uid": _notebook_uid_widget(),
             "is_client": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "is_vendor": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "is_internal": forms.CheckboxInput(attrs={"class": "form-check-input"}),
@@ -229,27 +232,7 @@ class ProjectForm(_NotebookUidFormMixin, LoggingFormMixin, forms.ModelForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["name"].required = True
-        if self.instance.pk and user is not None and getattr(user, "is_staff", False):
-            pass  # staff may set the books lock on existing entities
-        else:
-            self.fields.pop("locked_through", None)
-
-    def clean_locked_through(self):
-        value = self.cleaned_data.get("locked_through")
-        if value is not None and value > date.today():
-            raise forms.ValidationError(_("Locked-through date cannot be in the future."))
-        current = getattr(self.instance, "locked_through", None)
-        if value is not None and current is not None and value < current:
-            raise forms.ValidationError(
-                _("The lock date can only move forward (currently %(current)s).")
-                % {"current": current}
-            )
-        if value is None and current is not None:
-            raise forms.ValidationError(
-                _("The lock date can only move forward (currently %(current)s).")
-                % {"current": current}
-            )
-        return value
+        self._pop_locked_through_unless_staff(user)
 
     def clean_name(self):
         name = self.cleaned_data.get("name")
