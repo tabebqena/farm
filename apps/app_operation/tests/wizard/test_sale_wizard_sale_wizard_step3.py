@@ -10,31 +10,12 @@ from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderR
 from apps.app_inventory.models import ProductTemplate
 from apps.app_inventory.tests.general import make_user, make_product_template
 from apps.app_operation.models.proxies import SaleOperation
-
-
-def _make_officer(username="officer"):
-    """Create a staff user."""
-    return make_user(username=username, is_staff=True)
-
-
-def _make_project(name="Test Project"):
-    """Create a project entity."""
-    return Entity.create(EntityType.PROJECT, name=name)
-
-
-def _make_client(name="Test Client"):
-    """Create a person entity configured as a client."""
-    return Entity.create(EntityType.PERSON, name=name, is_client=True, active=True)
-
-
-def _link_client_to_project(project, client):
-    """Create client stakeholder relationship."""
-    return Stakeholder.objects.create(
-        parent=project,
-        target=client,
-        role=StakeholderRole.CLIENT,
-        active=True,
-    )
+from apps.app_operation.tests.helpers import (
+    _link_client_to_project,
+    _make_client,
+    _make_officer,
+    _make_project,
+)
 
 
 class SaleWizardStep3Test(TestCase):

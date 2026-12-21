@@ -13,6 +13,12 @@ from apps.app_operation.models.proxies import (
 )
 from apps.app_operation.tests.base import assert_tx_types
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_operation.tests.helpers import (
+    _make_officer,
+    _make_project_entity,
+    _seed_balance,
+)
+
 
 User = get_user_model()
 
@@ -20,30 +26,6 @@ User = get_user_model()
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def _make_officer():
-    return User.objects.create_user(
-        username="officer", password="testpass", is_staff=True
-    )
-
-
-def _make_project_entity(name="Test Project"):
-    return Entity.create(EntityType.PROJECT, name=name)
-
-
-def _seed_balance(system_entity, project_entity, officer_user, amount):
-    """Give a project fund some balance via a CapitalGain."""
-    op = CapitalValuationOperation(
-        source=system_entity,
-        destination=project_entity,
-        amount=amount,
-        operation_type=OperationType.CAPITAL_GAIN,
-        date=date.today(),
-        description="Seed balance",
-        officer=officer_user,
-    )
-    op.save()
 
 
 # ===========================================================================

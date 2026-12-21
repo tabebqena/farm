@@ -15,6 +15,29 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Consolidated shared test fixtures (2.25.5)
+
+### Changed
+- **Operation test helpers** (`apps/app_operation/tests/helpers.py`): centralized
+  repeated fixtures (`make_officer`, project/client/vendor builders, stakeholder
+  links, fund seeding, purchase/sale/expense operation builders, wizard client
+  helpers) and migrated the operation test modules to import them instead of
+  redeclaring identical helper functions.
+- **Adjustment test helpers** (`apps/app_adjustment/tests/adjustment_helpers.py`):
+  centralized the shared adjustment fixtures and a canonical
+  `AdjustmentTestBase` world; the six adjustment test modules now share these
+  fixtures/setup instead of copy-pasting ~150-line preambles.
+- **Inventory stock test helpers** (`apps/app_inventory/tests/helpers.py`):
+  shared `make_moved_product()` and `transfer_stock()` builders used by stock,
+  consumption, death, transfer and inventory-view tests.
+- **Common test worlds** in operation tests: sale, expense and purchase test
+  suites use shared setup helpers (`setup_sale_world`, `setup_expense_world`,
+  `setup_purchase_world`) instead of repeated per-file setup blocks.
+- Left smaller local/assertion-level duplication in place intentionally to keep
+  tests explicit and readable.
+
+---
+
 ## 2026-12-21 — Deduplicated shared form, model and view helpers (2.25.4)
 
 ### Changed

@@ -9,6 +9,17 @@ from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderR
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import CapitalValuationOperation, PurchaseOperation
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_operation.tests.helpers import (
+    _inject_project,
+    _make_officer,
+    _make_person_entity,
+    _make_project_entity,
+    _make_purchase_op,
+    _make_vendor_entity,
+    _make_vendor_stakeholder,
+    setup_purchase_world,
+)
+
 
 User = get_user_model()
 
@@ -16,49 +27,6 @@ User = get_user_model()
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(
-        username=username, password="testpass", is_staff=True
-    )
-
-
-def _make_person_entity(name):
-    return Entity.create(EntityType.PERSON, name=name)
-    return person.entity
-
-
-def _make_project_entity(name):
-    return Entity.create(EntityType.PROJECT, name=name)
-
-
-def _make_vendor_entity(name):
-    return Entity.create(EntityType.PERSON, name=name, is_vendor=True)
-
-
-def _inject_project(system_entity, dest_entity, amount, officer_user):
-    """Seed a Project entity's fund via CapitalGain."""
-    CapitalValuationOperation(
-        source=system_entity,
-        destination=dest_entity,
-        amount=amount,
-        operation_type=OperationType.CAPITAL_GAIN,
-        date=date.today(),
-        description="Seed project balance",
-        officer=officer_user,
-    ).save()
-
-
-def _make_vendor_stakeholder(project_entity, vendor_entity, active=True):
-    sh = Stakeholder(
-        parent=project_entity,
-        target=vendor_entity,
-        role=StakeholderRole.VENDOR,
-        active=active,
-    )
-    sh.save()
-    return sh
 
 
 # ---------------------------------------------------------------------------
@@ -76,30 +44,10 @@ class PurchasePaymentTest(TestCase):
     """
 
     def setUp(self):
-        self.system_entity = Entity.create(EntityType.SYSTEM)
-        self.officer_user = _make_officer()
-
-        self.project_entity = _make_project_entity("Farm Project")
-        _inject_project(
-            self.system_entity,
-            self.project_entity,
-            Decimal("5000.00"),
-            self.officer_user,
+        setup_purchase_world(self)
+        self.op = _make_purchase_op(
+            self.project_entity, self.vendor_entity, self.officer_user
         )
-
-        self.vendor_entity = _make_vendor_entity("Agri Supplies Ltd")
-        _make_vendor_stakeholder(self.project_entity, self.vendor_entity)
-
-        self.op = PurchaseOperation(
-            source=self.project_entity,
-            destination=self.vendor_entity,
-            amount=Decimal("1000.00"),
-            operation_type=OperationType.PURCHASE,
-            date=date.today(),
-            description="Test purchase",
-            officer=self.officer_user,
-        )
-        self.op.save()
 
     def _pay(self, amount):
         self.op.create_payment_transaction(

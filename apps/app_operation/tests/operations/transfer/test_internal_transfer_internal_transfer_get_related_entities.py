@@ -12,31 +12,14 @@ from apps.app_operation.models.proxies import (
     InternalTransferOperation,
 )
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_operation.tests.helpers import (
+    _inject,
+    _make_internal_person,
+    _make_officer,
+)
+
 
 User = get_user_model()
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(
-        username=username, password="testpass", is_staff=True
-    )
-
-
-def _make_internal_person(name):
-    person = Entity.create(EntityType.PERSON, name=name, is_internal=True)
-    return person
-
-
-def _inject(world_entity, dest_entity, amount, officer):
-    CashInjectionOperation(
-        source=world_entity,
-        destination=dest_entity,
-        amount=amount,
-        operation_type=OperationType.CASH_INJECTION,
-        date=date.today(),
-        description="Seed balance",
-        officer=officer,
-    ).save()
 
 
 class InternalTransferGetRelatedEntitiesTest(TestCase):

@@ -17,6 +17,8 @@ from apps.app_inventory.tests.general import (
     make_invoice_item,
     make_user,
 )
+from apps.app_inventory.tests.helpers import make_moved_product
+
 from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import StockTransferOperation
@@ -76,31 +78,15 @@ class StockTransferCreateFormTestBase(TestCase):
         )
 
     def _make_moved_product(self, entity, template, qty, price):
-        purchase = Operation.objects.create(
-            source=entity,
-            destination=self.vendor,
+        return make_moved_product(
+            project=entity,
+            template=template,
             officer=self.officer,
-            operation_type=OperationType.PURCHASE,
-            amount=(qty * price).quantize(Decimal("0.01")),
-            date=date.today(),
+            vendor=self.vendor,
+            qty=qty,
+            price=price,
+            plain_operation=True,
         )
-        item = make_invoice_item(purchase, template, qty, price)
-        product = Product.objects.create(
-            product_template=template,
-            entity=entity,
-            unit_price=price,
-            quantity=int(qty),
-        )
-        product.invoice_items.add(item)
-        InventoryMovementLine.objects.create(
-            operation=purchase,
-            invoice_item=item,
-            product=product,
-            quantity=qty,
-            date=date.today(),
-            officer=self.officer,
-        )
-        return product
 
     def _create_url(self):
         return reverse(

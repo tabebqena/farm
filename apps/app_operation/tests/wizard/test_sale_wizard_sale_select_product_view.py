@@ -30,11 +30,9 @@ from apps.app_inventory.tests.general import (
 )
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import PurchaseOperation
-
-
-def _make_project(name="Test Project"):
-    """Create a project entity."""
-    return Entity.create(EntityType.PROJECT, name=name)
+from apps.app_operation.tests.helpers import (
+    _make_project,
+)
 
 
 class SaleSelectProductViewTest(TestCase):

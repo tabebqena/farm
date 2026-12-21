@@ -15,18 +15,13 @@ from apps.app_operation.models.proxies import (
 from apps.app_operation.tests.base import assert_tx_types
 from apps.app_transaction.transaction_type import TransactionType
 from apps.app_base.dates import as_business_date
+from apps.app_operation.tests.helpers import (
+    _make_officer,
+    _make_project,
+)
+
 
 User = get_user_model()
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(
-        username=username, password="testpass", is_staff=True
-    )
-
-
-def _make_project(name="Test Project"):
-    return Entity.create(EntityType.PROJECT, name=name)
 
 
 class ProjectRefundCreateTest(TestCase):

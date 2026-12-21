@@ -13,6 +13,16 @@ from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import CorrectionOperation, PurchaseOperation
 from apps.app_operation.tests.base import assert_tx_types
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_operation.tests.helpers import (
+    _make_officer,
+    _make_person_entity,
+    _make_project_entity,
+    _make_vendor_entity,
+    _make_vendor_stakeholder,
+    inject_project_cash as _inject_project,
+    setup_purchase_world,
+)
+
 
 User = get_user_model()
 
@@ -20,53 +30,6 @@ User = get_user_model()
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(
-        username=username, password="testpass", is_staff=True
-    )
-
-
-def _make_person_entity(name):
-    return Entity.create(EntityType.PERSON, name=name)
-    return person.entity
-
-
-def _make_project_entity(name):
-    return Entity.create(EntityType.PROJECT, name=name)
-
-
-def _make_vendor_entity(name):
-    return Entity.create(EntityType.PERSON, name=name, is_vendor=True)
-
-
-def _inject_project(system_entity, dest_entity, amount, officer_user):
-    """Seed a Project entity's fund with real cash via a CorrectionCredit.
-
-    A CapitalGain is non-cash (its *_PAYMENT is excluded from payment_types()),
-    so it cannot fund the project's spendable balance.
-    """
-    CorrectionOperation(
-        source=system_entity,
-        destination=dest_entity,
-        amount=amount,
-        operation_type=OperationType.CORRECTION_CREDIT,
-        date=date.today(),
-        description="Seed project balance",
-        officer=officer_user,
-    ).save()
-
-
-def _make_vendor_stakeholder(project_entity, vendor_entity, active=True):
-    sh = Stakeholder(
-        parent=project_entity,
-        target=vendor_entity,
-        role=StakeholderRole.VENDOR,
-        active=active,
-    )
-    sh.save()
-    return sh
 
 
 # ---------------------------------------------------------------------------
@@ -85,19 +48,7 @@ class PurchaseCreateTest(TestCase):
     """
 
     def setUp(self):
-        self.system_entity = Entity.create(EntityType.SYSTEM)
-        self.officer_user = _make_officer()
-
-        self.project_entity = _make_project_entity("Test Farm Project")
-        _inject_project(
-            self.system_entity,
-            self.project_entity,
-            Decimal("5000.00"),
-            self.officer_user,
-        )
-
-        self.vendor_entity = _make_vendor_entity("Agri Supplies Ltd")
-        _make_vendor_stakeholder(self.project_entity, self.vendor_entity)
+        setup_purchase_world(self, project_name="Test Farm Project", cash=True)
 
     def _make_op(self, **kwargs):
         defaults = dict(

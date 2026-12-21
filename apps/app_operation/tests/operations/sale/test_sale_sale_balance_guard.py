@@ -13,6 +13,18 @@ from apps.app_operation.models.proxies import (
     CashInjectionOperation,
 )
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_operation.tests.helpers import (
+    _inject_project,
+    _make_client_entity,
+    _make_client_stakeholder,
+    _make_officer,
+    _make_person_entity,
+    _make_project_entity,
+    _seed_client_fund,
+    make_sale_op,
+    setup_sale_world,
+)
+
 
 User = get_user_model()
 
@@ -20,62 +32,6 @@ User = get_user_model()
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(
-        username=username, password="testpass", is_staff=True
-    )
-
-
-def _make_person_entity(name):
-    return Entity.create(EntityType.PERSON, name=name)
-    return person.entity
-
-
-def _make_project_entity(name):
-    return Entity.create(EntityType.PROJECT, name=name)
-
-
-def _make_client_entity(name):
-    return Entity.create(EntityType.PERSON, name=name, is_client=True)
-
-
-def _inject_project(system_entity, dest_entity, amount, officer):
-    """Seed a Project entity's fund via CapitalGain."""
-    CapitalValuationOperation(
-        source=system_entity,
-        destination=dest_entity,
-        amount=amount,
-        operation_type=OperationType.CAPITAL_GAIN,
-        date=date.today(),
-        description="Seed project balance",
-        officer=officer,
-    ).save()
-
-
-def _seed_client_fund(world_entity, client_entity, amount, officer):
-    """Seed a Client entity's fund via CapitalGain so collections can deduct from it."""
-    CashInjectionOperation(
-        source=world_entity,
-        destination=client_entity,
-        amount=amount,
-        operation_type=OperationType.CASH_INJECTION,
-        date=date.today(),
-        description="Seed client balance",
-        officer=officer,
-    ).save()
-
-
-def _make_client_stakeholder(project_entity, client_entity, active=True):
-    sh = Stakeholder(
-        parent=project_entity,
-        target=client_entity,
-        role=StakeholderRole.CLIENT,
-        active=active,
-    )
-    sh.save()
-    return sh
 
 
 # ---------------------------------------------------------------------------
@@ -93,35 +49,12 @@ class SaleBalanceGuardTest(TestCase):
     """
 
     def setUp(self):
-        self.system_entity = Entity.create(EntityType.SYSTEM)
-        self.world_entity = Entity.create(EntityType.WORLD)
-
-        self.officer = _make_officer()
-
-        self.project_entity = _make_project_entity("Farm Project")
-
-        self.client_entity = _make_client_entity("Low-Balance Client")
-        # Seed only 200 — less than the collection amount we will attempt (600),
-        # but the sale itself is for 1000 so the over-collection guard would
-        # allow 600.  Only check_balance_on_payment can reject it.
-        _seed_client_fund(
-            self.world_entity,
-            self.client_entity,
-            Decimal("200.00"),
-            self.officer,
+        setup_sale_world(
+            self,
+            client_name="Low-Balance Client",
+            client_fund=Decimal("200.00"),
         )
-        _make_client_stakeholder(self.project_entity, self.client_entity)
-
-        self.op = SaleOperation(
-            source=self.client_entity,
-            destination=self.project_entity,
-            amount=Decimal("1000.00"),
-            operation_type=OperationType.SALE,
-            date=date.today(),
-            description="Test sale",
-            officer=self.officer,
-        )
-        self.op.save()
+        self.op = make_sale_op(self.client_entity, self.project_entity, self.officer)
 
     def test_check_balance_on_payment_is_enabled(self):
         """Balance is checked before each collection transaction is created."""

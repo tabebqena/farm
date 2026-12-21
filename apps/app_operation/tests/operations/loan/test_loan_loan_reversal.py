@@ -13,36 +13,15 @@ from apps.app_operation.tests.base import (
     snapshot_derived_state,
 )
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_operation.tests.helpers import (
+    _inject,
+    _make_officer,
+    _make_person_entity,
+    _make_project_entity,
+)
+
 
 User = get_user_model()
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(
-        username=username, password="testpass", is_staff=True
-    )
-
-
-def _make_person_entity(name):
-    person = Entity.create(EntityType.PERSON, name=name)
-    return person
-
-
-def _make_project_entity(name):
-    return Entity.create(EntityType.PROJECT, name=name)
-
-
-def _inject(world_entity, dest_entity, amount, officer_user):
-    """Seed a Person entity's fund via CashInjection."""
-    CashInjectionOperation(
-        source=world_entity,
-        destination=dest_entity,
-        amount=amount,
-        operation_type=OperationType.CASH_INJECTION,
-        date=date.today(),
-        description="Seed balance",
-        officer=officer_user,
-    ).save()
 
 
 class LoanReversalTest(TestCase):

@@ -26,6 +26,7 @@ from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import StockTransferOperation
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_inventory.tests.helpers import make_moved_product
 
 
 def make_internal_project(name):
@@ -64,33 +65,15 @@ class StockTransferCreateTest(TestCase):
     ):
         entity = entity or self.source
         template = template or self.feed_template
-        # Plain operation container: no proxy, so no issuance transaction. The
-        # fixture only needs a valid PURCHASE-type parent for the movement.
-        purchase = Operation.objects.create(
-            source=entity,
-            destination=self.vendor,
+        return make_moved_product(
+            project=entity,
+            template=template,
             officer=self.officer,
-            operation_type=OperationType.PURCHASE,
-            amount=(qty * price).quantize(Decimal("0.01")),
-            date=date.today(),
+            vendor=self.vendor,
+            qty=qty,
+            price=price,
+            plain_operation=True,
         )
-        item = make_invoice_item(purchase, template, qty, price)
-        product = Product.objects.create(
-            product_template=template,
-            entity=entity,
-            unit_price=price,
-            quantity=int(qty),
-        )
-        product.invoice_items.add(item)
-        InventoryMovementLine.objects.create(
-            operation=purchase,
-            invoice_item=item,
-            product=product,
-            quantity=qty,
-            date=date.today(),
-            officer=self.officer,
-        )
-        return product
 
     def _raw_post(self, product, qty, price, destination_tag=""):
         return {

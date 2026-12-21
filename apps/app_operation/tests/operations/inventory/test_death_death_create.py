@@ -21,6 +21,14 @@ from apps.app_inventory.tests.general import (
 )
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import DeathOperation, PurchaseOperation
+from apps.app_operation.tests.helpers import (
+    _make_officer,
+    _make_person_entity,
+    _make_project_entity,
+    _make_system_entity,
+)
+from apps.app_inventory.tests.helpers import make_moved_product
+
 
 User = get_user_model()
 
@@ -28,25 +36,6 @@ User = get_user_model()
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(
-        username=username, password="testpass", is_staff=True
-    )
-
-
-def _make_person_entity(name):
-    return Entity.create(EntityType.PERSON, name=name)
-
-
-def _make_project_entity(name):
-    project = Entity.create(EntityType.PROJECT, name=name)
-    return project
-
-
-def _make_system_entity():
-    return Entity.create(EntityType.SYSTEM)
 
 
 # ---------------------------------------------------------------------------
@@ -233,32 +222,14 @@ class DeathCreateInventoryTest(TestCase):
         )
 
     def _make_moved_product(self, qty=Decimal("5.00"), price=Decimal("100.00")):
-        """Return an ACTIVE, physically-moved animal owned by the project."""
-        purchase = make_operation(
-            self.project_entity,
-            self.vendor,
-            self.officer_user,
-            PurchaseOperation,
-            OperationType.PURCHASE,
-            amount=(qty * price).quantize(Decimal("0.01")),
-        )
-        item = make_invoice_item(purchase, self.template, qty, price)
-        product = Product.objects.create(
-            product_template=self.template,
-            entity=self.project_entity,
-            unit_price=price,
-            quantity=int(qty),
-        )
-        product.invoice_items.add(item)
-        InventoryMovementLine.objects.create(
-            operation=purchase,
-            invoice_item=item,
-            product=product,
-            quantity=qty,
-            date=date.today(),
+        return make_moved_product(
+            project=self.project_entity,
+            template=self.template,
             officer=self.officer_user,
+            vendor=self.vendor,
+            qty=qty,
+            price=price,
         )
-        return product
 
     def _death(self, product, qty=Decimal("5.00"), price=Decimal("100.00")):
         """Drive the full DeathOperation.create() pipeline with a formset."""

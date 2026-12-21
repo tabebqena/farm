@@ -19,6 +19,7 @@ from apps.app_inventory.tests.general import (
 )
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import ConsumptionOperation, PurchaseOperation
+from apps.app_inventory.tests.helpers import make_moved_product
 
 
 class ConsumptionStockDetailTest(TestCase):
@@ -45,31 +46,14 @@ class ConsumptionStockDetailTest(TestCase):
         )
 
     def _make_moved_product(self, qty=Decimal("5.00"), price=Decimal("100.00")):
-        purchase = make_operation(
-            self.project_entity,
-            self.vendor,
-            self.officer_user,
-            PurchaseOperation,
-            OperationType.PURCHASE,
-            amount=(qty * price).quantize(Decimal("0.01")),
-        )
-        item = make_invoice_item(purchase, self.template, qty, price)
-        product = Product.objects.create(
-            product_template=self.template,
-            entity=self.project_entity,
-            unit_price=price,
-            quantity=int(qty),
-        )
-        product.invoice_items.add(item)
-        InventoryMovementLine.objects.create(
-            operation=purchase,
-            invoice_item=item,
-            product=product,
-            quantity=qty,
-            date=date.today(),
+        return make_moved_product(
+            project=self.project_entity,
+            template=self.template,
             officer=self.officer_user,
+            vendor=self.vendor,
+            qty=qty,
+            price=price,
         )
-        return product
 
     def _consume(self, product, qty=Decimal("5.00"), price=Decimal("100.00")):
         raw_post = {

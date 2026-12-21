@@ -14,6 +14,17 @@ from apps.app_operation.models.proxies import (
 )
 from apps.app_operation.tests.base import assert_tx_types
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_operation.tests.helpers import (
+    _inject_project,
+    _make_client_entity,
+    _make_client_stakeholder,
+    _make_officer,
+    _make_person_entity,
+    _make_project_entity,
+    _seed_client_fund,
+    setup_sale_world,
+)
+
 
 User = get_user_model()
 
@@ -21,62 +32,6 @@ User = get_user_model()
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-def _make_officer(username="officer"):
-    return User.objects.create_user(
-        username=username, password="testpass", is_staff=True
-    )
-
-
-def _make_person_entity(name):
-    return Entity.create(EntityType.PERSON, name=name)
-    return person.entity
-
-
-def _make_project_entity(name):
-    return Entity.create(EntityType.PROJECT, name=name)
-
-
-def _make_client_entity(name):
-    return Entity.create(EntityType.PERSON, name=name, is_client=True)
-
-
-def _inject_project(system_entity, dest_entity, amount, officer):
-    """Seed a Project entity's fund via CapitalGain."""
-    CapitalValuationOperation(
-        source=system_entity,
-        destination=dest_entity,
-        amount=amount,
-        operation_type=OperationType.CAPITAL_GAIN,
-        date=date.today(),
-        description="Seed project balance",
-        officer=officer,
-    ).save()
-
-
-def _seed_client_fund(world_entity, client_entity, amount, officer):
-    """Seed a Client entity's fund via CapitalGain so collections can deduct from it."""
-    CashInjectionOperation(
-        source=world_entity,
-        destination=client_entity,
-        amount=amount,
-        operation_type=OperationType.CASH_INJECTION,
-        date=date.today(),
-        description="Seed client balance",
-        officer=officer,
-    ).save()
-
-
-def _make_client_stakeholder(project_entity, client_entity, active=True):
-    sh = Stakeholder(
-        parent=project_entity,
-        target=client_entity,
-        role=StakeholderRole.CLIENT,
-        active=active,
-    )
-    sh.save()
-    return sh
 
 
 # ---------------------------------------------------------------------------
@@ -95,21 +50,7 @@ class SaleCreateTest(TestCase):
     """
 
     def setUp(self):
-        self.system_entity = Entity.create(EntityType.SYSTEM)
-        self.world_entity = Entity.create(EntityType.WORLD)
-
-        self.officer = _make_officer()
-
-        self.project_entity = _make_project_entity("Test Farm Project")
-
-        self.client_entity = _make_client_entity("Big Buyer Corp")
-        _seed_client_fund(
-            self.world_entity,
-            self.client_entity,
-            Decimal("5000.00"),
-            self.officer,
-        )
-        _make_client_stakeholder(self.project_entity, self.client_entity)
+        setup_sale_world(self, project_name="Test Farm Project")
 
     def _make_op(self, **kwargs):
         defaults = dict(

@@ -14,6 +14,8 @@ from apps.app_inventory.models import (
 )
 from apps.app_inventory.stock import movement_state
 from apps.app_inventory.tests.general import make_entity, make_invoice_item, make_user
+from apps.app_inventory.tests.helpers import make_moved_product, transfer_stock
+
 from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import StockTransferOperation
@@ -50,59 +52,22 @@ class StockTransferReversalTest(TestCase):
         self.op = self._transfer()
 
     def _make_moved_product(self):
-        purchase = Operation.objects.create(
-            source=self.source,
-            destination=self.vendor,
+        return make_moved_product(
+            project=self.source,
+            template=self.template,
             officer=self.officer,
-            operation_type=OperationType.PURCHASE,
-            amount=Decimal("55000.00"),
-            date=date.today(),
+            vendor=self.vendor,
+            qty=Decimal("5500"),
+            price=Decimal("10"),
+            plain_operation=True,
         )
-        item = make_invoice_item(
-            purchase, self.template, Decimal("5500"), Decimal("10")
-        )
-        product = Product.objects.create(
-            product_template=self.template,
-            entity=self.source,
-            unit_price=Decimal("10"),
-            quantity=5500,
-        )
-        product.invoice_items.add(item)
-        InventoryMovementLine.objects.create(
-            operation=purchase,
-            invoice_item=item,
-            product=product,
-            quantity=Decimal("5500"),
-            date=date.today(),
-            officer=self.officer,
-        )
-        return product
 
     def _transfer(self):
-        raw_post = {
-            "items-TOTAL_FORMS": "1",
-            "items-INITIAL_FORMS": "0",
-            "items-MIN_NUM_FORMS": "0",
-            "items-MAX_NUM_FORMS": "1000",
-            "items-0-id": "",
-            "items-0-quantity": "5500",
-            "items-0-unit_price": "10",
-            "items-0-description": "",
-            "items-0-selected_product": str(self.product.pk),
-            "items-0-destination_unique_id": "",
-            "items-0-DELETE": "",
-        }
-        return StockTransferOperation.create(
-            operation_type=OperationType.STOCK_TRANSFER,
+        return transfer_stock(
             source=self.source,
             destination=self.destination,
-            amount=Decimal("55000.00"),
-            date=date.today(),
-            description="Hay transfer",
             officer=self.officer,
-            amount_paid=Decimal("0.00"),
-            raw_post=raw_post,
-            project=self.source,
+            product=self.product,
         )
 
     def _destination_product(self):
