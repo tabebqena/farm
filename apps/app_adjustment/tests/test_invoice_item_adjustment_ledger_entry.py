@@ -1,10 +1,11 @@
 """Quantity/value delta computation for single-row item adjustments."""
 
+from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
 
-from apps.app_adjustment.models import InvoiceItemAdjustmentType
+from apps.app_adjustment.models import InvoiceItemAdjustment, InvoiceItemAdjustmentType
 
 from .item_adjustment_helpers import (
     link_client,
@@ -137,18 +138,16 @@ class LedgerEntryTest(TestCase):
         op, item, product = self._purchase_setup(
             qty=Decimal("10"), price=Decimal("100.00")
         )
-        make_item_adj(
+        InvoiceItemAdjustment.apply_changes(
             op,
-            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
-            self.officer,
-            item,
-            new_unit_price=Decimal("90.00"),
+            [{"item": item, "new_unit_price": Decimal("90.00")}],
+            date=date.today(),
+            officer=self.officer,
         )
-        second = make_item_adj(
+        second = InvoiceItemAdjustment.apply_changes(
             op,
-            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
-            self.officer,
-            item,
-            new_unit_price=Decimal("80.00"),
-        )
-        self.assertEqual(second.value_delta, Decimal("-100.00"))  # 10*(80-90)
+            [{"item": item, "new_unit_price": Decimal("80.00")}],
+            date=date.today(),
+            officer=self.officer,
+        )[0]
+        self.assertEqual(second.value_delta, Decimal("-200.00"))  # baseline 10*100 -> 10*80

@@ -175,37 +175,37 @@ def description_similarity(query, description):
 
 
 def _effective_amount_annotation():
-    """SQL expression for the displayed (adjustment-aware) operation amount.
+    """SQL expression for the transaction-backed effective operation amount.
 
-    Mirrors ``AdjustableMixin.effective_amount``: the stored amount plus
-    active increases minus active reductions, rounded to the money quantum
-    (SQLite aggregates arrive with float residue otherwise, which would
-    break ``=`` comparisons). Only annotated when an amount filter is active.
+    Mirrors ``AdjustableMixin.effective_amount`` (the ledger obligation sum)
+    for adjustable operations; non-adjustable operation types keep their
+    stored amount. Only annotated when an amount filter is active.
     """
-    from apps.app_adjustment.models import AdjustmentType
+    from django.db.models import Case, When
+    from django.db.models.functions import Coalesce as _Coalesce
 
-    reduction_types = [
-        value for value in AdjustmentType if AdjustmentType.is_reduction(value)
-    ]
-    active_adjustments = active_records_q(prefix="adjustments__")
-    increases = Coalesce(
-        Sum(
-            "adjustments__amount",
-            filter=active_adjustments
-            & ~Q(adjustments__type__in=reduction_types),
-        ),
-        Decimal("0"),
-    )
-    reductions = Coalesce(
-        Sum(
-            "adjustments__amount",
-            filter=active_adjustments
-            & Q(adjustments__type__in=reduction_types),
-        ),
-        Decimal("0"),
+    from apps.app_operation.models.operation_type import OperationType
+    from apps.app_transaction.obligation import effective_amount_subquery
+
+    adjustable = (
+        OperationType.PURCHASE,
+        OperationType.SALE,
+        OperationType.EXPENSE,
     )
     return ExpressionWrapper(
-        Round(F("amount") + increases - reductions, MONEY_PLACES),
+        Round(
+            Case(
+                When(
+                    operation_type__in=adjustable,
+                    then=_Coalesce(
+                        effective_amount_subquery(), Decimal("0"),
+                    ),
+                ),
+                default=F("amount"),
+                output_field=DecimalField(max_digits=22, decimal_places=MONEY_PLACES),
+            ),
+            MONEY_PLACES,
+        ),
         output_field=DecimalField(max_digits=22, decimal_places=MONEY_PLACES),
     )
 
@@ -262,10 +262,12 @@ def apply_filters(queryset, filters):
     stays a queryset, preserving ordering, counting and proxy casting.
     """
     filtered = queryset.filter(operation_type__in=filters["types"])
+    from apps.app_base.dates import end_of_day, start_of_day
+
     if filters["date_from"]:
-        filtered = filtered.filter(date__gte=filters["date_from"])
+        filtered = filtered.filter(date__gte=start_of_day(filters["date_from"]))
     if filters["date_to"]:
-        filtered = filtered.filter(date__lte=filters["date_to"])
+        filtered = filtered.filter(date__lte=end_of_day(filters["date_to"]))
     counterparty_id = filters.get("counterparty")
     if counterparty_id:
         # Intersecting with the (possibly entity-scoped) base queryset makes

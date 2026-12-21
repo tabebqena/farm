@@ -9881,3 +9881,51 @@ msgstr "تم إنهاء تسوية البند هذه بالفعل."
 
 msgid "Unknown line change action: %(action)s."
 msgstr "إجراء تغيير بند غير معروف: %(action)s."
+
+msgid "A price adjustment's delta must equal new minus previous amount."
+msgstr "يجب أن يساوي فرق تسوية السعر المبلغ الجديد ناقص المبلغ السابق."
+
+msgid "An amount is required."
+msgstr "المبلغ مطلوب."
+
+msgid "An invoice item is required."
+msgstr "صنف الفاتورة مطلوب."
+
+msgid "An officer is required."
+msgstr "الموظف المسؤول مطلوب."
+
+msgid "Expense: Adjustment (Decrease)"
+msgstr "مصروف: تسوية (تخفيض)"
+
+msgid "Expense: Adjustment (Increase)"
+msgstr "مصروف: تسوية (زيادة)"
+
+msgid "Invalid date."
+msgstr "تاريخ غير صالح."
+
+msgid "Purchase: Adjustment (Decrease)"
+msgstr "شراء: تسوية (تخفيض)"
+
+msgid "Purchase: Adjustment (Increase)"
+msgstr "شراء: تسوية (زيادة)"
+
+msgid "Sale: Adjustment (Decrease)"
+msgstr "بيع: تسوية (تخفيض)"
+
+msgid "Sale: Adjustment (Increase)"
+msgstr "بيع: تسوية (زيادة)"
+
+msgid "Superseded by a newer adjustment."
+msgstr "تم استبدالها بتسوية أحدث."
+
+msgid "This adjustment is the operation's current aggregate. Reverse the active line/price adjustment instead."
+msgstr "هذه التسوية هي الإجمالي الحالي للعملية. اعكس تسوية البند/السعر النشطة بدلاً من ذلك."
+
+msgid "This adjustment kind is not valid for a price adjustment."
+msgstr "نوع التسوية هذا غير صالح لتسوية السعر."
+
+msgid "price adjustment"
+msgstr "تسوية سعر"
+
+msgid "price adjustments"
+msgstr "تسويات الأسعار"

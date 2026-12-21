@@ -126,7 +126,7 @@ class ExpenseLine(
                     "reversed_by", "reversal_of"
                 ).order_by("-pk")
             )
-        active = [row for row in rows if not row.is_reversed and not row.is_reversal]
+        active = [row for row in rows if getattr(row, "is_active", True)]
         if active:
             return active[0].new_amount
         if any(row.kind == ExpenseLineAdjustmentKind.ADDED for row in rows):

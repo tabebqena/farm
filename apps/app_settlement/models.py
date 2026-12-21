@@ -21,6 +21,7 @@ from typing import List
 
 from django.conf import settings
 from django.db import models
+from apps.app_base.fields import BusinessDateTimeField
 from django.forms import ValidationError
 from django.utils.translation import gettext_lazy as _
 
@@ -124,7 +125,7 @@ class ObligationSettlement(
         _("amount"), max_digits=22, decimal_places=MONEY_PLACES
     )
     reason = models.TextField(_("reason"))
-    date = models.DateField(_("date"))
+    date = BusinessDateTimeField(_("date"))
     officer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

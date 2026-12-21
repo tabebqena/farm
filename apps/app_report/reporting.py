@@ -22,6 +22,7 @@ from django.utils.translation import get_language, gettext_lazy as _
 
 from apps.app_base.cache import get_or_set
 from apps.app_base.money import quantize_money
+from apps.app_base.dates import as_business_date, end_of_day, start_of_day
 from apps.app_base.reversal import active_records_q
 from apps.app_inventory.stock import (
     active_lines_queryset,
@@ -130,9 +131,9 @@ def _range_filter(start=None, end=None):
     """
     filters = {}
     if start is not None:
-        filters["date__date__gte"] = start
+        filters["date__gte"] = start_of_day(start)
     if end is not None:
-        filters["date__date__lte"] = end
+        filters["date__lte"] = end_of_day(end)
     return filters
 
 
@@ -355,9 +356,9 @@ def _movement_scope_filter(start=None, end=None):
     """
     filters = {}
     if start is not None:
-        filters["date__gte"] = start
+        filters["date__gte"] = start_of_day(start)
     if end is not None:
-        filters["date__lte"] = end
+        filters["date__lte"] = end_of_day(end)
     return filters
 
 
@@ -401,9 +402,9 @@ def _animal_population(entity, start=None, end=None):
             else:
                 is_outbound = True
         if is_inbound:
-            first_in[pid] = min(first_in.get(pid, line.date), line.date)
+            first_in[pid] = min(first_in.get(pid, as_business_date(line.date)), as_business_date(line.date))
         if is_outbound:
-            last_out[pid] = max(last_out.get(pid, line.date), line.date)
+            last_out[pid] = max(last_out.get(pid, as_business_date(line.date)), as_business_date(line.date))
 
     population = Decimal("0.00")
     for pid, acquired in first_in.items():
@@ -814,9 +815,9 @@ def _purchases_by_nature(entity, start, end):
         .order_by("pk")
     )
     if start is not None:
-        items = items.filter(operation__date__gte=start)
+        items = items.filter(operation__date__gte=start_of_day(start))
     if end is not None:
-        items = items.filter(operation__date__lte=end)
+        items = items.filter(operation__date__lte=end_of_day(end))
     labels = dict(ProductTemplate.Nature.choices)
     grouped = {}
     for item in items:
@@ -860,9 +861,9 @@ def _expenses_by_category(entity, start, end):
         .order_by("pk")
     )
     if start is not None:
-        lines = lines.filter(operation__date__gte=start)
+        lines = lines.filter(operation__date__gte=start_of_day(start))
     if end is not None:
-        lines = lines.filter(operation__date__lte=end)
+        lines = lines.filter(operation__date__lte=end_of_day(end))
     grouped = {}
     for line in lines:
         amount = line.effective_amount

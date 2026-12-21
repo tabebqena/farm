@@ -20,6 +20,7 @@ from django.views import View
 
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.navigation import set_entity_navigation
+from apps.app_base.dates import end_of_day, start_of_day
 from apps.app_base.reversal import request_reversal
 from apps.app_entity.models import Entity
 from apps.app_transaction.models import Transaction
@@ -125,11 +126,12 @@ def _build_obligation_transactions(
     # date (or reversed after it — still counted at ``as_of``) and exclude
     # reversal (mirror) transactions — they are not obligations and their
     # swapped source/target role would otherwise be miscounted.
+    boundary = end_of_day(as_of)
     transactions = transactions.filter(
         reversal_of__isnull=True,
-        date__date__lte=as_of,
+        date__lte=boundary,
     ).filter(
-        Q(reversed_by__isnull=True) | Q(reversed_by__date__date__gt=as_of)
+        Q(reversed_by__isnull=True) | Q(reversed_by__date__gt=boundary)
     )
 
     def _classify(tx):
@@ -209,7 +211,7 @@ class EntityPaymentTransactionsView(View):
         # cash links so the listed rows match the displayed cash total).
         # Unparseable bounds are ignored rather than failing the page.
         end_date = None
-        for param, lookup in (("start", "date__date__gte"), ("end", "date__date__lte")):
+        for param, lookup in (("start", "date__gte"), ("end", "date__lte")):
             raw = request.GET.get(param, "").strip()
             if not raw:
                 continue
@@ -217,7 +219,8 @@ class EntityPaymentTransactionsView(View):
                 bound = date.fromisoformat(raw)
             except ValueError:
                 continue
-            transactions = transactions.filter(**{lookup: bound})
+            value = start_of_day(bound) if param == "start" else end_of_day(bound)
+            transactions = transactions.filter(**{lookup: value})
             if param == "end":
                 end_date = bound
 

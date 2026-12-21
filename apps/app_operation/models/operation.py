@@ -14,6 +14,7 @@ from typing import List
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from apps.app_base.fields import BusinessDateTimeField
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.logging_utils import audit_logger, logger
@@ -667,7 +668,7 @@ class Operation(
     )
     amount = models.DecimalField(max_digits=22, decimal_places=MONEY_PLACES)
     operation_type = models.CharField(max_length=30, choices=OperationType.choices)
-    date = models.DateField(default=today_date.today)
+    date = BusinessDateTimeField(default=today_date.today)
     description = models.TextField(blank=True)
     officer = models.ForeignKey(
         settings.AUTH_USER_MODEL,

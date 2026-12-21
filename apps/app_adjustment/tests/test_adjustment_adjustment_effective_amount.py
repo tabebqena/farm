@@ -137,16 +137,16 @@ def _make_expense_op(
 
 
 def _make_adjustment(operation, adj_type, officer, amount=Decimal("100.00"), reason=""):
-    adj = Adjustment(
-        operation=operation,
-        type=adj_type,
+    from apps.app_adjustment.services import record_price_adjustment
+
+    return record_price_adjustment(
+        operation,
+        kind=adj_type,
         amount=amount,
         reason=reason,
         date=date.today(),
         officer=officer,
     )
-    adj.save()
-    return adj
 
 
 # ---------------------------------------------------------------------------

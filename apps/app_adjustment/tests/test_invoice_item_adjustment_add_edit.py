@@ -72,11 +72,10 @@ class AddItemAdjustmentTest(TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual({row.kind for row in rows}, {InvoiceItemAdjustmentKind.ADDED})
         self.assertEqual({row.batch_number for row in rows}, {1})
-        self.assertTrue(all(row.adjustment_id for row in rows))
-        self.assertEqual(
-            {row.adjustment.type for row in rows},
-            {AdjustmentType.PURCHASE_ITEM_CORRECTION_INCREASE},
-        )
+        self.assertTrue(all(row.is_active for row in rows))
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.PURCHASE_ADJUSTMENT_INCREASE)
+        self.assertEqual(header.amount, Decimal("600.00"))
         op.refresh_from_db()
         self.assertEqual(op.effective_amount, Decimal("1600.00"))
         self.assertEqual(InvoiceItem.objects.filter(operation=op).count(), 2)
@@ -119,12 +118,12 @@ class AddItemAdjustmentTest(TestCase):
             date=date.today(),
             officer=self.officer,
         )[0]
-        self.assertEqual(edit.kind, InvoiceItemAdjustmentKind.EDITED)
-        self.assertEqual(edit.quantity_delta, Decimal("-2"))
-        self.assertEqual(edit.value_delta, Decimal("-200.00"))
-        self.assertEqual(
-            edit.adjustment.type, AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE
-        )
+        self.assertEqual(edit.kind, InvoiceItemAdjustmentKind.ADDED)
+        self.assertEqual(edit.quantity_delta, Decimal("8"))
+        self.assertEqual(edit.value_delta, Decimal("800.00"))
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.PURCHASE_ADJUSTMENT_INCREASE)
+        self.assertEqual(header.amount, Decimal("800.00"))
         item.refresh_from_db()
         self.assertEqual(item.adjusted_quantity, Decimal("8"))
         op.refresh_from_db()
@@ -147,18 +146,21 @@ class AddItemAdjustmentTest(TestCase):
             officer=self.officer,
         )[0]
         item = row.invoice_item
-        zero = InvoiceItemAdjustment.apply_changes(
+        zero_rows = InvoiceItemAdjustment.apply_changes(
             op,
             [{"item": item, "new_quantity": Decimal("0"), "new_unit_price": None}],
             reason="zero",
             date=date.today(),
             officer=self.officer,
-        )[0]
+        )
+        self.assertEqual(zero_rows, [])
+        row.refresh_from_db()
         item.refresh_from_db()
         op.refresh_from_db()
+        self.assertTrue(row.is_reversed)
         self.assertEqual(item.adjusted_quantity, Decimal("0"))
         self.assertEqual(item.adjusted_total_price, Decimal("0"))
-        self.assertEqual(zero.value_delta, Decimal("-100.00"))
+        self.assertTrue(item.is_void_added_item)
         self.assertEqual(op.effective_amount, Decimal("1000.00"))
 
     def test_reverse_added_row_voids_item_and_restores_effective_amount(self):
@@ -181,11 +183,11 @@ class AddItemAdjustmentTest(TestCase):
         self.assertFalse(item.is_void_added_item)
         row.reverse(officer=self.officer, date=date.today(), reason="undo add")
         row.refresh_from_db()
-        row.adjustment.refresh_from_db()
         item.refresh_from_db()
         op.refresh_from_db()
         self.assertTrue(row.is_reversed)
-        self.assertTrue(row.adjustment.is_reversed)
+        self.assertFalse(row.is_active)
+        self.assertFalse(Adjustment.objects.filter(operation=op, is_active=True).exists())
         self.assertTrue(item.is_void_added_item)
         self.assertEqual(item.adjusted_quantity, Decimal("0"))
         self.assertEqual(item.adjusted_unit_price, Decimal("0"))

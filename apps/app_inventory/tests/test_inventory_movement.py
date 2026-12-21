@@ -7,6 +7,7 @@ from django.db.models import Sum
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from apps.app_base.dates import as_business_date
 from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderRole
 from apps.app_inventory.models import (
     InventoryMovementLine,
@@ -100,7 +101,7 @@ class InventoryMovementCreationTest(TestCase):
         self.assertEqual(lines.count(), 3)
         self.assertTrue(all(ln.quantity == Decimal("1.00") for ln in lines))
         for ln in lines:
-            self.assertEqual(ln.date, date.today())
+            self.assertEqual(as_business_date(ln.date), date.today())
             self.assertEqual(ln.notes, "Test movement")
             self.assertEqual(ln.officer, self.officer)
             self.assertEqual(ln.invoice_item, item)

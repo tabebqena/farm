@@ -212,6 +212,16 @@ urlpatterns = [
         name="reverse_item_adjustment",
     ),
     path(
+        "adjustment/expense-line/<int:expense_line_adjustment_id>/reverse/",
+        views.ReverseExpenseLineAdjustmentView.as_view(),
+        name="reverse_expense_line_adjustment",
+    ),
+    path(
+        "adjustment/price/<int:price_adjustment_id>/reverse/",
+        views.ReversePriceAdjustmentView.as_view(),
+        name="reverse_price_adjustment",
+    ),
+    path(
         "<int:pk>/adjustments/",
         views.AdjustmentsListView.as_view(),
         name="adjustments_list_view",

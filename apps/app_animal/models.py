@@ -10,6 +10,7 @@ from datetime import date as today_date
 
 from django.conf import settings
 from django.db import models
+from apps.app_base.fields import BusinessDateTimeField
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.models import BaseModel
@@ -51,7 +52,7 @@ class MedicalRecord(BaseModel):
         verbose_name=_("product"),
         help_text=_("The animal this medical record belongs to."),
     )
-    date = models.DateField(_("date"), default=today_date.today)
+    date = BusinessDateTimeField(_("date"), default=today_date.today)
     record_type = models.CharField(
         _("record type"), choices=RecordType.choices, max_length=20
     )
@@ -62,7 +63,7 @@ class MedicalRecord(BaseModel):
         default=HealthStatus.UNKNOWN,
         help_text=_("Health status at the time this record was made."),
     )
-    next_due_date = models.DateField(
+    next_due_date = BusinessDateTimeField(
         _("next due date"), null=True, blank=True, help_text=_("e.g. next vaccination.")
     )
     notes = models.TextField(_("notes"), blank=True)

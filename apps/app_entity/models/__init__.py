@@ -22,6 +22,8 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.cache import get_or_set
+from apps.app_base.dates import as_business_date, end_of_day, start_of_day
+from apps.app_base.fields import BusinessDateTimeField
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.mixins import ImmutableMixin
 from apps.app_base.models import BaseModel
@@ -186,7 +188,7 @@ class EntityFile(BaseModel):
         verbose_name=_("entity"),
     )
     title = models.CharField(_("title"), max_length=200)
-    date = models.DateField(_("date"), default=date_type.today)
+    date = BusinessDateTimeField(_("date"), default=date_type.today)
     file = models.FileField(_("file"), upload_to="entity_files/%Y/%m/")
     officer = models.ForeignKey(
         get_user_model(),
@@ -406,12 +408,12 @@ class Entity(ImmutableMixin, BaseModel):
 
     # Project-only metadata (null for non-projects)
     feasibility_study = models.FileField(_("feasibility study"), null=True, blank=True)
-    start_date = models.DateTimeField(_("start date"), null=True, blank=True)
-    end_date = models.DateTimeField(_("end date"), null=True, blank=True)
+    start_date = BusinessDateTimeField(_("start date"), null=True, blank=True)
+    end_date = BusinessDateTimeField(_("end date"), null=True, blank=True)
     # Books-lock cut-off: entries dated on or before this day are rejected
     # (see ``validate_writable_date``). Staff-set via the entity edit form /
     # admin; ``None`` means the books are unlocked.
-    locked_through = models.DateField(
+    locked_through = BusinessDateTimeField(
         _("books locked through"),
         null=True,
         blank=True,
@@ -534,11 +536,14 @@ class Entity(ImmutableMixin, BaseModel):
                 logger.error("World entity already exists")
                 raise ValidationError(_("World entity already exists."))
 
-        if self.start_date is not None and self.start_date.date() > date_type.today():
+        if self.start_date is not None and as_business_date(self.start_date) > date_type.today():
             logger.error("Start date cannot be in the future")
             raise ValidationError(_("Start date cannot be in the future."))
 
-        if self.locked_through is not None and self.locked_through > date_type.today():
+        if (
+            self.locked_through is not None
+            and as_business_date(self.locked_through) > date_type.today()
+        ):
             logger.error("Locked-through date cannot be in the future")
             raise ValidationError(_("Locked-through date cannot be in the future."))
 
@@ -657,7 +662,7 @@ class Entity(ImmutableMixin, BaseModel):
 
         filters = dict(
             type__in=types,
-            date__date__lte=dt,
+            date__lte=end_of_day(dt),
         )
         if direction == "incoming":
             filters["target"] = self  # type: ignore
@@ -684,9 +689,10 @@ class Entity(ImmutableMixin, BaseModel):
 
         from apps.app_transaction.models import Transaction
 
+        boundary = end_of_day(dt)
         filters = dict(
             type__in=types,
-            date__date__lte=dt,
+            date__lte=boundary,
             reversal_of__isnull=True,
         )
         if direction == "incoming":
@@ -696,7 +702,7 @@ class Entity(ImmutableMixin, BaseModel):
 
         return quantize_money(
             Transaction.objects.filter(**filters)
-            .filter(Q(reversed_by__isnull=True) | Q(reversed_by__date__date__gt=dt))
+            .filter(Q(reversed_by__isnull=True) | Q(reversed_by__date__gt=boundary))
             .aggregate(total=Sum("amount"))["total"]
         ) or Decimal("0.00")
 
@@ -840,10 +846,10 @@ class Entity(ImmutableMixin, BaseModel):
         # are counted with the correct sign in each period (reversals are negated below).
         tx_valid: typing.Dict[str, typing.Any] = dict()
         if start is not None:
-            tx_valid["date__date__gte"] = start
+            tx_valid["date__gte"] = start_of_day(start)
         if end is not None:
-            # Both bounds inclusive (``end`` is a plain date).
-            tx_valid["date__date__lte"] = end
+            # Both bounds inclusive; end means the end of that business day.
+            tx_valid["date__lte"] = end_of_day(end)
 
         # fund direction disambiguates edge cases naturally:
         # - target=fund + PURCHASE_ISSUANCE → project acting as vendor (income)
@@ -920,9 +926,9 @@ class Entity(ImmutableMixin, BaseModel):
         if self.is_virtual:
             return None
         if self.start_date is not None:
-            return self.start_date.date()
+            return as_business_date(self.start_date)
         if self.created_at is not None:
-            return self.created_at.date()
+            return as_business_date(self.created_at)
         return None
 
     @property
@@ -932,7 +938,7 @@ class Entity(ImmutableMixin, BaseModel):
         if self.entry_floor is not None:
             candidates.append(self.entry_floor)
         if self.locked_through is not None:
-            candidates.append(self.locked_through + timedelta(days=1))
+            candidates.append(as_business_date(self.locked_through) + timedelta(days=1))
         return max(candidates) if candidates else None
 
     def validate_writable_date(
@@ -952,10 +958,7 @@ class Entity(ImmutableMixin, BaseModel):
         if self.is_virtual or value is None:
             return
 
-        def _to_day(v):
-            return v.date() if isinstance(v, datetime) else v
-
-        day = _to_day(value)
+        day = as_business_date(value)
         if not isinstance(day, date_type):
             return
         floor = self.entry_floor
@@ -967,24 +970,29 @@ class Entity(ImmutableMixin, BaseModel):
                 )
                 % {"date": day, "entity": self, "floor": floor}
             )
-        if self.locked_through is not None and day <= self.locked_through:
+        locked_day = (
+            as_business_date(self.locked_through)
+            if self.locked_through is not None
+            else None
+        )
+        if locked_day is not None and day <= locked_day:
             raise ValidationError(
                 _(
                     "Books for %(entity)s are locked through %(locked)s; "
                     "entries cannot be dated on or before that date."
                 )
-                % {"entity": self, "locked": self.locked_through}
+                % {"entity": self, "locked": self.locked_through.date()}
             )
-        if old_value is not None and self.locked_through is not None:
-            old_day = _to_day(old_value)
-            if isinstance(old_day, date_type) and old_day <= self.locked_through:
+        if old_value is not None and locked_day is not None:
+            old_day = as_business_date(old_value)
+            if isinstance(old_day, date_type) and old_day <= locked_day:
                 raise ValidationError(
                     _(
                         "This entry is dated within the locked period of "
                         "%(entity)s (locked through %(locked)s) and cannot "
                         "be re-dated."
                     )
-                    % {"entity": self, "locked": self.locked_through}
+                    % {"entity": self, "locked": self.locked_through.date()}
                 )
 
     def can_pay(self, amount: Decimal, as_of: date_type | None = None) -> bool:

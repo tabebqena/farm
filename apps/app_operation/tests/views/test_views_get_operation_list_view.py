@@ -16,6 +16,7 @@ from apps.app_inventory.tests.general import (
     make_user,
 )
 from apps.app_operation.models.operation_type import OperationType
+from apps.app_base.dates import as_business_date
 from apps.app_operation.models.proxies import PurchaseOperation, SaleOperation
 
 
@@ -533,17 +534,9 @@ class OperationListViewTest(TestCase):
         # Stored 1000, displayed (effective) 1000 - 100 + 50 = 950.
         Adjustment.objects.create(
             operation=purchase,
-            type=AdjustmentType.PURCHASE_RETURN,
-            amount=Decimal("100.00"),
-            reason="return",
-            date=datetime.date.today(),
-            officer=self.officer,
-        )
-        Adjustment.objects.create(
-            operation=purchase,
-            type=AdjustmentType.PURCHASE_UNDERCHARGE,
+            type=AdjustmentType.PURCHASE_ADJUSTMENT_DECREASE,
             amount=Decimal("50.00"),
-            reason="undercharge",
+            reason="net decrease",
             date=datetime.date.today(),
             officer=self.officer,
         )
@@ -752,7 +745,7 @@ class OperationListViewTest(TestCase):
         operations = response.context["operations"]
         self.assertEqual(len(operations), 4)
         self.assertEqual(
-            [(item["operation"].date, bool(item.get("year_header")),
+            [(as_business_date(item["operation"].date), bool(item.get("year_header")),
               bool(item.get("month_header")), bool(item.get("day_header")))
              for item in operations],
             [

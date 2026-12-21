@@ -34,6 +34,7 @@ from apps.app_inventory.tests.general import (
 from apps.app_operation.models.operation import Operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import PurchaseOperation
+from apps.app_base.dates import as_business_date
 
 
 class ConsumptionCreateFormTestBase(TestCase):
@@ -241,7 +242,7 @@ class ConsumptionCreateFormPostTests(ConsumptionCreateFormTestBase):
         self.assertEqual(op.movement_lines.count(), 2)
         self.assertEqual(op.amount, Decimal("16.00"))
         self.assertEqual(op.get_all_transactions().count(), 0)
-        self.assertEqual(op.date, date.today())
+        self.assertEqual(as_business_date(op.date), date.today())
         self.assertEqual(op.description, "Batch consumption")
 
     def test_consumption_equal_to_max_allowed_is_accepted(self):

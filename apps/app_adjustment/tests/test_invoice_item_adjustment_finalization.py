@@ -59,11 +59,9 @@ class FinalizationTest(TestCase):
         )
         row.finalize()
 
-        self.assertIsNotNone(row.adjustment)
-        self.assertEqual(
-            row.adjustment.type, AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE
-        )
-        self.assertEqual(row.adjustment.amount, Decimal("100.00"))
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.PURCHASE_ADJUSTMENT_DECREASE)
+        self.assertEqual(header.amount, Decimal("100.00"))
 
     def test_finalize_purchase_increase_creates_correct_adjustment(self):
         op, item = self._purchase_setup(qty=Decimal("5"), price=Decimal("200.00"))
@@ -76,10 +74,9 @@ class FinalizationTest(TestCase):
         )
         row.finalize()
 
-        self.assertEqual(
-            row.adjustment.type, AdjustmentType.PURCHASE_ITEM_CORRECTION_INCREASE
-        )
-        self.assertEqual(row.adjustment.amount, Decimal("100.00"))
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.PURCHASE_ADJUSTMENT_INCREASE)
+        self.assertEqual(header.amount, Decimal("100.00"))
 
     def test_finalize_sale_decrease_uses_sale_correction_type(self):
         client = make_client()
@@ -97,10 +94,9 @@ class FinalizationTest(TestCase):
         )
         row.finalize()
 
-        self.assertEqual(
-            row.adjustment.type, AdjustmentType.SALE_ITEM_CORRECTION_DECREASE
-        )
-        self.assertEqual(row.adjustment.amount, Decimal("40.00"))
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.SALE_ADJUSTMENT_DECREASE)
+        self.assertEqual(header.amount, Decimal("40.00"))
 
     def test_finalize_reflects_in_effective_amount(self):
         op, item = self._purchase_setup(qty=Decimal("10"), price=Decimal("100.00"))
@@ -126,24 +122,23 @@ class FinalizationTest(TestCase):
         )
         row.finalize()
 
-        txn = row.adjustment.get_all_transactions().get(
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        txn = header.get_all_transactions().get(
             type=TransactionType.PURCHASE_ADJUSTMENT_DECREASE
         )
         self.assertEqual(txn.amount, Decimal("100.00"))
 
-    def test_finalize_raises_if_net_zero(self):
+    def test_no_effective_change_is_rejected_by_service(self):
         op, item = self._purchase_setup(qty=Decimal("10"), price=Decimal("100.00"))
-        row = make_item_adj(
-            op,
-            InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
-            self.officer,
-            item,
-            new_unit_price=Decimal("100.00"),
-        )
         with self.assertRaises(ValidationError):
-            row.finalize()
+            InvoiceItemAdjustment.apply_changes(
+                op,
+                [{"item": item, "new_unit_price": Decimal("100.00")}],
+                date=date.today(),
+                officer=self.officer,
+            )
 
-    def test_finalize_raises_if_already_finalized(self):
+    def test_direct_finalize_keeps_one_active_header(self):
         op, item = self._purchase_setup(qty=Decimal("10"), price=Decimal("100.00"))
         row = make_item_adj(
             op,
@@ -153,8 +148,11 @@ class FinalizationTest(TestCase):
             new_unit_price=Decimal("90.00"),
         )
         row.finalize()
-        with self.assertRaises(ValidationError):
-            row.finalize()
+        self.assertEqual(
+            Adjustment.objects.filter(operation=op, is_active=True).count(), 1
+        )
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.amount, Decimal("100.00"))
 
     def test_apply_changes_multiple_items_creates_one_row_and_adjustment_each(self):
         op = make_purchase_op(
@@ -186,11 +184,10 @@ class FinalizationTest(TestCase):
         self.assertEqual(
             [row.invoice_item_id for row in rows], [item1.pk, item2.pk]
         )
-        for row in rows:
-            self.assertIsNotNone(row.adjustment_id)
-            self.assertEqual(
-                row.adjustment.get_all_transactions().count(), 1
-            )
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.PURCHASE_ADJUSTMENT_DECREASE)
+        self.assertEqual(header.amount, Decimal("360.00"))
+        self.assertEqual(header.get_all_transactions().count(), 1)
         # item1: 10*(90-100) = -100; item2: 3*80 - 5*100 = -260; total -360
         self.assertEqual(op.effective_amount, Decimal("1140.00"))
         assert_tx_types(self, op, {TransactionType.PURCHASE_ISSUANCE: 1})

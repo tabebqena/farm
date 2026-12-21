@@ -15,6 +15,37 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Ledger-authoritative adjustments (one active header per operation) (2.25.0)
+
+### Added
+- **Single active accounting `Adjustment` header per operation** (immutable,
+  reverse-and-replace, generic increase/decrease header types) plus
+  operation-linked audit rows: `InvoiceItemAdjustment`, `ExpenseLineAdjustment`
+  and the new signed `PriceAdjustment` (sibling for total adjustments without
+  editing child lines). Partial unique constraints enforce one active row per
+  item/line/price/operation.
+- **Transactions are authoritative for money calculations.** `Transaction`
+  gained an indexed `operation` FK (backfilled); `effective_amount` and its
+  as-of variant sum active obligation transactions via
+  `apps/app_transaction/obligation.py` (issuance + adjustment increases −
+  adjustments decreases; payments excluded), with annotation-first operation
+  lists and filters.
+- **Datetime everywhere:** all DateFields converted to Cairo-aware
+  `BusinessDateTimeField` values stored as UTC, `TIME_ZONE="Africa/Cairo"` for
+  display, and one `end_of_day` helper (`as_of` = end of the Cairo business
+  day). Ledger/as-of/stock queries use direct datetime comparisons.
+- One-time `collapse_adjustments_to_headers` command and split migrations
+  (schema; operator normalization; active constraints).
+
+### Changed
+- Line/price edits auto-supersede the previous active row and store complete
+  baseline-relative snapshots; reversing returns the parent to baseline. The
+  "reverse only the latest adjustment" guard is removed.
+- Adjustment views, admin, details and exports updated; accounting adjustment
+  form records `PriceAdjustment` rows.
+
+---
+
 ## 2026-12-21 — Shared operation-line contract & uniform line-adjustment service (2.24.0)
 
 ### Added

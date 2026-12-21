@@ -20,8 +20,12 @@ from apps.app_adjustment.models import (
     Adjustment,
     AdjustmentType,
     InvoiceItemAdjustment,
+    PriceAdjustment,
 )
-from apps.app_adjustment.services import apply_line_changes
+from apps.app_adjustment.services import (
+    apply_line_changes,
+    record_price_adjustment,
+)
 from apps.app_inventory.stock import active_lines_for_item
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.money import quantize_quantity
@@ -191,17 +195,14 @@ class RecordAccountingAdjustmentView(View):
 
         Raises on any validation failure — the caller presents the error.
         """
-        # Create and save the adjustment
-        adj = Adjustment(
-            operation=operation,
-            type=form.cleaned_data["type"],
+        record_price_adjustment(
+            operation,
+            kind=form.cleaned_data["type"],
             amount=form.cleaned_data["amount"],
             reason=form.cleaned_data.get("reason", ""),
             date=form.cleaned_data["date"],
             officer=request.user,
         )
-        adj.full_clean()
-        adj.save()
 
     def get(self, request, *args, **kwargs):
         """Render the accounting-adjustment form for an operation."""
@@ -609,3 +610,78 @@ class ReverseItemAdjustmentView(View):
             "operation": operation,
         }
         return render(request, "app_adjustment/reverse_item_adjustment.html", context)
+
+
+class _ReverseAuditAdjustmentView(View):
+    """Reverse an active expense-line or price adjustment audit row."""
+
+    model = None
+    url_kwarg = None
+    context_key = "item_adjustment"
+
+    def get(self, request, *args, **kwargs):
+        return self._handle(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return self._handle(request, *args, **kwargs)
+
+    def _handle(self, request, *args, **kwargs):
+        row = get_object_or_404(self.model, pk=kwargs[self.url_kwarg])
+        operation = row.operation
+        error_msg = reversal_guard_error(row, "adjustment")
+        if error_msg:
+            messages.warning(request, error_msg)
+            return redirect("operation_detail_view", pk=operation.pk)
+        if operation.is_reversed or operation.is_reversal:
+            messages.warning(
+                request,
+                _("Cannot reverse an adjustment on a reversed or reversal operation."),
+            )
+            return redirect("operation_detail_view", pk=operation.pk)
+        if request.method == "POST":
+            response = request_reversal(
+                request,
+                row,
+                record_type="adjustment",
+                reverse_call=lambda officer, reason: row.reverse(
+                    officer=officer,
+                    date=timezone.now(),
+                    reason=reason,
+                ),
+                audit_success=lambda request, obj, reason, reversal: (
+                    f"adjustment_reversed | {obj.__class__.__name__}:{obj.pk} | "
+                    f"user={request.user.username} | reason={reason}"
+                ),
+                audit_failure=lambda request, obj, error, error_details: (
+                    f"adjustment_reversal_failed | {obj.__class__.__name__}:{obj.pk} | "
+                    f"user={request.user.username} | error={error_details}"
+                ),
+                success_message=lambda request, obj, reason: _(
+                    "Adjustment reversed successfully."
+                ),
+                error_message=lambda error: _("Reversal failed: {}").format(str(error)),
+                redirect_to=lambda obj: redirect(
+                    "operation_detail_view", pk=obj.operation_id
+                ),
+            )
+            if response is not None:
+                return response
+        return render(
+            request,
+            "app_adjustment/reverse_item_adjustment.html",
+            {self.context_key: row, "operation": operation},
+        )
+
+
+class ReverseExpenseLineAdjustmentView(_ReverseAuditAdjustmentView):
+    from apps.app_adjustment.models import ExpenseLineAdjustment as _M
+
+    model = _M
+    url_kwarg = "expense_line_adjustment_id"
+
+
+class ReversePriceAdjustmentView(_ReverseAuditAdjustmentView):
+    from apps.app_adjustment.models import PriceAdjustment as _M
+
+    model = _M
+    url_kwarg = "price_adjustment_id"

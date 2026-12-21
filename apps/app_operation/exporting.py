@@ -12,6 +12,7 @@ from decimal import Decimal
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
+from apps.app_base.dates import as_business_date
 from apps.app_base.templatetags.money import money
 from apps.app_operation.filtering import AMOUNT_OPERATORS
 from apps.app_operation.models.operation_type import OperationType
@@ -160,7 +161,7 @@ def export_columns(entity_scope):
 
 def export_cells(row, entity_scope, value_formatter=_decimal):
     """Return one row's cells (CSV-friendly plain decimals by default)."""
-    cells = [row["date"].isoformat(), row["type"]]
+    cells = [as_business_date(row["date"]).isoformat(), row["type"]]
     if entity_scope:
         cells.append(row["direction"] or EMPTY)
     cells += [

@@ -14,6 +14,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.utils.translation import gettext as _
 
+from apps.app_base.dates import as_business_date
 from apps.app_operation.exporting import EMPTY, compute_totals, export_title
 
 #: Meaning of every operation type, written without assuming domain knowledge.
@@ -238,7 +239,7 @@ def _operations(rows, currency):
                 [
                     str(position),
                     str(row["operation_id"]),
-                    row["date"].isoformat(),
+                    as_business_date(row["date"]).isoformat(),
                     _cell(row["type"]),
                     _cell(row["type_code"]),
                     _cell(row["direction"] or EMPTY),

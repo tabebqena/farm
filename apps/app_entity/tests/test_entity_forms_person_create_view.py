@@ -8,6 +8,7 @@ from django.contrib.messages import get_messages
 
 from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.models import ProductTemplate
+from apps.app_base.dates import as_business_date
 from apps.app_inventory.tests.general import make_user
 
 
@@ -108,7 +109,7 @@ class PersonCreateViewTest(TestCase):
         )
 
         entity = Entity.objects.get(name="Backdated Person")
-        self.assertEqual(entity.start_date.date(), start_date)
+        self.assertEqual(as_business_date(entity.start_date), start_date)
         self.assertEqual(entity.entry_floor, start_date)
 
     def test_person_create_rejects_future_start_date(self):

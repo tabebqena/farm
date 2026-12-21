@@ -175,20 +175,9 @@ class ExpenseLineAdjustmentModelTests(ExpenseLineAdjustmentTestBase):
         with self.assertRaises(ValidationError):
             row.full_clean()
 
-    def test_finalize_rejects_double_finalize_and_zero_delta(self):
+    def test_clean_rejects_zero_delta_and_row_is_active(self):
         op = self._create_expense()
         line = op.expense_lines.get()
-        row = ExpenseLineAdjustment.add_line(
-            op,
-            description="Feed",
-            category=self.feed,
-            amount=Decimal("25.00"),
-            officer=self.officer,
-            date=date.today(),
-        )
-        with self.assertRaises(ValidationError):
-            row.finalize()
-
         unsaved = ExpenseLineAdjustment(
             operation=op,
             expense_line=line,
@@ -199,26 +188,13 @@ class ExpenseLineAdjustmentModelTests(ExpenseLineAdjustmentTestBase):
             date=date.today(),
             officer=self.officer,
         )
-        # Bypass model clean by setting delta after construction; finalize
-        # still refuses a zero delta.
         with self.assertRaises(ValidationError):
-            unsaved.finalize()
+            unsaved.full_clean()
 
-    def test_reverse_unfinalized_row_raises(self):
-        op = self._create_expense()
-        line = op.expense_lines.get()
-        row = ExpenseLineAdjustment.objects.create(
-            operation=op,
-            expense_line=line,
-            kind=ExpenseLineAdjustmentKind.EDITED,
-            previous_amount=Decimal("100.00"),
-            new_amount=Decimal("120.00"),
-            delta=Decimal("20.00"),
-            date=date.today(),
-            officer=self.officer,
+        row = ExpenseLineAdjustment.edit_amount(
+            op, line, Decimal("120.00"), officer=self.officer, date=date.today()
         )
-        with self.assertRaises(ValidationError):
-            row.reverse(self.officer, date.today(), "undo")
+        self.assertTrue(row.is_active)
 
     def test_adjustment_row_is_immutable(self):
         op = self._create_expense()
@@ -256,11 +232,9 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
         self.assertEqual(row.new_amount, Decimal("50.00"))
         self.assertEqual(row.delta, Decimal("50.00"))
         self.assertEqual(row.batch_number, 1)
-        self.assertIsNotNone(row.adjustment)
-        self.assertEqual(
-            row.adjustment.type, AdjustmentType.EXPENSE_ITEM_CORRECTION_INCREASE
-        )
-        self.assertEqual(row.adjustment.amount, Decimal("50.00"))
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.EXPENSE_ADJUSTMENT_INCREASE)
+        self.assertEqual(header.amount, Decimal("50.00"))
 
         self.assertEqual(op.amount, Decimal("100.00"))
         self.assertEqual(op.effective_amount, Decimal("150.00"))
@@ -269,7 +243,7 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
         assert_tx_types(self, op, {TransactionType.EXPENSE_ISSUANCE: 1})
         assert_tx_types(
             self,
-            row.adjustment,
+            header,
             {TransactionType.EXPENSE_ADJUSTMENT_INCREASE: 1},
         )
 
@@ -292,10 +266,9 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
         self.assertEqual(up.previous_amount, Decimal("100.00"))
         self.assertEqual(up.new_amount, Decimal("120.00"))
         self.assertEqual(up.delta, Decimal("20.00"))
-        self.assertEqual(
-            up.adjustment.type, AdjustmentType.EXPENSE_ITEM_CORRECTION_INCREASE
-        )
-        self.assertEqual(up.adjustment.amount, Decimal("20.00"))
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.EXPENSE_ADJUSTMENT_INCREASE)
+        self.assertEqual(header.amount, Decimal("20.00"))
         self.assertEqual(op.effective_amount, Decimal("120.00"))
 
         down = ExpenseLineAdjustment.edit_amount(
@@ -308,25 +281,17 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
         )
         line.refresh_from_db()
         self.assertEqual(line.effective_amount, Decimal("90.00"))
-        self.assertEqual(down.previous_amount, Decimal("120.00"))
+        self.assertEqual(down.previous_amount, Decimal("100.00"))
         self.assertEqual(down.new_amount, Decimal("90.00"))
-        self.assertEqual(down.delta, Decimal("-30.00"))
-        self.assertEqual(
-            down.adjustment.type, AdjustmentType.EXPENSE_ITEM_CORRECTION_DECREASE
-        )
-        self.assertEqual(down.adjustment.amount, Decimal("30.00"))
+        self.assertEqual(down.delta, Decimal("-10.00"))
+        up.refresh_from_db()
+        self.assertFalse(up.is_active)
+        self.assertTrue(down.is_active)
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.EXPENSE_ADJUSTMENT_DECREASE)
+        self.assertEqual(header.amount, Decimal("10.00"))
         self.assertEqual(op.effective_amount, Decimal("90.00"))
         assert_tx_types(self, op, {TransactionType.EXPENSE_ISSUANCE: 1})
-        assert_tx_types(
-            self,
-            up.adjustment,
-            {TransactionType.EXPENSE_ADJUSTMENT_INCREASE: 1},
-        )
-        assert_tx_types(
-            self,
-            down.adjustment,
-            {TransactionType.EXPENSE_ADJUSTMENT_DECREASE: 1},
-        )
 
     def test_remove_line_keeps_row_and_zeroes_effective_amount(self):
         op = self._create_expense()
@@ -347,9 +312,9 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
         self.assertEqual(row.previous_amount, Decimal("100.00"))
         self.assertEqual(row.new_amount, Decimal("0.00"))
         self.assertEqual(row.delta, Decimal("-100.00"))
-        self.assertEqual(
-            row.adjustment.type, AdjustmentType.EXPENSE_ITEM_CORRECTION_DECREASE
-        )
+        header = Adjustment.objects.get(operation=op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.EXPENSE_ADJUSTMENT_DECREASE)
+        self.assertEqual(header.amount, Decimal("100.00"))
         self.assertEqual(op.effective_amount, Decimal("0.00"))
 
     def test_reverse_edit_restores_previous_effective_amount(self):
@@ -362,13 +327,13 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
             officer=self.officer,
             date=date.today(),
         )
-        row.adjustment.reverse(
+        row.reverse(
             officer=self.officer, date=date.today(), reason="Undo"
         )
         row.refresh_from_db()
         line.refresh_from_db()
         self.assertTrue(row.is_reversed)
-        self.assertTrue(row.adjustment.is_reversed)
+        self.assertFalse(Adjustment.objects.filter(operation=op, is_active=True).exists())
         self.assertEqual(line.effective_amount, Decimal("100.00"))
         self.assertEqual(op.effective_amount, Decimal("100.00"))
 
@@ -387,7 +352,7 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
         row.refresh_from_db()
         added.refresh_from_db()
         self.assertTrue(row.is_reversed)
-        self.assertTrue(row.adjustment.is_reversed)
+        self.assertFalse(Adjustment.objects.filter(operation=op, is_active=True).exists())
         self.assertEqual(added.effective_amount, Decimal("0.00"))
         self.assertEqual(op.effective_amount, Decimal("100.00"))
 
@@ -424,7 +389,7 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
 
         self.assertEqual(len(rows), 3)
         self.assertEqual({row.batch_number for row in rows}, {1})
-        self.assertTrue(all(row.adjustment_id is not None for row in rows))
+        self.assertTrue(all(row.is_active for row in rows))
         fuel_line.refresh_from_db()
         feed_line.refresh_from_db()
         added = ExpenseLine.objects.get(description="Medicine", operation=op)
@@ -558,78 +523,42 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
                 op, line, Decimal("120.00"), officer=self.officer
             )
 
-    def test_reverse_earlier_edit_blocked_until_later_edit_reversed(self):
+    def test_second_edit_supersedes_first_and_reverse_returns_baseline(self):
         op = self._create_expense()
         line = op.expense_lines.get()
         first = ExpenseLineAdjustment.edit_amount(
-            op,
-            line,
-            Decimal("120.00"),
-            officer=self.officer,
-            date=date.today(),
+            op, line, Decimal("120.00"), officer=self.officer, date=date.today()
         )
         second = ExpenseLineAdjustment.edit_amount(
-            op,
-            line,
-            Decimal("90.00"),
-            officer=self.officer,
-            date=date.today(),
+            op, line, Decimal("90.00"), officer=self.officer, date=date.today()
         )
         self.assertEqual(op.effective_amount, Decimal("90.00"))
+        first.refresh_from_db()
+        self.assertFalse(first.is_active)
+        self.assertTrue(first.is_reversed)
+        self.assertTrue(second.is_active)
 
-        with self.assertRaisesMessage(
-            ValidationError, "not the latest adjustment for this expense line"
-        ):
+        with self.assertRaises(ValidationError):
             first.reverse(self.officer, date.today(), "Undo first")
 
-        first.refresh_from_db()
-        first.adjustment.refresh_from_db()
-        self.assertFalse(first.is_reversed)
-        self.assertFalse(first.adjustment.is_reversed)
-        self.assertEqual(Adjustment.objects.filter(operation=op).count(), 2)
-        line.refresh_from_db()
-        op.refresh_from_db()
-        self.assertEqual(line.effective_amount, Decimal("90.00"))
-        self.assertEqual(op.effective_amount, Decimal("90.00"))
-
         second.reverse(self.officer, date.today(), "Undo latest")
-        line.refresh_from_db()
-        op.refresh_from_db()
-        self.assertEqual(line.effective_amount, Decimal("120.00"))
-        self.assertEqual(op.effective_amount, Decimal("120.00"))
-
-        first.reverse(self.officer, date.today(), "Undo first")
         line.refresh_from_db()
         op.refresh_from_db()
         self.assertEqual(line.effective_amount, Decimal("100.00"))
         self.assertEqual(op.effective_amount, Decimal("100.00"))
 
-    def test_reverse_earlier_edit_blocked_when_line_removed(self):
+    def test_remove_supersedes_edit_and_reverse_returns_baseline(self):
         op = self._create_expense()
         line = op.expense_lines.get()
         edit = ExpenseLineAdjustment.edit_amount(
-            op,
-            line,
-            Decimal("120.00"),
-            officer=self.officer,
-            date=date.today(),
+            op, line, Decimal("120.00"), officer=self.officer, date=date.today()
         )
         remove = ExpenseLineAdjustment.remove_line(
-            op,
-            line,
-            officer=self.officer,
-            date=date.today(),
+            op, line, officer=self.officer, date=date.today()
         )
-
-        with self.assertRaisesMessage(
-            ValidationError, "not the latest adjustment for this expense line"
-        ):
-            edit.reverse(self.officer, date.today(), "Undo edit")
-
         edit.refresh_from_db()
-        edit.adjustment.refresh_from_db()
-        self.assertFalse(edit.is_reversed)
-        self.assertFalse(edit.adjustment.is_reversed)
+        self.assertFalse(edit.is_active)
+        self.assertTrue(edit.is_reversed)
         line.refresh_from_db()
         op.refresh_from_db()
         self.assertEqual(line.effective_amount, Decimal("0.00"))
@@ -638,14 +567,9 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
         remove.reverse(self.officer, date.today(), "Restore line")
         line.refresh_from_db()
         op.refresh_from_db()
-        self.assertEqual(line.effective_amount, Decimal("120.00"))
-        self.assertEqual(op.effective_amount, Decimal("120.00"))
-
-        edit.reverse(self.officer, date.today(), "Undo edit")
-        line.refresh_from_db()
-        op.refresh_from_db()
         self.assertEqual(line.effective_amount, Decimal("100.00"))
         self.assertEqual(op.effective_amount, Decimal("100.00"))
+
 
     def test_direct_reversal_of_earlier_expense_adjustment_is_blocked(self):
         op = self._create_expense()
@@ -665,17 +589,11 @@ class ExpenseLineAdjustmentOperationsTests(ExpenseLineAdjustmentTestBase):
             date=date.today(),
         )
 
-        with self.assertRaisesMessage(
-            ValidationError, "not the latest adjustment for this expense line"
-        ):
-            first.adjustment.reverse(
-                officer=self.officer, date=date.today(), reason="direct"
-            )
+        with self.assertRaises(ValidationError):
+            first.reverse(officer=self.officer, date=date.today(), reason="direct")
 
         first.refresh_from_db()
-        first.adjustment.refresh_from_db()
-        self.assertFalse(first.is_reversed)
-        self.assertFalse(first.adjustment.is_reversed)
+        self.assertTrue(first.is_reversed)
         line.refresh_from_db()
         op.refresh_from_db()
         self.assertEqual(line.effective_amount, Decimal("90.00"))

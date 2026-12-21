@@ -16,6 +16,7 @@ Two access styles are provided:
 from datetime import date as _today
 from decimal import Decimal
 
+from apps.app_base.dates import as_business_date, end_of_day
 from apps.app_base.money import MONEY_PLACES, MONEY_QUANTUM, QUANTITY_PLACES
 from apps.app_operation.models.operation_type import OperationType
 
@@ -70,7 +71,7 @@ def active_lines_queryset(product=None, invoice_item=None, as_of=None):
     if invoice_item is not None:
         qs = qs.filter(invoice_item=invoice_item)
     if as_of is not None:
-        qs = qs.filter(date__lte=as_of)
+        qs = qs.filter(date__lte=end_of_day(as_of))
     return qs
 
 
@@ -195,7 +196,11 @@ def capital_delta(product, as_of=None) -> Decimal:
         ).select_related("operation")
     )
     if as_of is not None:
-        entries = [entry for entry in entries if entry.date <= as_of]
+        entries = [
+            entry
+            for entry in entries
+            if as_business_date(entry.date) <= as_business_date(as_of)
+        ]
     if not entries:
         return Decimal("0.00")
     on_hand = remaining_quantity(product, as_of=as_of)
@@ -239,7 +244,7 @@ def _movement_qty_subquery(as_of=None):
 
     qs = InventoryMovementLine.objects.filter(_active_lines_filter())
     if as_of is not None:
-        qs = qs.filter(date__lte=as_of)
+        qs = qs.filter(date__lte=end_of_day(as_of))
     return (
         qs.filter(product=OuterRef("pk"))
         .values("product")
@@ -282,7 +287,7 @@ def _capital_subquery(as_of=None):
         product=OuterRef("product"),
     )
     if as_of is not None:
-        moved_qty = moved_qty.filter(date__lte=as_of)
+        moved_qty = moved_qty.filter(date__lte=end_of_day(as_of))
     moved_qty = (
         moved_qty.values("product")
         .annotate(total=Sum(_movement_sign_case()))
@@ -319,7 +324,7 @@ def _capital_subquery(as_of=None):
         operation__reversed_by__isnull=True,
     )
     if as_of is not None:
-        qs = qs.filter(date__lte=as_of)
+        qs = qs.filter(date__lte=end_of_day(as_of))
     return qs.values("product").annotate(total=Sum(scaled)).values("total")[:1]
 
 
@@ -438,7 +443,7 @@ def _moved_qty_subquery(entity=None, as_of=None):
 
     qs = InventoryMovementLine.objects.filter(_active_lines_filter())
     if as_of is not None:
-        qs = qs.filter(date__lte=as_of)
+        qs = qs.filter(date__lte=end_of_day(as_of))
     if entity is not None:
         qs = qs.filter(product__entity=entity)
     return (
@@ -474,12 +479,14 @@ def pending_items(entity=None, as_of=None):
     qty_field = DecimalField(max_digits=14, decimal_places=QUANTITY_PLACES)
     adjustment_filter = {
         "invoice_item": OuterRef("pk"),
-        "reversed_by__isnull": True,
-        "reversal_of__isnull": True,
+        "is_active": True,
         "new_quantity__isnull": False,
     }
     if as_of is not None:
-        adjustment_filter["date__lte"] = as_of
+        adjustment_filter["date__lte"] = end_of_day(as_of)
+        adjustment_filter.pop("reversed_by__isnull", None)
+        adjustment_filter.pop("reversal_of__isnull", None)
+        adjustment_filter["is_active"] = True
     latest_adjusted_quantity = Subquery(
         InvoiceItemAdjustment.objects.filter(**adjustment_filter)
         .order_by("-pk")
@@ -519,7 +526,7 @@ def pending_items(entity=None, as_of=None):
     if entity is not None:
         qs = qs.filter(_inventory_side_q(entity))
     if as_of:
-        qs = qs.filter(operation__date__lte=as_of)
+        qs = qs.filter(operation__date__lte=end_of_day(as_of))
 
     qs = (
         qs.annotate(has_addition=has_addition)

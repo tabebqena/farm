@@ -9,7 +9,9 @@ from .adjustment import (
     RecordAccountingAdjustmentView,
     RecordItemAdjustmentView,
     ReverseAdjustmentView,
+    ReverseExpenseLineAdjustmentView,
     ReverseItemAdjustmentView,
+    ReversePriceAdjustmentView,
 )
 from .adjustments_list import AdjustmentsListView
 from .attachments import (
@@ -104,5 +106,7 @@ __all__ = [
     "RecordAccountingAdjustmentView",
     "RecordItemAdjustmentView",
     "ReverseAdjustmentView",
+    "ReverseExpenseLineAdjustmentView",
     "ReverseItemAdjustmentView",
+    "ReversePriceAdjustmentView",
 ]

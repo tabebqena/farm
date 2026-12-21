@@ -159,59 +159,33 @@ class LineContractTests(LineContractTestBase):
         self.assertEqual(line.effective_quantity, Decimal("0.00"))
         self.assertEqual(line.effective_unit_price, Decimal("0.00"))
 
-    def test_adjustment_line_adjustment_property_covers_all_cases(self):
-        header = Adjustment(
-            operation=self.purchase,
-            type=AdjustmentType.PURCHASE_DISCOUNT,
-            amount=Decimal("5.00"),
-            reason="discount",
-            date=date.today(),
-            officer=self.officer,
-        )
-        header.full_clean()
-        header.save()
-        self.assertIsNone(header.line_adjustment)
-
+    def test_line_adjustments_no_longer_link_to_accounting_adjustment(self):
         item_row = InvoiceItemAdjustment.apply_changes(
             self.purchase,
-            [
-                {
-                    "item": self.item,
-                    "new_quantity": None,
-                    "new_unit_price": Decimal("90.00"),
-                }
-            ],
+            [{"item": self.item, "new_quantity": None, "new_unit_price": Decimal("90.00")}],
             date=date.today(),
             officer=self.officer,
         )[0]
-        self.assertEqual(item_row.adjustment.line_adjustment, item_row)
+        self.assertFalse(hasattr(item_row, "adjustment"))
+        header = Adjustment.objects.get(operation=self.purchase, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.PURCHASE_ADJUSTMENT_DECREASE)
+        self.assertEqual(header.amount, Decimal("100.00"))
 
         expense_row = apply_line_changes(
             self.expense,
-            [
-                {
-                    "action": "add",
-                    "description": "Feed",
-                    "category": self.feed,
-                    "amount": Decimal("25.00"),
-                }
-            ],
+            [{"action": "add", "description": "Feed", "category": self.feed, "amount": Decimal("25.00")}],
             officer=self.officer,
             date=date.today(),
         )[0]
-        self.assertEqual(expense_row.adjustment.line_adjustment, expense_row)
+        self.assertFalse(hasattr(expense_row, "adjustment"))
+        header = Adjustment.objects.get(operation=self.expense, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.EXPENSE_ADJUSTMENT_INCREASE)
+        self.assertEqual(header.amount, Decimal("25.00"))
 
-    def test_derive_adjustment_type_rejects_unsupported_operation(self):
-        row = InvoiceItemAdjustment(
-            operation=self.expense,
-            invoice_item=self.item,
-            type=InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
-            new_unit_price=Decimal("90.00"),
-            date=date.today(),
-            officer=self.officer,
-        )
-        with self.assertRaises(ValidationError):
-            row._derive_adjustment_type(True)
+    def test_header_type_mapping_rejects_unsupported_operation(self):
+        from apps.app_operation.models.operation_type import OperationType
+
+        self.assertIsNone(AdjustmentType.header_type_for(OperationType.BIRTH, True))
 
     def test_shared_batch_number_mixin_peek_and_explicit_sync(self):
         self.assertEqual(InvoiceItem.next_batch_number(self.purchase), 2)

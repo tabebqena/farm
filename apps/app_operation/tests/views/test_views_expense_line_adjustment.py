@@ -252,21 +252,25 @@ class ExpenseLineAdjustmentViewTests(TestCase):
         )
         rows = list(
             ExpenseLineAdjustment.objects.filter(
-                operation=self.op, expense_line=self.line
+                operation=self.op,
+                expense_line=self.line,
+                reversal_of__isnull=True,
             ).order_by("pk")
         )
         self.assertEqual(len(rows), 2)
 
+        self.assertTrue(rows[0].is_reversed)
+        self.assertFalse(rows[0].is_active)
         response = self.client.post(
-            reverse("reverse_adjustment", kwargs={"adjustment_id": rows[0].adjustment_id}),
+            reverse(
+                "reverse_expense_line_adjustment",
+                kwargs={"expense_line_adjustment_id": rows[0].pk},
+            ),
             {"reversal_reason": "Undo older"},
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(
-            response, "not the latest adjustment for this expense line"
-        )
+        self.assertEqual(response.status_code, 302)
         rows[0].refresh_from_db()
-        self.assertFalse(rows[0].is_reversed)
+        self.assertTrue(rows[0].is_reversed)
         self.line.refresh_from_db()
         self.op.refresh_from_db()
         self.assertEqual(self.line.effective_amount, Decimal("90.00"))

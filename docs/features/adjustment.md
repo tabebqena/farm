@@ -4,6 +4,41 @@
 
 ---
 
+---
+
+## Single-active header + audit lines (ledger-authoritative)
+
+- **One active accounting `Adjustment` header per operation.** It is immutable
+  and edited by reverse-and-replace; only the header issues the operation's
+  `*_ADJUSTMENT_INCREASE/DECREASE` ledger transaction. `Adjustment.amount` is
+  the snapshot equal to its own issuance transaction, not a calculation
+  source; header `type` is one of the six generic
+  `PURCHASE/SALE/EXPENSE_ADJUSTMENT_INCREASE/DECREASE` values.
+- **Transactions are authoritative for money calculations.** `effective_amount`
+  and every as-of calculation sum active obligation transactions through
+  `apps/app_transaction/obligation.py` (`Transaction.operation` indexed FK):
+  issuance + adjustment increases − adjustment decreases; payments excluded.
+- **Audit rows link to the operation (no 1:1 accounting link):**
+  - `InvoiceItemAdjustment` — at most one active row per item (`is_active`
+    partial unique constraint), complete baseline-relative snapshot; recording
+    a change auto-reverses the previous active row. Reversing returns the item
+    to baseline.
+  - `ExpenseLineAdjustment` — at most one active row per line; baseline-relative
+    `previous_amount`/`new_amount`/`delta`.
+  - `PriceAdjustment` — sibling audit row for signed total adjustments without
+    touching child lines; one active row per operation; `previous_amount = 0`,
+    signed `new_amount`, `delta = new_amount`.
+- The "reverse only the latest adjustment" guard is **removed**: each line/item
+  has one active row, so the row to reverse is unambiguous. Superseded rows are
+  already reversed and fail through the existing already-reversed path.
+- All mutations go through `apps/app_adjustment/services.py`
+  (`apply_line_changes`, `record_price_adjustment`, `reverse_audit_row`):
+  operation-row lock → audit changes/auto-supersede → reverse old header → issue
+  replacement header (none when net is zero).
+- Datetimes are stored UTC; display is `Africa/Cairo`; `as_of` means the end of
+  that Cairo business day. Migration pairs reverse and replace at the same run
+  datetime.
+
 ## Shared line & adjustment contract
 
 `InvoiceItem` (product-backed lines) and `ExpenseLine` (category-backed lines)
@@ -17,14 +52,15 @@ remain separate concrete tables, but share one behavioral layer in
   lines express their single amount as `quantity=1` and `unit_price=amount`;
   a removed expense line has effective quantity `0`.
 - **Batch numbering** (`BatchNumberMixin`) — `InvoiceItem`, `ExpenseLine`,
-  `InvoiceItemAdjustment` and `ExpenseLineAdjustment` share one implementation
-  of peek/allocate/sync, keeping their existing `NumberCounter.Kind` scopes.
+  `InvoiceItemAdjustment`, `ExpenseLineAdjustment` and `PriceAdjustment` share
+  one implementation of peek/allocate/sync, keeping their existing
+  `NumberCounter.Kind` scopes.
 - **Line-adjustment lifecycle** (`LineAdjustmentMixin`) — both adjustment
-  documents share batch allocation, `finalize()` (creating the linked accounting
-  `Adjustment`), the "latest active row for this line" reversal guard, and
-  atomic reversal. Kind-specific hooks keep product-only behavior (purchase
-  cost sync, moved-quantity guard, template validation) on the invoice path and
-  category validation on the expense path.
+  documents share batch allocation, single-active auto-supersede, baseline
+  snapshots and atomic reversal coordinated with the operation header.
+  Kind-specific hooks keep product-only behavior (purchase cost sync,
+  moved-quantity guard, template validation) on the invoice path and category
+  validation on the expense path.
 - **Uniform service** (`apps/app_adjustment/services.py::apply_line_changes`) —
   callers submit one uniform change shape (`add` / `edit` / `remove`) for
   Purchase, Sale or Expense operations; the service dispatches to the matching
@@ -167,7 +203,9 @@ row records exactly one line change (`ADDED`, `EDITED`, `REMOVED`) on an
 
 ## Effective amount
 
-`operation.effective_amount` (or equivalent) = `operation.amount` +/- sum of all active (non-reversed) adjustments.
+`operation.effective_amount` is the transaction-backed active obligation sum
+(issuance + adjustment increases − adjustment decreases; `as_of` uses the end of
+that Cairo business day).
 
 ---
 

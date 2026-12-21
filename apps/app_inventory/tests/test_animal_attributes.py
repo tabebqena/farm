@@ -20,6 +20,7 @@ from apps.app_inventory.tests.general import (
 )
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import PurchaseOperation
+from apps.app_base.dates import as_business_date
 
 
 class ProductTemplateAnimalAttributesTest(TestCase):
@@ -149,7 +150,7 @@ class ProductAnimalAttributesTest(TestCase):
             birth_date=date(2026, 1, 15),
         )
         self.assertEqual(products[0].gender, Product.Gender.FEMALE)
-        self.assertEqual(products[0].birth_date, date(2026, 1, 15))
+        self.assertEqual(as_business_date(products[0].birth_date), date(2026, 1, 15))
 
     def test_explicit_gender_overrides_template(self):
         entity = make_entity(EntityType.PROJECT)

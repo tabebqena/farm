@@ -35,6 +35,7 @@ SCOPED_MODEL_LABELS = (
     "app_adjustment.Adjustment",
     "app_adjustment.ExpenseLineAdjustment",
     "app_adjustment.InvoiceItemAdjustment",
+    "app_adjustment.PriceAdjustment",
     "app_inventory.ProductTemplate",
     "app_inventory.Product",
     "app_inventory.InvoiceItem",
@@ -91,6 +92,7 @@ def build_entity_scope(entity_id: int) -> EntityScope:
         Adjustment,
         ExpenseLineAdjustment,
         InvoiceItemAdjustment,
+        PriceAdjustment,
     )
     from apps.app_animal.models import MedicalRecord
     from apps.app_entity.models import (

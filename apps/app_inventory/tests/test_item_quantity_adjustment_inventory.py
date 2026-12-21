@@ -164,15 +164,7 @@ class PurchaseQuantityIncreaseInventoryTest(_QuantityAdjustmentFixture):
     def test_reversing_increase_restores_quantity_cap(self):
         op, item = self._make_purchase(qty=Decimal("10.00"), received=Decimal("10.00"))
         adj = self._adjust_qty(item, Decimal("12.00"), increase=True)
-        InvoiceItemAdjustment.objects.create(
-            operation=op,
-            invoice_item=item,
-            type=InvoiceItemAdjustmentType.PURCHASE_ITEM_INCREASE,
-            new_quantity=Decimal("12.00"),
-            date=date.today(),
-            officer=self.officer,
-            reversal_of=adj,
-        )
+        adj.reverse(officer=self.officer, date=date.today(), reason="undo increase")
 
         payload = json.loads(InvoiceItem.build_movement_json(op))
         data = payload[str(item.pk)]

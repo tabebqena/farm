@@ -17,6 +17,7 @@ from apps.app_entity.models import Entity, EntityType
 from apps.app_operation.models.attachments import OperationAttachment
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import CorrectionOperation
+from apps.app_base.dates import as_business_date
 
 User = get_user_model()
 
@@ -58,7 +59,7 @@ class OperationAttachmentTests(TestCase):
         self.assertEqual(response.status_code, 302)
         attachment = OperationAttachment.objects.get(operation=self.operation)
         self.assertEqual(attachment.title, "Invoice scan")
-        self.assertEqual(attachment.date, date(2026, 6, 1))
+        self.assertEqual(as_business_date(attachment.date), date(2026, 6, 1))
         self.assertEqual(attachment.officer, self.officer)
         self.assertTrue(attachment.file.name.startswith("operation_files/"))
 

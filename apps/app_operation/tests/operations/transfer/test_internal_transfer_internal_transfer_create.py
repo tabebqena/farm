@@ -13,6 +13,7 @@ from apps.app_operation.models.proxies import (
 )
 from apps.app_operation.tests.base import assert_tx_types
 from apps.app_transaction.transaction_type import TransactionType
+from apps.app_base.dates import as_business_date
 
 User = get_user_model()
 
@@ -286,7 +287,7 @@ class InternalTransferCreateTest(TestCase):
 
         op.refresh_from_db()
         self.assertEqual(op.description, "edited after drain")
-        self.assertEqual(op.date, date.today())
+        self.assertEqual(as_business_date(op.date), date.today())
         # Metadata edits never move money.
         self.source_entity.refresh_from_db()
         self.assertEqual(self.source_entity.balance, Decimal("0.00"))

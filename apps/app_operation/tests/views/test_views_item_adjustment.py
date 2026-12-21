@@ -83,16 +83,12 @@ class RecordItemAdjustmentViewTests(TestCase):
                 InvoiceItemAdjustmentType.PURCHASE_ITEM_DECREASE,
             ],
         )
-        self.assertEqual(
-            [row.adjustment.type for row in rows],
-            [
-                AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE,
-                AdjustmentType.PURCHASE_ITEM_CORRECTION_DECREASE,
-            ],
-        )
         for row in rows:
-            self.assertIsNotNone(row.adjustment)
-            self.assertEqual(row.adjustment.get_all_transactions().count(), 1)
+            self.assertTrue(row.is_active)
+        header = Adjustment.objects.get(operation=self.op, is_active=True)
+        self.assertEqual(header.type, AdjustmentType.PURCHASE_ADJUSTMENT_DECREASE)
+        self.assertEqual(header.amount, Decimal("200.00"))
+        self.assertEqual(header.get_all_transactions().count(), 1)
         self.op.refresh_from_db()
         self.assertEqual(self.op.effective_amount, Decimal("1300.00"))
 
@@ -152,14 +148,14 @@ class RecordItemAdjustmentViewTests(TestCase):
         row1.refresh_from_db()
         row2.refresh_from_db()
         self.assertTrue(row1.is_reversed)
-        self.assertTrue(row1.adjustment.is_reversed)
+        self.assertFalse(row1.is_active)
         self.assertFalse(row2.is_reversed)
-        self.assertFalse(row2.adjustment.is_reversed)
+        self.assertTrue(row2.is_active)
         self.op.refresh_from_db()
         self.assertEqual(self.op.effective_amount, Decimal("1400.00"))
         self.assertEqual(Adjustment.objects.filter(operation=self.op).count(), 3)
 
-    def test_reverse_earlier_adjustment_on_same_item_blocked(self):
+    def test_second_adjustment_supersedes_the_first(self):
         self.client.post(
             self.url,
             {
@@ -178,19 +174,21 @@ class RecordItemAdjustmentViewTests(TestCase):
         )
         rows = list(
             InvoiceItemAdjustment.objects.filter(
-                operation=self.op, invoice_item=self.item1
+                operation=self.op,
+                invoice_item=self.item1,
+                reversal_of__isnull=True,
             ).order_by("pk")
         )
         self.assertEqual(len(rows), 2)
-
-        response = self.client.post(
-            reverse("reverse_item_adjustment", kwargs={"item_adjustment_id": rows[0].pk}),
-            {"reversal_reason": "Undo older"},
+        self.assertTrue(rows[0].is_reversed)
+        self.assertFalse(rows[0].is_active)
+        self.assertTrue(rows[1].is_active)
+        self.assertEqual(
+            InvoiceItemAdjustment.objects.filter(
+                operation=self.op, invoice_item=self.item1, is_active=True
+            ).count(),
+            1,
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "not the latest adjustment for this item")
-        rows[0].refresh_from_db()
-        self.assertFalse(rows[0].is_reversed)
         self.item1.refresh_from_db()
         self.op.refresh_from_db()
         self.assertEqual(self.item1.adjusted_unit_price, Decimal("80.00"))

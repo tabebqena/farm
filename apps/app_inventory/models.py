@@ -14,6 +14,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from apps.app_base.fields import BusinessDateTimeField
 from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 from django.utils.translation import gettext_lazy as _
 
@@ -442,60 +443,51 @@ class InvoiceItem(OperationLineMixin, AmountCleanMixin, BaseModel):
         """True when an added item's addition was reversed and nothing is active."""
         if not self.has_addition_rows:
             return False
-        return not self.item_adjustments.filter(
-            reversed_by__isnull=True,
-            reversal_of__isnull=True,
-        ).exists()
+        return not self.item_adjustments.filter(is_active=True).exists()
 
-    def adjusted_quantity_as_of(self, as_of=None) -> Decimal:
-        """Effective quantity as of *as_of* (None = all active rows).
+    def _active_adjustment_as_of(self, as_of=None, *, field):
+        from django.db.models import Q
 
-        Uses the latest active, non-mirror row dated on/before *as_of*, else
-        the base quantity (0 for items created via an ``ADDED`` row).
-        """
         qs = self.item_adjustments.filter(
-            reversed_by__isnull=True,
-            reversal_of__isnull=True,
-            new_quantity__isnull=False,
+            reversal_of__isnull=True, **{f"{field}__isnull": False}
         )
         if as_of is not None:
-            qs = qs.filter(date__lte=as_of)
-        last_qty = qs.order_by("-pk").values_list("new_quantity", flat=True).first()
-        if last_qty is not None:
-            return last_qty
+            from apps.app_base.dates import end_of_day
+
+            boundary = end_of_day(as_of)
+            qs = qs.filter(date__lte=boundary).filter(
+                Q(reversed_by__isnull=True) | Q(reversed_by__date__gt=boundary)
+            )
+        else:
+            qs = qs.filter(is_active=True)
+        return qs.order_by("-date", "-pk").first()
+
+    def adjusted_quantity_as_of(self, as_of=None) -> Decimal:
+        """Effective quantity as of *as_of* (baseline fallback)."""
+        row = self._active_adjustment_as_of(as_of, field="new_quantity")
+        if row is not None:
+            return row.new_quantity
         if self.has_addition_rows:
             return Decimal("0")
         return self.quantity
 
     @property
     def adjusted_quantity(self) -> Decimal:
-        """Effective quantity = most recent ``new_quantity`` from active
-        (non-reversed, non-mirror) item adjustments, else the base quantity.
-        An item created via an ADDED row has base 0 (so a reversed addition
-        leaves effective quantity 0)."""
+        """Effective quantity from the single active row, else baseline."""
         return self.adjusted_quantity_as_of(None)
 
     def adjusted_unit_price_as_of(self, as_of=None) -> Decimal:
-        """Effective unit price as of *as_of* (None = all active rows)."""
-        qs = self.item_adjustments.filter(
-            reversed_by__isnull=True,
-            reversal_of__isnull=True,
-            new_unit_price__isnull=False,
-        )
-        if as_of is not None:
-            qs = qs.filter(date__lte=as_of)
-        last_price = qs.order_by("-pk").values_list("new_unit_price", flat=True).first()
-        if last_price is not None:
-            return last_price
+        """Effective unit price as of *as_of* (baseline fallback)."""
+        row = self._active_adjustment_as_of(as_of, field="new_unit_price")
+        if row is not None:
+            return row.new_unit_price
         if self.has_addition_rows:
             return Decimal("0")
         return self.unit_price
 
     @property
     def adjusted_unit_price(self) -> Decimal:
-        """Effective unit price = most recent ``new_unit_price`` from active
-        (non-reversed, non-mirror) item adjustments, else the base price.
-        An item created via an ADDED row has base 0."""
+        """Effective unit price from the single active row, else baseline."""
         return self.adjusted_unit_price_as_of(None)
 
     @property
@@ -953,7 +945,7 @@ class Product(AmountCleanMixin, BaseModel):
         default=Gender.UNKNOWN,
         help_text=_("Individual animal sex; defaults from the template when born."),
     )
-    birth_date = models.DateField(_("birth date"), null=True, blank=True)
+    birth_date = BusinessDateTimeField(_("birth date"), null=True, blank=True)
     mother = models.ForeignKey(
         "self",
         related_name="offspring",
@@ -1398,7 +1390,7 @@ class InventoryMovementLine(ImmutableMixin, BaseModel):
         decimal_places=QUANTITY_PLACES,
         validators=[MinValueValidator(Decimal("0.01"))],
     )
-    date = models.DateField(_("date"), default=today_date.today)
+    date = BusinessDateTimeField(_("date"), default=today_date.today)
     notes = models.TextField(_("notes"), blank=True)
     reversal_of = models.OneToOneField(
         "self",
@@ -2108,7 +2100,7 @@ class ProductCapitalValuation(ImmutableMixin, BaseModel):
             "proportionally as that quantity leaves stock."
         ),
     )
-    date = models.DateField(_("date"), default=today_date.today)
+    date = BusinessDateTimeField(_("date"), default=today_date.today)
     notes = models.TextField(_("notes"), blank=True)
     officer = models.ForeignKey(
         settings.AUTH_USER_MODEL,

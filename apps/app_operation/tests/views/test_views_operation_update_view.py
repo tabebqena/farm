@@ -11,6 +11,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.app_base.dates import as_business_date
 from apps.app_entity.models import Entity, EntityType
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import (
@@ -70,7 +71,7 @@ class OperationUpdateViewTest(TestCase):
         response = self._post()
         self.assertEqual(response.status_code, 302)
         self.operation.refresh_from_db()
-        self.assertEqual(self.operation.date, TODAY)
+        self.assertEqual(as_business_date(self.operation.date), TODAY)
         self.assertEqual(self.operation.description, "new notes")
 
     def test_date_edit_before_period_start_is_blocked(self):
@@ -79,7 +80,7 @@ class OperationUpdateViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "cannot be dated before")
         self.operation.refresh_from_db()
-        self.assertEqual(self.operation.date, OP_DATE)
+        self.assertEqual(as_business_date(self.operation.date), OP_DATE)
 
     def test_invalid_date_format_is_rejected(self):
         """A malformed date string raises a friendly error and changes nothing."""
@@ -87,7 +88,7 @@ class OperationUpdateViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Invalid date format")
         self.operation.refresh_from_db()
-        self.assertEqual(self.operation.date, OP_DATE)
+        self.assertEqual(as_business_date(self.operation.date), OP_DATE)
 
     def test_date_edit_blocked_when_period_closed(self):
         """Once books are locked, date edits into/to the locked zone are blocked."""
@@ -97,7 +98,7 @@ class OperationUpdateViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "locked through")
         self.operation.refresh_from_db()
-        self.assertEqual(self.operation.date, OP_DATE)
+        self.assertEqual(as_business_date(self.operation.date), OP_DATE)
 
     def test_date_edit_out_of_locked_zone_is_blocked(self):
         """An entry dated inside the locked zone cannot be re-dated out of it."""
@@ -108,7 +109,7 @@ class OperationUpdateViewTest(TestCase):
         self.assertContains(response, "cannot")
         self.assertContains(response, "locked")
         self.operation.refresh_from_db()
-        self.assertEqual(self.operation.date, OP_DATE)
+        self.assertEqual(as_business_date(self.operation.date), OP_DATE)
 
     def test_description_edit_still_allowed_when_period_closed(self):
         """Locking blocks date edits only, not description edits."""
@@ -118,7 +119,7 @@ class OperationUpdateViewTest(TestCase):
         self.assertEqual(response.status_code, 302)
         self.operation.refresh_from_db()
         self.assertEqual(self.operation.description, "updated notes")
-        self.assertEqual(self.operation.date, OP_DATE)
+        self.assertEqual(as_business_date(self.operation.date), OP_DATE)
 
 
 class OperationUpdateViewDrainedFundTest(TestCase):
@@ -164,4 +165,4 @@ class OperationUpdateViewDrainedFundTest(TestCase):
         self.assertEqual(response.status_code, 302)
         self.operation.refresh_from_db()
         self.assertEqual(self.operation.description, "updated after drain")
-        self.assertEqual(self.operation.date, TODAY)
+        self.assertEqual(as_business_date(self.operation.date), TODAY)

@@ -125,33 +125,15 @@ class AdjustableMixin(BaseModelMixin):
 
     @property
     def effective_amount(self):
-        """Net amount after applying active (non-reversed) adjustments."""
+        """Effective obligation amount from the authoritative ledger."""
         if not hasattr(self, self._amount_field_name):
             raise AttributeError(
                 _("%(class)s must define amount field %(field)s.")
                 % {"class": self.__class__.__name__, "field": self._amount_field_name}
             )
-        base_val = getattr(self, self._amount_field_name, Decimal("0.00"))
-        adjustments_mgr = getattr(self, self._adjustments_related_name, None)
-        if not adjustments_mgr:
-            return Decimal(base_val)
+        from apps.app_transaction.obligation import operation_effective_amount
 
-        from apps.app_adjustment.models import AdjustmentType
-
-        reduction_types = [t for t in AdjustmentType if AdjustmentType.is_reduction(t)]
-
-        active_qs = adjustments_mgr.filter(active_records_q())
-        stats = active_qs.aggregate(
-            inc=Sum("amount", filter=~Q(type__in=reduction_types)),
-            dec=Sum("amount", filter=Q(type__in=reduction_types)),
-        )
-
-        # SQLite hands aggregates back with float residue; round to the stored
-        # money quantum before the value is compared or saved anywhere.
-        inc = quantize_money(stats["inc"] or Decimal("0.00"))
-        dec = quantize_money(stats["dec"] or Decimal("0.00"))
-
-        return base_val + inc - dec
+        return operation_effective_amount(self)
 
 
 class SourceFundMixin(BaseModelMixin):

@@ -24,6 +24,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.logging_utils import audit_logger, logger
 from apps.app_base.batch import Origin
+from apps.app_base.fields import BusinessDateTimeField
 from apps.app_base.mixins import AmountCleanMixin, ImmutableMixin
 from apps.app_base.models import BaseModel
 from apps.app_base.money import MONEY_PLACES
@@ -54,7 +55,7 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         "officer": {},
         "reversal_of": {"ALLOW_SET": True},
     }
-    date = models.DateTimeField(default=timezone.now)
+    date = BusinessDateTimeField(default=timezone.now)
     # source is the fund that gives the amount.
     source = models.ForeignKey(
         "app_entity.Entity",
@@ -99,6 +100,15 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
     )
     object_id = models.PositiveIntegerField(null=False, blank=False)
     document = GenericForeignKey("content_type", "object_id")
+    #: Calculation axis: the operation this transaction contributes to.
+    operation = models.ForeignKey(
+        "app_operation.Operation",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="transactions",
+        verbose_name=_("operation"),
+    )
 
     officer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -327,11 +337,19 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         logger.debug(f"Date resolved | date={resolved_date}")
 
         logger.debug("Creating Transaction record in database")
+        operation = None
+        from apps.app_operation.models.operation import Operation
+
+        if isinstance(document, Operation):
+            operation = document
+        else:
+            operation = getattr(document, "operation", None)
         tx = Transaction.objects.create(
             source=source,
             target=target,
             type=tx_type,
             document=document,
+            operation=operation,
             amount=Decimal(str(amount)) if not isinstance(amount, Decimal) else amount,
             officer=officer or document.officer,
             description=description
@@ -423,6 +441,7 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
             content_type=self.content_type,
             object_id=self.object_id,
             document=self.document,
+            operation=self.operation,
         )
         from apps.app_audit import context as provenance
         from apps.app_audit import reasons
@@ -445,6 +464,11 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         )
 
         return reversal
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["operation", "type"], name="transaction_operation_type_idx"),
+        ]
 
     def get_absolute_url(self):
         """URL of this transaction's detail page."""

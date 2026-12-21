@@ -24,6 +24,7 @@ from decimal import Decimal
 
 from django.db.models import Q
 
+from apps.app_base.dates import as_business_date
 from apps.app_base.money import quantize_money
 from apps.app_transaction.models import Transaction
 from apps.app_transaction.transaction_type import TransactionType
@@ -56,7 +57,7 @@ def balances_by_date(entity, dates):
             running += tx["amount"]
         if tx["source_id"] == entity.pk:
             running -= tx["amount"]
-        timeline_dates.append(tx["date"].date())
+        timeline_dates.append(as_business_date(tx["date"]))
         timeline_balances.append(running)
 
     balances = {}

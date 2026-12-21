@@ -17,6 +17,7 @@ from .models import (
     AdjustmentType,
     ExpenseLineAdjustment,
     InvoiceItemAdjustment,
+    PriceAdjustment,
 )
 
 
@@ -32,6 +33,7 @@ class FinancialAdjustmentTypeFilter(admin.SimpleListFilter):
             (t.value, t.label)
             for t in AdjustmentType
             if not AdjustmentType.is_item_correction(t)
+            and not AdjustmentType.is_header(t)
         ]
 
     def queryset(self, request, queryset):
@@ -61,13 +63,13 @@ class InvoiceItemAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
         "type",
         "new_quantity",
         "new_unit_price",
-        "adjustment",
+        "is_active",
         "date",
         "officer",
     )
-    list_filter = ("kind", "type", "origin", "date")
+    list_filter = ("kind", "type", "origin", "is_active", "date")
     search_fields = ("operation__description", "reason", "invoice_item__description")
-    raw_id_fields = ("operation", "invoice_item", "adjustment", "officer")
+    raw_id_fields = ("operation", "invoice_item", "officer")
     date_hierarchy = "date"
 
 
@@ -83,11 +85,32 @@ class ExpenseLineAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
         "previous_amount",
         "new_amount",
         "delta",
-        "adjustment",
+        "is_active",
         "date",
         "officer",
     )
-    list_filter = ("kind", "origin", "date")
+    list_filter = ("kind", "origin", "is_active", "date")
     search_fields = ("operation__description", "reason", "expense_line__description")
-    raw_id_fields = ("operation", "expense_line", "adjustment", "officer")
+    raw_id_fields = ("operation", "expense_line", "officer")
+    date_hierarchy = "date"
+
+
+@admin.register(PriceAdjustment)
+class PriceAdjustmentAdmin(NoDeleteModelAdminMixin, admin.ModelAdmin):
+    """Admin for :class:`PriceAdjustment` (signed total-adjustment audit rows)."""
+
+    list_display = (
+        "id",
+        "operation",
+        "kind",
+        "previous_amount",
+        "new_amount",
+        "delta",
+        "is_active",
+        "date",
+        "officer",
+    )
+    list_filter = ("kind", "origin", "is_active", "date")
+    search_fields = ("operation__description", "reason")
+    raw_id_fields = ("operation", "officer")
     date_hierarchy = "date"

@@ -327,7 +327,7 @@ FORMAT_MODULE_PATH = [
     "farm.formats",
 ]
 
-TIME_ZONE = "UTC"
+TIME_ZONE = "Africa/Cairo"
 
 USE_I18N = True
 

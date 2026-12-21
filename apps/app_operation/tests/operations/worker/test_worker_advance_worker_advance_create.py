@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 
+from apps.app_base.dates import as_business_date
 from apps.app_entity.models import StakeholderRole
 from apps.app_operation.models.proxies import WorkerAdvanceOperation
 from apps.app_transaction.transaction_type import TransactionType
@@ -308,7 +309,7 @@ class WorkerAdvanceCreateTest(BaseOperationTestCase):
 
         op.refresh_from_db()
         self.assertEqual(op.description, "edited after drain")
-        self.assertEqual(op.date, date.today())
+        self.assertEqual(as_business_date(op.date), date.today())
         # Metadata edits never move money.
         self.project.refresh_from_db()
         self.assertEqual(self.project.balance, Decimal("0.00"))

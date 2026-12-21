@@ -10,6 +10,7 @@ from apps.app_inventory.models import Product, ProductTemplate
 from apps.app_inventory.tests.general import make_invoice_item, make_operation
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import BirthOperation, DeathOperation
+from apps.app_base.dates import as_business_date
 
 User = get_user_model()
 
@@ -95,7 +96,7 @@ class BirthAnimalAttributesTest(TestCase):
         newborn = op.movement_lines.first().product
         self.assertIsNotNone(newborn)
         self.assertEqual(newborn.gender, Product.Gender.FEMALE)
-        self.assertEqual(newborn.birth_date, date.today())
+        self.assertEqual(as_business_date(newborn.birth_date), date.today())
         self.assertEqual(newborn.mother, self.mother)
 
     def test_birth_defaults_newborn_template_to_gives_birth_to(self):

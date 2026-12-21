@@ -16,6 +16,7 @@ from apps.app_entity.models.category import (
     FinancialCategory,
 )
 from apps.app_entity.views.project_setup_wizard import SESSION_KEY
+from apps.app_base.dates import as_business_date
 from apps.app_inventory.tests.general import make_product_template, make_user
 
 
@@ -180,7 +181,7 @@ class ProjectSetupWizardIntegrationTest(TestCase):
         self.assertEqual(response.status_code, 200)
 
         project = Entity.objects.get(name="Backdated Project")
-        self.assertEqual(project.start_date.date(), start_date)
+        self.assertEqual(as_business_date(project.start_date), start_date)
         self.assertEqual(project.entry_floor, start_date)
 
     def test_category_failure_rolls_back_and_redirects_to_step_2(self):

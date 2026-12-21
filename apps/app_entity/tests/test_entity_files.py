@@ -14,6 +14,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 
 from apps.app_entity.models import Entity, EntityFile, EntityType
+from apps.app_base.dates import as_business_date
 
 User = get_user_model()
 
@@ -42,13 +43,13 @@ class EntityFileTests(TestCase):
         self.assertEqual(response.status_code, 302)
         entity_file = EntityFile.objects.get(entity=self.entity)
         self.assertEqual(entity_file.title, "Contract scan")
-        self.assertEqual(entity_file.date, date.today())
+        self.assertEqual(as_business_date(entity_file.date), date.today())
         self.assertEqual(entity_file.officer, self.officer)
         self.assertTrue(entity_file.file.name.startswith("entity_files/"))
 
     def test_upload_uses_posted_date(self):
         self._upload(date_str="2026-05-01")
-        self.assertEqual(EntityFile.objects.get().date, date(2026, 5, 1))
+        self.assertEqual(as_business_date(EntityFile.objects.get().date), date(2026, 5, 1))
 
     def test_upload_without_title_is_rejected(self):
         response = self._upload(title="")

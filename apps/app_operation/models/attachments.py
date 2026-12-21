@@ -9,6 +9,7 @@ from datetime import date as today_date
 
 from django.conf import settings
 from django.db import models
+from apps.app_base.fields import BusinessDateTimeField
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_base.models import BaseModel
@@ -24,7 +25,7 @@ class OperationAttachment(BaseModel):
         verbose_name=_("operation"),
     )
     title = models.CharField(_("title"), max_length=200, blank=True)
-    date = models.DateField(_("date"), default=today_date.today)
+    date = BusinessDateTimeField(_("date"), default=today_date.today)
     file = models.FileField(_("file"), upload_to="operation_files/%Y/%m/")
     officer = models.ForeignKey(
         settings.AUTH_USER_MODEL,

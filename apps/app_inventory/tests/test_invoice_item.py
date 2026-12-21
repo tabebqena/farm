@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from apps.app_adjustment.models import InvoiceItemAdjustmentType
+from apps.app_adjustment.models import InvoiceItemAdjustment, InvoiceItemAdjustmentType
 from apps.app_entity.models import EntityType, Stakeholder, StakeholderRole
 from apps.app_inventory.models import (
     InvoiceItem,
@@ -249,64 +249,69 @@ class InvoiceItemAdjustmentPropertiesTest(TestCase):
         self.assertEqual(item.adjustment_value_delta, Decimal("-180"))
 
     def test_reversed_adjustment_excluded(self):
-        """Reversed adjustments are excluded from property calculations."""
+        """Reversing the active row restores the baseline values."""
         item = self._make_item(Decimal("5"), Decimal("100"))
-        adj = self._make_item_adj(item, new_quantity=Decimal("8"))
-
-        # Confirm adjustments are seen before reversal
+        row = InvoiceItemAdjustment.apply_changes(
+            self.op,
+            [{"item": item, "new_quantity": Decimal("8")}],
+            date=date.today(),
+            officer=self.officer,
+        )[0]
         self.assertTrue(item.has_adjustments)
         self.assertEqual(item.adjusted_quantity, Decimal("8"))
-
-        # Reverse by creating a reversal record pointing to the original
-        reversal = self._make_item_adj(
-            item, new_quantity=Decimal("8"), reversal_of=adj
-        )
-
-        # Refresh the item's cached relationships
+        row.reverse(officer=self.officer, date=date.today(), reason="undo")
         item.refresh_from_db()
-
-        self.assertEqual(item.adjusted_quantity, Decimal("5"))  # back to original
+        self.assertEqual(item.adjusted_quantity, Decimal("5"))
         self.assertEqual(item.adjustment_quantity_delta, Decimal("0"))
         self.assertFalse(item.has_adjustments)
 
     def test_multiple_adjustments_accumulate(self):
-        """Two lines affecting different fields: each field picks its own last value."""
+        """Two changes in one submit collapse to one complete active snapshot."""
         item = self._make_item(Decimal("5"), Decimal("100"))
-        adj_a = self._make_item_adj(item, new_quantity=Decimal("8"))
-
-        adj_b = self._make_item_adj(item, new_unit_price=Decimal("90"))
-
-        # qty from line A, price from line B (higher pk)
+        InvoiceItemAdjustment.apply_changes(
+            self.op,
+            [
+                {"item": item, "new_quantity": Decimal("8")},
+                {"item": item, "new_unit_price": Decimal("90")},
+            ],
+            date=date.today(),
+            officer=self.officer,
+        )
         self.assertEqual(item.adjusted_quantity, Decimal("8"))
         self.assertEqual(item.adjusted_unit_price, Decimal("90"))
-        # total = 8 × 90 = 720 (no interaction term error)
         self.assertEqual(item.adjusted_total_price, Decimal("720"))
-        # deltas from original (5, 100)
         self.assertEqual(item.adjustment_quantity_delta, Decimal("3"))
         self.assertEqual(item.adjustment_value_delta, Decimal("220"))
 
     def test_last_value_wins_for_same_field(self):
-        """When two lines change the same field, the last (highest pk) wins."""
+        """Sequential edits auto-supersede, leaving one active row."""
         item = self._make_item(Decimal("5"), Decimal("100"))
-        adj_a = self._make_item_adj(item, new_quantity=Decimal("8"))
-
-        adj_b = self._make_item_adj(item, new_quantity=Decimal("6"))
-
-        # Last value (pk B > pk A) should win, NOT sum of deltas
+        InvoiceItemAdjustment.apply_changes(
+            self.op,
+            [{"item": item, "new_quantity": Decimal("8")}],
+            date=date.today(),
+            officer=self.officer,
+        )
+        InvoiceItemAdjustment.apply_changes(
+            self.op,
+            [{"item": item, "new_quantity": Decimal("6")}],
+            date=date.today(),
+            officer=self.officer,
+        )
         self.assertEqual(item.adjusted_quantity, Decimal("6"))
-        self.assertEqual(item.adjustment_quantity_delta, Decimal("1"))  # 6 - 5
+        self.assertEqual(item.adjustment_quantity_delta, Decimal("1"))
 
     def test_has_adjustments_flag(self):
-        """has_adjustments reflects presence of non-reversed lines."""
+        """has_adjustments reflects the single active row."""
         item = self._make_item(Decimal("5"), Decimal("100"))
         self.assertFalse(item.has_adjustments)
-
-        adj = self._make_item_adj(item, new_quantity=Decimal("8"))
+        row = InvoiceItemAdjustment.apply_changes(
+            self.op,
+            [{"item": item, "new_quantity": Decimal("8")}],
+            date=date.today(),
+            officer=self.officer,
+        )[0]
         self.assertTrue(item.has_adjustments)
-
-        # After reversal, flag goes back to False
-        reversal = self._make_item_adj(
-            item, new_quantity=Decimal("8"), reversal_of=adj
-        )
+        row.reverse(officer=self.officer, date=date.today(), reason="undo")
         item.refresh_from_db()
         self.assertFalse(item.has_adjustments)

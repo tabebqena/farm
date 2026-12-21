@@ -15,6 +15,7 @@ from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.tests.general import make_user
 from apps.app_operation.balances import balances_by_date
 from apps.app_operation.models.operation_type import OperationType
+from apps.app_base.dates import as_business_date
 from apps.app_operation.models.proxies import (
     CashInjectionOperation,
     CashWithdrawalOperation,
@@ -75,7 +76,7 @@ class BalancesByDateTest(TestCase):
         )
         # The latest day's balance is the entity's current cash balance.
         self.assertEqual(
-            balances[withdrawal.date], self.person.balance
+            balances[as_business_date(withdrawal.date)], self.person.balance
         )
 
     def test_same_day_operations_collapse_to_one_end_of_day_balance(self):

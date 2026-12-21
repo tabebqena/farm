@@ -50,10 +50,9 @@ class InvoiceItemsListView(View):
         item_adjustments = (
             InvoiceItemAdjustment.objects.filter(
                 invoice_item__operation=operation,
-                reversed_by__isnull=True,
-                reversal_of__isnull=True,
+                is_active=True,
             )
-            .select_related("adjustment", "officer", "invoice_item")
+            .select_related("officer", "invoice_item")
             .order_by("-date", "-pk")
         )
         logger.debug(
@@ -79,7 +78,7 @@ class InvoiceItemsListView(View):
             InvoiceItemAdjustment.objects.filter(
                 operation=operation,
             )
-            .select_related("officer", "adjustment", "invoice_item")
+            .select_related("officer", "invoice_item")
             .order_by("-date", "-pk")
         )
         logger.debug(

@@ -1064,7 +1064,8 @@ class PurchaseCreateFromSessionTest(TestCase):
             officer=self.officer_user,
         )
 
-        self.assertEqual(op.date.isoformat(), custom_date)
+        from apps.app_base.dates import as_business_date
+        self.assertEqual(as_business_date(op.date).isoformat(), custom_date)
 
     def test_destination_is_immutable_after_save(self):
         op = self._make_op()

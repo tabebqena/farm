@@ -17,6 +17,7 @@ from django.views import View
 from apps.app_base.logging_utils import logger
 from apps.app_base.navigation import set_entity_navigation
 from apps.app_entity.models import Entity
+from apps.app_base.dates import as_business_date
 from apps.app_operation.balances import balances_by_date
 from apps.app_operation.filtering import (
     apply_filters,
@@ -40,7 +41,7 @@ class _OperationListMixin:
         last_month = None
         last_day = None
         for item in operations:
-            op_date = item["operation"].date
+            op_date = as_business_date(item["operation"].date)
             if op_date.year != last_year:
                 item["year_header"] = op_date.year
                 last_year = op_date.year
@@ -131,7 +132,7 @@ class OperationListView(_OperationListMixin, View):
         if page_operations:
             day_balances = balances_by_date(
                 entity_person,
-                {item["operation"].date for item in page_operations},
+                {as_business_date(item["operation"].date) for item in page_operations},
             )
             for index, item in enumerate(page_operations):
                 item["day_balance"] = None
@@ -141,7 +142,9 @@ class OperationListView(_OperationListMixin, View):
                     else None
                 )
                 if next_item is None or next_item.get("day_header"):
-                    item["day_balance"] = day_balances[item["operation"].date]
+                    item["day_balance"] = day_balances[
+                        as_business_date(item["operation"].date)
+                    ]
 
         # Preserve active filters across pagination links.
         querystring = querystring_without_page(request)

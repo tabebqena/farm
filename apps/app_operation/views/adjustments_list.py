@@ -8,7 +8,11 @@ from django.conf import settings
 from django.shortcuts import render
 from django.views import View
 
-from apps.app_adjustment.models import Adjustment, InvoiceItemAdjustment
+from apps.app_adjustment.models import (
+    Adjustment,
+    InvoiceItemAdjustment,
+    PriceAdjustment,
+)
 from apps.app_base.logging_utils import logger
 from apps.app_operation.models import Operation
 from farm.shortcuts import get_object_or_404
@@ -54,7 +58,6 @@ class AdjustmentsListView(View):
             InvoiceItemAdjustment.objects.filter(operation=operation)
             .select_related(
                 "officer",
-                "adjustment",
                 "reversal_of",
                 "reversed_by",
                 "invoice_item",
@@ -67,10 +70,16 @@ class AdjustmentsListView(View):
             f"operation_id={operation.pk}"
         )
 
+        price_adjustments = (
+            PriceAdjustment.objects.filter(operation=operation)
+            .select_related("officer", "reversal_of", "reversed_by")
+            .order_by("-date", "-pk")
+        )
         context = {
             "operation": operation,
             "adjustments": adjustments,
             "item_adjustments": item_adjustments,
+            "price_adjustments": price_adjustments,
             "has_invoice": type(operation).has_invoice,
             "currency": getattr(settings, "CURRENCY_SYMBOL", "$"),
         }
