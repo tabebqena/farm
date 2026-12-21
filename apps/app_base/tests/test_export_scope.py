@@ -209,9 +209,16 @@ class ExportEntityScopeTests(TestCase):
         self.assertIn("Never count an original and its mirror", document)
         self.assertIn("## Adjustment mechanics", document)
         self.assertIn("non-cash ledger transaction", document)
+        self.assertIn("one active accounting `Adjustment` header per operation", document)
+        self.assertIn("Transactions are authoritative for money", document)
         self.assertIn("InvoiceItemAdjustment", document)
         self.assertIn("ExpenseLineAdjustment", document)
-        self.assertIn("ExpenseLineAdjustment.adjustment", document)
+        self.assertIn("InvoiceItemAdjustment.operation", document)
+        self.assertIn("ExpenseLineAdjustment.operation", document)
+        self.assertIn("PriceAdjustment", document)
+        self.assertIn("PriceAdjustment.operation", document)
+        self.assertNotIn("InvoiceItemAdjustment.adjustment", document)
+        self.assertNotIn("ExpenseLineAdjustment.adjustment", document)
 
     def test_delta_export_contains_only_rows_changed_in_range(self):
         watermark = timezone.now()

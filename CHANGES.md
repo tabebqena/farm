@@ -15,6 +15,20 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-21 — Refresh exported adjustment header for ledger-authoritative model (2.25.1)
+
+### Changed
+- **Markdown export header updated** (`export_markdown.py`) to describe the
+  2.24/2.25 adjustment model: one active accounting `Adjustment` header per
+  operation (reverse-and-replace, generic `*_HEAD_INC/DEC` types),
+  transactions as the authoritative money source, operation-linked
+  single-active audit rows (`InvoiceItemAdjustment`, `ExpenseLineAdjustment`,
+  `PriceAdjustment`) with baseline-relative snapshots and auto-supersede, and
+  `PriceAdjustment` in the table order, relationship map and reversal policy.
+  Removed the stale 1:1 adjustment-to-header relationship claims.
+
+---
+
 ## 2026-12-21 — Ledger-authoritative adjustments (one active header per operation) (2.25.0)
 
 ### Added
