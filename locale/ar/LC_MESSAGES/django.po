@@ -9740,8 +9740,11 @@ msgstr "فتح دفتر NotebookLM"
 msgid "Start a new full base export and reset the saved range"
 msgstr "بدء تصدير أساسي كامل جديد وإعادة تعيين النطاق المحفوظ"
 
-msgid "Upload full database"
-msgstr "رفع قاعدة البيانات كاملة"
+msgid "Sync"
+msgstr "مزامنة"
+
+msgid "Full export"
+msgstr "تصدير كامل"
 
 msgid "Uploaded %(mode)s export to NotebookLM as “%(title)s” and saved the exported range through %(through)s UTC."
 msgstr "تم رفع تصدير %(mode)s إلى NotebookLM باسم “%(title)s” وحفظ نطاق التصدير حتى %(through)s UTC."

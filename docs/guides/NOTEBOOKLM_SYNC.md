@@ -11,10 +11,11 @@ sources.
 Two upload paths share the same saved range:
 
 - **Entity detail button** — staff click **Upload to NotebookLM** on the
-  entity page; the first click uploads a BASE and later clicks upload DELTAs.
-  A read-only link **Open NotebookLM notebook** and the saved range are also
-  shown on the entity page. **Upload full database** starts a new BASE and
-  resets the saved range.
+  entity page and pick a menu item: **Sync** uploads the DELTA since the saved
+  range (the first one uploads a BASE), and **Full export** uploads all
+  records as a new BASE and resets the saved range. A read-only link
+  **Open NotebookLM notebook** and the saved range are also shown on the
+  entity page.
 - **Nightly cron script** (`scripts/notebooklm_sync.sh`) — one cron line per
   entity; requires `ENTITY_ID`, reads the entity row's `notebook_uid` and
   saved range, exports a BASE or DELTA, and records the new range only after

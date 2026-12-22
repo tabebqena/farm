@@ -94,19 +94,24 @@
         {% if can_write %}
           <form method="post" action="{% url 'entity_notebook_upload' entity.pk %}" class="d-inline ms-2">
             {% csrf_token %}
-            <button type="submit" class="btn btn-outline-primary">
-              <i class="bi bi-cloud-upload me-2"></i>{% trans 'Upload to NotebookLM' %}
-            </button>
-          </form>
-          {% if notebook_export.exported_through %}
-            <form method="post" action="{% url 'entity_notebook_upload' entity.pk %}" class="d-inline ms-2">
-              {% csrf_token %}
-              <input type="hidden" name="full" value="1">
-              <button type="submit" class="btn btn-outline-danger" title="{% trans 'Start a new full base export and reset the saved range' %}">
-                <i class="bi bi-arrow-counterclockwise me-2"></i>{% trans 'Upload full database' %}
+            <div class="dropdown">
+              <button type="button" class="btn btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-cloud-upload me-2"></i>{% trans 'Upload to NotebookLM' %}
               </button>
-            </form>
-          {% endif %}
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li>
+                  <button type="submit" class="dropdown-item">
+                    <i class="bi bi-arrow-repeat me-2"></i>{% trans 'Sync' %}
+                  </button>
+                </li>
+                <li>
+                  <button type="submit" name="full" value="1" class="dropdown-item" title="{% trans 'Start a new full base export and reset the saved range' %}">
+                    <i class="bi bi-arrow-counterclockwise me-2"></i>{% trans 'Full export' %}
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </form>
         {% endif %}
       {% endif %}
     </span>

@@ -15,6 +15,19 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — NotebookLM entity upload becomes a Sync / Full export menu (2.29.1)
+
+### Changed
+- **Entity detail NotebookLM upload** is now one **Upload to NotebookLM**
+  dropdown: **Sync** uploads the delta from the latest uploaded range (or a
+  base on first upload), and **Full export** uploads all records as a fresh
+  base and resets the saved range. The old separate "Upload full database"
+  button is removed, and **Full export** is available even before any prior
+  export range exists.
+- **Docs and Arabic translations** updated for the new menu labels.
+
+---
+
 ## 2026-12-22 — DB-level audit: DB_Event, revisions, request file log; replay app removed (2.29.0)
 
 ### Changed

@@ -221,6 +221,11 @@ class EntityNotebookUploadViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, reverse("entity_notebook_upload", kwargs={"pk": self.project.pk}))
         self.assertContains(response, "Upload to NotebookLM")
+        self.assertContains(response, 'class="dropdown"')
+        self.assertContains(response, 'data-bs-toggle="dropdown"')
+        self.assertContains(response, "Sync")
+        self.assertContains(response, "Full export")
+        self.assertNotContains(response, "Upload full database")
         self.assertContains(response, "https://notebook.google.com/notebook/nb-1")
         self.assertContains(response, "Open NotebookLM notebook")
 
