@@ -15,6 +15,52 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — DB-level audit: DB_Event, revisions, request file log; replay app removed (2.29.0)
+
+### Changed
+- **Removed `app_replay`** and the HTTP replay engine (`export_action_traces`,
+  `replay_action_traces`, `verify_replay_roundtrip`, bundle/adapters/compare)
+  together with the replay-only timestamp queue.
+- **New `DB_Event` audit table** (`app_audit`): one row per business-model
+  create / update / delete with `new_state`, `old_state` (pre-delete),
+  `state_hash`, actor, request id, revision FK, derived role/reason and the
+  `is_baseline` flag. Every `BaseModel.save()` and guarded hard delete writes
+  it; management/shell writes are captured too.
+- **`AuditRevision`** records `git_commit`, `version`, `applied_migrations` and
+  per-table `sequence_high_water` (audit only). `docker/entrypoint.sh` records
+  a revision automatically after `migrate`.
+- **ActionTrace table removed from the write path**: successful non-auth
+  requests are now written to a size-capped rotating JSONL request trace file
+  (`FARM_REQUEST_TRACE_*` settings) sharing the `request_id` with DB events.
+  Login/logout/password paths are excluded.
+- **Legacy `ActionTrace` / `SaveLog` tables are frozen and kept read-only**
+  for manual inspection of pre-cutover history; nothing writes to them.
+- **New audit UI**: DB Events list/detail and Audit Revisions views
+  (`/audit/events/`, `/audit/event/<pk>/`, `/audit/revisions/`).
+
+### Added (management commands)
+- `record_audit_revision` — deployment commit/version/migrations snapshot
+  (idempotent).
+- `snapshot_audit_baseline` — fills `DB_Event` with create events for every
+  current row (baseline snapshot, `--dry-run`/`--force`).
+- `replay_db_events` — replays `DB_Event` rows with preserved primary keys,
+  validation bypass, delete-target hash verification and sequence reset
+  (`--dry-run` default, `--apply` to write).
+
+### Notes
+- `DB_Event` is the replay source of truth from the cutover onward and is
+  **never purged**.
+- Media files, masked secrets and raw-SQL writes remain outside the journal.
+- Old `app_replay` migration rows remain in `django_migrations`;
+  `app_replay_replayrun` is dropped by `app_audit.0005`.
+
+### Tests
+- New coverage for DB_Event capture, request file log rotation/auth exclusion,
+  revision recording, baseline snapshot and DB_Event replay (PK preservation,
+  hash checks, sequence high-water).
+- Legacy audit tests moved to the frozen tables where they still apply.
+
+
 ## 2026-12-22 — Original-date reversals, button-only reversal, repayment operations (2.28.0)
 
 ### Changed

@@ -95,9 +95,11 @@ trace/save) produces a backup.
 > restore both warn with per-table tombstone counts; purge tombstones with the
 > old code before restoring such a backup under current code, or they will
 > resurrect on migrate. Pre-removal backups age out of retention within weeks.
-> Replay note: counters are rebuilt from live rows on replay, so after a
-> hard-deleted product the replay's tag counter can legitimately be lower than
-> the source's (business tables are compared, counters are not).
+> Audit note: `DB_Event` is the replay source of truth from the cutover onward;
+> it is never purged. Counters are rebuilt from live rows, so after a
+> hard-deleted product the restored counter can legitimately be lower than the
+> source's (business tables are compared, counters are not). See
+> [`AUDIT.md`](AUDIT.md) for the snapshot/replay commands and cutover steps.
 
 Safety rules:
 

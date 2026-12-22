@@ -18,7 +18,6 @@ from apps.app_operation.models.proxies import (
     CorrectionOperation,
     PurchaseOperation,
 )
-from apps.app_replay.models import ReplayRun
 
 
 class AdminRegistrationTests(TestCase):
@@ -50,7 +49,6 @@ class AdminRegistrationTests(TestCase):
             InvoiceItem,
             InventoryMovementLine,
             InvoiceItemAdjustment,
-            ReplayRun,
         ):
             url = reverse(
                 f"admin:{model._meta.app_label}_{model._meta.model_name}_changelist"
@@ -68,13 +66,6 @@ class AdminRegistrationTests(TestCase):
             set(correction_admin.operation_types),
             {OperationType.CORRECTION_CREDIT, OperationType.CORRECTION_DEBIT},
         )
-
-    def test_replay_run_admin_is_read_only(self):
-        replay_admin = admin.site._registry[ReplayRun]
-
-        self.assertFalse(replay_admin.has_add_permission(None))
-        self.assertFalse(replay_admin.has_change_permission(None))
-        self.assertFalse(replay_admin.has_delete_permission(None))
 
     def test_every_admin_changelist_loads(self):
         superuser = User.objects.create_superuser(

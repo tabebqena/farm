@@ -10,7 +10,6 @@ import datetime
 from django.test import TestCase
 from django.utils import timezone
 
-from apps.app_base.timestamps import clear_save_timestamps, push_save_timestamps
 from apps.app_entity.models import Entity, EntityType
 
 from .general import make_entity
@@ -88,152 +87,6 @@ class BaseModelTimestampTests(TestCase):
         self.assertGreaterEqual(entity.updated_at, original)
 
 
-class ReplayTimestampOverrideTests(TestCase):
-    """The replay engine's save-timestamp queue wins over the normal stamps."""
-
-    def tearDown(self):
-        clear_save_timestamps()
-
-    def test_create_override_sets_both_timestamps(self):
-        push_save_timestamps(
-            [
-                {
-                    "model": "app_entity.entity",
-                    "kind": "create",
-                    "created_at": "2020-01-01T00:00:00+00:00",
-                    "updated_at": "2020-01-02T00:00:00+00:00",
-                    "deleted_at": None,
-                }
-            ]
-        )
-        entity = Entity(name="Replayed", entity_type=EntityType.PERSON)
-        entity.save()
-        entity.refresh_from_db()
-        self.assertEqual(
-            entity.created_at,
-            datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
-        )
-        self.assertEqual(
-            entity.updated_at,
-            datetime.datetime(2020, 1, 2, tzinfo=datetime.timezone.utc),
-        )
-
-    def test_update_override_sets_updated_at(self):
-        entity = make_entity("Override Update")
-        push_save_timestamps(
-            [
-                {
-                    "model": "app_entity.entity",
-                    "kind": "update",
-                    "created_at": None,
-                    "updated_at": "2021-05-05T00:00:00+00:00",
-                    "deleted_at": None,
-                }
-            ]
-        )
-        entity.active = True
-        entity.save()
-        entity.refresh_from_db()
-        self.assertEqual(
-            entity.updated_at,
-            datetime.datetime(2021, 5, 5, tzinfo=datetime.timezone.utc),
-        )
-
-    def test_legacy_deleted_at_entry_is_ignored(self):
-        """Old journal entries carrying deleted_at apply only real timestamps."""
-        entity = make_entity("Override Delete")
-        push_save_timestamps(
-            [
-                {
-                    "model": "app_entity.entity",
-                    "kind": "update",
-                    "created_at": None,
-                    "updated_at": "2022-02-02T00:00:00+00:00",
-                    "deleted_at": "2022-02-02T00:00:00+00:00",
-                }
-            ]
-        )
-        entity.active = True
-        entity.save()
-        kept = Entity.objects.get(pk=entity.pk)
-        self.assertFalse(hasattr(kept, "deleted_at"))
-        self.assertEqual(
-            kept.updated_at,
-            datetime.datetime(2022, 2, 2, tzinfo=datetime.timezone.utc),
-        )
-
-    def test_kind_drift_falls_back_to_model_match(self):
-        """A pre-journal row: source logged an update, the replay creates."""
-        push_save_timestamps(
-            [
-                {
-                    "model": "app_entity.entity",
-                    "kind": "update",
-                    "created_at": "2019-06-01T00:00:00+00:00",
-                    "updated_at": "2020-06-01T00:00:00+00:00",
-                    "deleted_at": None,
-                }
-            ]
-        )
-        entity = Entity(name="Drift", entity_type=EntityType.PERSON)
-        entity.save()
-        entity.refresh_from_db()
-        self.assertEqual(
-            entity.created_at,
-            datetime.datetime(2019, 6, 1, tzinfo=datetime.timezone.utc),
-        )
-
-    def test_proxy_models_match_their_concrete_label(self):
-        """The journal records proxies under their concrete model; the queue
-        lookup must do the same (operations are proxy models)."""
-        from apps.app_operation.models.proxies import CashInjectionOperation
-
-        op = CashInjectionOperation()
-        push_save_timestamps(
-            [
-                {
-                    "model": "app_operation.operation",
-                    "kind": "create",
-                    "created_at": "2020-01-01T00:00:00+00:00",
-                    "updated_at": "2020-01-01T00:00:00+00:00",
-                    "deleted_at": None,
-                }
-            ]
-        )
-        applied = op._apply_replay_timestamps("create")
-        self.assertEqual(applied, ["created_at", "updated_at"])
-        self.assertEqual(
-            op.created_at,
-            datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
-        )
-
-    def test_unmatched_save_falls_back_to_normal_stamping(self):
-        """An extra save with no journal entry gets the normal timestamps."""
-        entity = make_entity("Extra Save")
-        before = timezone.now()
-        push_save_timestamps(
-            [
-                {
-                    "model": "app_transaction.transaction",
-                    "kind": "create",
-                    "created_at": "2019-01-01T00:00:00+00:00",
-                    "updated_at": "2019-01-01T00:00:00+00:00",
-                    "deleted_at": None,
-                }
-            ]
-        )
-        entity.active = True
-        entity.save()
-        entity.refresh_from_db()
-        self.assertGreaterEqual(entity.updated_at, before)
-        # The unmatched entry stays queued for the next save of that model.
-        from apps.app_base.timestamps import pop_save_timestamps
-
-        self.assertIsNotNone(
-            pop_save_timestamps("app_transaction.transaction", "create")
-        )
-
-
 class BaseModelFieldTests(TestCase):
     """The soft-delete column is gone from every model."""
 
@@ -254,15 +107,15 @@ class HardDeleteTests(TestCase):
         self.assertFalse(Entity.objects.filter(pk=self.entity.pk).exists())
         self.assertEqual(Entity.objects.count(), 0)
 
-    def test_delete_writes_hard_delete_savelog_with_shape(self):
-        from apps.app_audit.models import SaveKind, SaveLog
+    def test_delete_writes_hard_delete_event_with_shape(self):
+        from apps.app_audit.models import DB_Event, DBEventAction
 
         self.entity.delete()
-        log = SaveLog.objects.filter(kind=SaveKind.HARD_DELETE).order_by("-pk").first()
+        log = DB_Event.objects.filter(action=DBEventAction.DELETE).order_by("-pk").first()
         self.assertIsNotNone(log)
         self.assertEqual((log.app_label, log.model), ("app_entity", "entity"))
-        self.assertEqual(log.new_shape.get("name"), "DeleteMe")
-        self.assertNotIn("deleted_at", log.new_shape)
+        self.assertEqual(log.old_state.get("name"), "DeleteMe")
+        self.assertNotIn("deleted_at", log.old_state)
 
     def test_second_delete_on_missing_row_fails_loudly_via_refresh(self):
         """A deleted row cannot be resurrected by saving the stale instance."""

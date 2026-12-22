@@ -125,12 +125,12 @@ class ExportMarkdownCommandTest(TestCase):
         self.assertNotIn("## app_audit", document)
         self.assertNotIn("## auth —", document)
         self.assertNotIn("## sessions —", document)
-        self.assertIn("The audit trail (`ActionTrace`, `SaveLog`) is excluded", document)
+        self.assertIn("The audit trail (`DB_Event`) is excluded", document)
 
     def test_include_audit_and_system_switches(self):
         with_audit = self.export(include_audit=True)
         self.assertIn("## app_audit — App_Audit", with_audit)
-        self.assertIn("### app_audit.SaveLog", with_audit)
+        self.assertIn("### app_audit.DB_Event", with_audit)
 
         with_system = self.export(include_system=True)
         self.assertIn("## auth — Authentication and Authorization", with_system)

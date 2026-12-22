@@ -19,7 +19,7 @@ from typing import Iterable
 from django.db.models import Q
 
 #: Models and labels that participate in a scoped export. Anything else
-#: (NumberCounter, ReplayRun, framework tables, audit) is omitted.
+#: (NumberCounter, framework tables, audit) is omitted.
 SCOPED_MODEL_LABELS = (
     "app_base.User",
     "app_entity.Entity",

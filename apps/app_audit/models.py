@@ -18,6 +18,7 @@ themselves. They are physically removed with ``manage.py purge_savelogs``.
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.app_audit.reasons import reason_display as _reason_display
@@ -110,6 +111,98 @@ class ActionTrace(models.Model):
     def all_saves(self):
         """Every tracked save for this action (display level 3)."""
         return self.saves.all()
+
+
+class DBEventAction(models.TextChoices):
+    """DB-level audit event actions."""
+
+    CREATE = "create", _("Create")
+    UPDATE = "update", _("Update")
+    DELETE = "delete", _("Delete")
+
+
+class AuditRevision(models.Model):
+    """Deployment / audit-baseline snapshot metadata.
+
+    ``applied_migrations`` and ``sequence_high_water`` are audit-only snapshots;
+    they never drive schema creation or application logic.
+    """
+
+    recorded_at = models.DateTimeField(default=timezone.now, db_index=True)
+    git_commit = models.CharField(max_length=80, blank=True, default="")
+    version = models.CharField(max_length=40, blank=True, default="")
+    applied_migrations = models.JSONField(default=list, blank=True)
+    sequence_high_water = models.JSONField(default=dict, blank=True)
+    is_baseline = models.BooleanField(default=False, db_index=True)
+    label = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        verbose_name = _("audit revision")
+        verbose_name_plural = _("audit revisions")
+        ordering = ("-recorded_at", "-pk")
+
+    def __str__(self):
+        kind = "baseline" if self.is_baseline else "revision"
+        return f"{kind} {self.git_commit or 'unknown'} @ {self.recorded_at}"
+
+
+class DB_Event(models.Model):
+    """One DB-level create/update/delete event (new state of the row).
+
+    ``new_state`` holds the post-save shape for create/update; delete events
+    keep the pre-delete (removed) shape in ``old_state``. This is the new
+    source of truth for DB audit/replay; legacy :class:`SaveLog` rows are kept
+    untouched for manual inspection.
+    """
+
+    occurred_at = models.DateTimeField(default=timezone.now, db_index=True)
+    revision = models.ForeignKey(
+        AuditRevision,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="events",
+    )
+    request_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="db_events",
+    )
+    action = models.CharField(max_length=20, choices=DBEventAction.choices)
+    app_label = models.CharField(max_length=100)
+    model = models.CharField(max_length=100)
+    object_id = models.CharField(max_length=64)
+    object_repr = models.CharField(max_length=255, blank=True, default="")
+    new_state = models.JSONField(default=dict, blank=True)
+    old_state = models.JSONField(default=dict, blank=True)
+    state_hash = models.CharField(max_length=64, blank=True, default="")
+    is_derived = models.BooleanField(default=False, db_index=True)
+    role = models.CharField(max_length=100, blank=True, default="")
+    reason_code = models.CharField(max_length=100, blank=True, default="")
+    reason_text = models.TextField(blank=True, default="")
+    origin = models.CharField(max_length=32, blank=True, default="")
+    is_baseline = models.BooleanField(default=False, db_index=True)
+
+    class Meta:
+        verbose_name = _("DB event")
+        verbose_name_plural = _("DB events")
+        ordering = ("occurred_at", "pk")
+        indexes = [
+            models.Index(fields=("app_label", "model", "object_id")),
+            models.Index(fields=("action", "occurred_at")),
+            models.Index(fields=("request_id", "occurred_at")),
+            models.Index(fields=("is_baseline", "occurred_at")),
+        ]
+
+    def __str__(self):
+        return f"{self.action} {self.app_label}.{self.model}:{self.object_id}"
+
+    @property
+    def reason_display(self):
+        return _reason_display(self.reason_code) or self.reason_text
 
 
 class SaveLog(models.Model):

@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% trans 'DB Event' %}{% endblock %}
+{% block content %}
+<div class="container mt-4">
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'audit_db_events' %}">{% trans 'Back to DB Events' %}</a>
+  <h2 class="fw-bold mt-2">{% trans 'DB Event' %} #{{ event.pk }}</h2>
+  <table class="table table-sm mt-3">
+    <tbody>
+      <tr><th>{% trans 'Occurred' %}</th><td>{{ event.occurred_at }}</td></tr>
+      <tr><th>{% trans 'Action' %}</th><td>{{ event.action }}</td></tr>
+      <tr><th>{% trans 'Record' %}</th><td>{{ event.app_label }}.{{ event.model }} #{{ event.object_id }} — {{ event.object_repr }}</td></tr>
+      <tr><th>{% trans 'Actor' %}</th><td>{{ event.actor|default:'—' }}</td></tr>
+      <tr><th>{% trans 'Request id' %}</th><td><code>{{ event.request_id|default:'—' }}</code></td></tr>
+      <tr><th>{% trans 'Revision' %}</th><td>{% if event.revision %} #{{ event.revision.pk }} ({{ event.revision.git_commit|default:'—' }}){% else %}—{% endif %}</td></tr>
+      <tr><th>{% trans 'Baseline' %}</th><td>{{ event.is_baseline }}</td></tr>
+      <tr><th>{% trans 'Derived' %}</th><td>{{ event.is_derived }} {% if event.role %}({{ event.role }}){% endif %}</td></tr>
+    </tbody>
+  </table>
+  <h4>{% trans 'New state' %}</h4>
+  <pre class="bg-light p-3 border rounded" style="max-height: 400px; overflow: auto;">{{ event.new_state|pprint }}</pre>
+  <h4>{% trans 'Old / removed state' %}</h4>
+  <pre class="bg-light p-3 border rounded" style="max-height: 400px; overflow: auto;">{{ event.old_state|pprint }}</pre>
+</div>
+{% endblock %}

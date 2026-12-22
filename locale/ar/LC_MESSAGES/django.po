@@ -10007,3 +10007,93 @@ msgstr "سداد سلفة عامل"
 
 msgid "Worker advance repayment — obligation"
 msgstr "سداد سلفة عامل — التزام"
+
+msgid "Actor"
+msgstr "الفاعل"
+
+msgid "Audit Revisions"
+msgstr "مراجعات التدقيق"
+
+msgid "Back to DB Events"
+msgstr "العودة إلى أحداث قاعدة البيانات"
+
+msgid "Baseline"
+msgstr "الأساس"
+
+msgid "Commit"
+msgstr "الإيداع"
+
+msgid "DB Event"
+msgstr "حدث قاعدة البيانات"
+
+msgid "DB Events"
+msgstr "أحداث قاعدة البيانات"
+
+msgid "DB event"
+msgstr "حدث قاعدة البيانات"
+
+msgid "DB events"
+msgstr "أحداث قاعدة البيانات"
+
+msgid "Database create / update / delete events with the recorded row state."
+msgstr "أحداث إنشاء / تعديل / حذف في قاعدة البيانات مع حالة الصف المسجلة."
+
+msgid "Delete"
+msgstr "حذف"
+
+msgid "Derived"
+msgstr "منشأ تلقائياً"
+
+msgid "Legacy Activity"
+msgstr "النشاط القديم"
+
+msgid "Migrations"
+msgstr "الترحيلات"
+
+msgid "Model"
+msgstr "النموذج"
+
+msgid "New state"
+msgstr "الحالة الجديدة"
+
+msgid "No DB events yet."
+msgstr "لا توجد أحداث قاعدة بيانات بعد."
+
+msgid "No audit revisions yet."
+msgstr "لا توجد مراجعات تدقيق بعد."
+
+msgid "Object"
+msgstr "العنصر"
+
+msgid "Occurred"
+msgstr "حدث في"
+
+msgid "Old / removed state"
+msgstr "الحالة القديمة / المحذوفة"
+
+msgid "Recorded"
+msgstr "سُجل في"
+
+msgid "Request"
+msgstr "الطلب"
+
+msgid "Request id"
+msgstr "معرف الطلب"
+
+msgid "Revision"
+msgstr "المراجعة"
+
+msgid "Revisions"
+msgstr "المراجعات"
+
+msgid "Version"
+msgstr "الإصدار"
+
+msgid "audit revision"
+msgstr "مراجعة تدقيق"
+
+msgid "audit revisions"
+msgstr "مراجعات التدقيق"
+
+msgid "baseline"
+msgstr "الأساس"

@@ -99,10 +99,9 @@ APP_DESCRIPTIONS = {
     "app_animal": "Veterinary and health records attached to individual animals.",
     "app_note": "Free-text notes scoped to one project or to the whole app.",
     "app_audit": (
-        "Provenance trail: one ActionTrace per mutating request and one SaveLog "
-        "per saved row."
+        "DB-level audit events (DB_Event) plus the frozen legacy ActionTrace / "
+        "SaveLog tables kept for manual inspection."
     ),
-    "app_replay": "Recorded executions of the audit replay engine.",
 }
 
 # Parent-before-child ordering inside an app (unlisted models keep the
@@ -381,7 +380,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--include-audit",
             action="store_true",
-            help="Include app_audit ActionTrace/SaveLog rows (excluded by default).",
+            help="Include app_audit DB_Event rows (excluded by default).",
         )
         parser.add_argument(
             "--entity-id",
@@ -639,8 +638,8 @@ class Command(BaseCommand):
         ]
         if not self.include_audit:
             lines.append(
-                "- The audit trail (`ActionTrace`, `SaveLog`) is excluded because it "
-                "is provenance metadata, not business data. Add `--include-audit` "
+                "- The audit trail (`DB_Event`) is excluded because it is "
+                "provenance metadata, not business data. Add `--include-audit` "
                 "to include it."
             )
         lines += [

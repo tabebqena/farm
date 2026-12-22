@@ -16,7 +16,7 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from apps.app_animal.models import MedicalRecord
-from apps.app_audit.models import SaveKind, SaveLog
+from apps.app_audit.models import DB_Event, DBEventAction
 from apps.app_base.tests.general import make_officer
 from apps.app_entity.models import Entity, EntityType
 from apps.app_inventory.models import (
@@ -211,15 +211,15 @@ class HardDeletePlanTests(TestCase):
 
         logged = {
             (log.model, log.object_id)
-            for log in SaveLog.objects.filter(kind=SaveKind.HARD_DELETE)
+            for log in DB_Event.objects.filter(action=DBEventAction.DELETE)
         }
         self.assertIn(("operation", str(op_pk)), logged)
         self.assertIn(("product", str(product_pk)), logged)
         for tx_pk in tx_pks:
             self.assertIn(("transaction", str(tx_pk)), logged)
         # Shell-style call through the model passes the officer as actor.
-        op_log = SaveLog.objects.get(
-            kind=SaveKind.HARD_DELETE, model="operation", object_id=str(op_pk)
+        op_log = DB_Event.objects.get(
+            action=DBEventAction.DELETE, model="operation", object_id=str(op_pk)
         )
         self.assertEqual(op_log.actor, self.officer)
 
@@ -229,7 +229,7 @@ class HardDeletePlanTests(TestCase):
         other = make_officer(username="plan_other")
         with self.assertRaises(ValidationError):
             op.hard_delete(officer=other)
-        self.assertEqual(SaveLog.objects.filter(kind=SaveKind.HARD_DELETE).count(), 0)
+        self.assertEqual(DB_Event.objects.filter(action=DBEventAction.DELETE).count(), 0)
 
 
 class HardDeleteConfirmViewTests(TestCase):
@@ -290,12 +290,12 @@ class HardDeleteConfirmViewTests(TestCase):
         response = self.client.post(self.url, {"reason": "typo"})
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Operation.objects.filter(pk=op_pk).exists())
-        logs = SaveLog.objects.filter(
-            kind=SaveKind.HARD_DELETE, model="operation", object_id=str(op_pk)
+        logs = DB_Event.objects.filter(
+            action=DBEventAction.DELETE, model="operation", object_id=str(op_pk)
         )
         self.assertEqual(logs.count(), 1)
         self.assertEqual(logs.first().actor, self.officer)
-        self.assertIsNotNone(logs.first().trace_id)
+        self.assertIsNotNone(logs.first().request_id)
 
 
 class ReverseRelationCompletenessTests(TestCase):

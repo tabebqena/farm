@@ -19,7 +19,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.app_base.models import User
-from apps.app_audit.models import SaveLog
+from apps.app_audit.models import DB_Event
 from apps.app_note.models import Note
 
 
@@ -99,11 +99,13 @@ class FingerprintCommandTests(TestCase):
     def test_audit_rows_change_database_hash(self):
         """SaveLog/ActionTrace are hashed (algo 2): deletion evidence is backed up."""
         before = fingerprint()["db"]
-        SaveLog.objects.create(
+        DB_Event.objects.create(
             app_label="app_note",
             model="note",
             object_id=str(self.note.pk),
-            kind="hard_delete",
+            action="delete",
+            old_state={"title": "x"},
+            state_hash="legacy-hash",
         )
         self.assertNotEqual(before, fingerprint()["db"])
 

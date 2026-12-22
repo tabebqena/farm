@@ -10,7 +10,12 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views.generic import DetailView, ListView
 
-from .models import ActionTrace, SaveLog
+from .models import (
+    DB_Event,
+    ActionTrace,
+    AuditRevision,
+    SaveLog,
+)
 
 
 class ActivityListView(LoginRequiredMixin, ListView):
@@ -97,3 +102,63 @@ class RecordHistoryView(LoginRequiredMixin, ListView):
         first = self.get_queryset().first()
         context["object_repr"] = first.object_repr if first else ""
         return context
+
+
+class DBEventListView(LoginRequiredMixin, ListView):
+    """DB-level audit events, newest first."""
+
+    model = DB_Event
+    template_name = "app_audit/db_event_list.html"
+    context_object_name = "events"
+    paginate_by = 50
+
+    def get_queryset(self):
+        qs = DB_Event.objects.select_related("revision", "actor")
+        params = self.request.GET
+        action = params.get("action")
+        if action:
+            qs = qs.filter(action=action)
+        actor = params.get("actor")
+        if actor:
+            qs = qs.filter(actor__username=actor)
+        model = params.get("model")
+        if model:
+            qs = qs.filter(model=model)
+        q = params.get("q")
+        if q:
+            qs = qs.filter(object_id__icontains=q) | qs.filter(
+                object_repr__icontains=q
+            )
+        return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["filters"] = self.request.GET
+        context["actions"] = DBEventAction.choices
+        return context
+
+
+class DBEventDetailView(LoginRequiredMixin, DetailView):
+    """One DB event with its full state JSON."""
+
+    model = DB_Event
+    template_name = "app_audit/db_event_detail.html"
+    context_object_name = "event"
+
+    def get_queryset(self):
+        return DB_Event.objects.select_related("revision", "actor")
+
+
+class AuditRevisionListView(LoginRequiredMixin, ListView):
+    """Deployment/baseline audit revisions."""
+
+    model = AuditRevision
+    template_name = "app_audit/audit_revision_list.html"
+    context_object_name = "revisions"
+    paginate_by = 50
+
+    def get_queryset(self):
+        return AuditRevision.objects.order_by("-recorded_at", "-pk")
+
+
+from .models import DBEventAction

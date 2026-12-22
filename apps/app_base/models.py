@@ -180,32 +180,6 @@ class BaseModel(models.Model):
         for f, f_args, f_kwargs in post_save_tasks:
             f(*f_args, **f_kwargs)
 
-    def _apply_replay_timestamps(self, kind) -> list:
-        """Apply the pending replay timestamp override for this save, if any.
-
-        Returns the list of timestamp field names that were written (empty
-        when the queue has no entry for this record). The replay runner
-        installs the source's save entries with
-        :func:`apps.app_base.timestamps.push_save_timestamps`; each
-        ``save()`` consumes the next matching entry so the replayed row
-        keeps the source's ``created_at`` / ``updated_at``.
-        """
-        from .timestamps import parse_iso, pop_save_timestamps
-
-        # The journal (and therefore the queue entries) records proxy models
-        # under their concrete model — the same rule `record_save` applies.
-        concrete = (self._meta.concrete_model or type(self))._meta
-        entry = pop_save_timestamps(concrete.label_lower, kind)
-        if entry is None:
-            return []
-        applied = []
-        for name in ("created_at", "updated_at"):
-            value = parse_iso(entry.get(name))
-            if value is not None:
-                setattr(self, name, value)
-                applied.append(name)
-        return applied
-
     def _prepare_batch_number(self) -> None:
         """Allocate (or sync) this row's persistent batch number before validation.
 
@@ -219,28 +193,23 @@ class BaseModel(models.Model):
     def save(self, *args, **kwargs):
         """Validate, save, record provenance and run post-save tasks atomically.
 
-        The whole sequence runs inside one transaction so the row, its audit
-        ``SaveLog`` (and the ``ActionTrace`` flushed on the first write of a
-        traced request) commit or roll back together.
+        The whole sequence runs inside one transaction so the row and its
+        ``DB_Event`` audit row commit or roll back together.
 
         ``updated_at`` is re-stamped on every update (the former ``auto_now``);
         ``created_at`` keeps its creation-time default (the former
-        ``auto_now_add``). A replay override — installed by the replay engine
-        via :mod:`apps.app_base.timestamps` — wins over the stamp so replayed
-        rows carry the source's original timestamps.
+        ``auto_now_add``).
         """
         with db_transaction.atomic():
             self._prepare_batch_number()
             self.full_clean()
             provenance_kind = kwargs.pop("provenance_kind", None)
             kind = provenance_kind or ("create" if self._state.adding else "update")
-            stamped = self._apply_replay_timestamps(kind)
-            if not stamped and not self._state.adding:
+            if not self._state.adding:
                 self.updated_at = timezone.now()
-                stamped = ["updated_at"]
-            update_fields = kwargs.get("update_fields")
-            if update_fields is not None and stamped:
-                kwargs["update_fields"] = set(update_fields) | set(stamped)
+                update_fields = kwargs.get("update_fields")
+                if update_fields is not None:
+                    kwargs["update_fields"] = set(update_fields) | {"updated_at"}
             rv = super().save(
                 force_insert=kwargs.get("force_insert", False),
                 force_update=kwargs.get("force_update", False),
@@ -265,10 +234,9 @@ class BaseModel(models.Model):
         """Record this save in the audit trail (no-op when tracking is off).
 
         Delegates to :mod:`apps.app_audit.context`; on the first tracked write
-        of a request this also flushes the pending ``ActionTrace``. Failures
-        are intentionally **not** swallowed here: the audit write and the
-        business write share the surrounding transaction, so a broken audit
-        write fails the whole save instead of silently diverging.
+        Failures are intentionally **not** swallowed here: the audit write and
+        the business write share the surrounding transaction, so a broken
+        audit write fails the whole save instead of silently diverging.
         """
         from apps.app_audit import context as provenance
 

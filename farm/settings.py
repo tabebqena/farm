@@ -142,10 +142,8 @@ ALLOWED_HOSTS = env_list(
 
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
-# Custom user model: AbstractUser + the BaseModel audit machinery (soft
-# delete, created_at/updated_at, validated saves). Never point this back at
-# ``auth.User`` once a database was migrated under it — the migration path is
-# the replay engine, not a schema migration (see the migration plan).
+# Custom user model: AbstractUser + the BaseModel audit machinery
+# (created_at/updated_at, validated saves).
 AUTH_USER_MODEL = "app_base.User"
 
 
@@ -170,7 +168,6 @@ INSTALLED_APPS = [
     "apps.app_report",
     "apps.app_audit",
     "apps.app_note",
-    "apps.app_replay",
 ]
 
 MIDDLEWARE = [
@@ -192,15 +189,25 @@ MIDDLEWARE += [
     "farm.middlewares.LoginRequiredMiddleware",
     # Blocks unsafe methods from authenticated non-staff (read-only) accounts.
     "farm.middlewares.ReadOnlyMiddleware",
-    # Records one provenance trace per mutating request (What happened & why).
-    "apps.app_audit.middleware.ActionTraceMiddleware",
+    # Binds request id for DB_Event audit rows and writes the capped request log.
+    "apps.app_audit.middleware.RequestTraceFileMiddleware",
 ]
 
 ROOT_URLCONF = "farm.urls"
 
-# Action provenance: record every model save plus the request that caused it.
+# DB-level audit events (DB_Event): record every tracked model save.
 # Disable to remove the audit-write overhead (e.g. bulk imports, speed tests).
 FARM_TRACKING_ENABLED = True
+
+# Capped request trace file log (successful non-auth requests).
+FARM_REQUEST_TRACE_ENABLED = env_bool("FARM_REQUEST_TRACE_ENABLED", True)
+FARM_REQUEST_TRACE_PATH = env(
+    "FARM_REQUEST_TRACE_PATH", str(LOGS_DIR / "request_traces.jsonl")
+)
+FARM_REQUEST_TRACE_MAX_BYTES = int(
+    env("FARM_REQUEST_TRACE_MAX_BYTES", str(10 * 1024 * 1024))
+)
+FARM_REQUEST_TRACE_BACKUPS = int(env("FARM_REQUEST_TRACE_BACKUPS", "5"))
 
 TEMPLATES = [
     {

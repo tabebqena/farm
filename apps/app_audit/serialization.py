@@ -38,12 +38,12 @@ SECRET_FIELD_NAMES = frozenset(
 REDACTED = "<redacted>"
 
 
-def _json_safe(value):
+def _json_safe(value, *, truncate=True):
     """Coerce *value* into something :class:`~django.db.models.JSONField` accepts."""
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, str):
-        return value[:_MAX_STR]
+        return value[:_MAX_STR] if truncate else value
     if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
@@ -53,13 +53,17 @@ def _json_safe(value):
     if isinstance(value, (bytes, bytearray, memoryview)):
         return f"<bytes:{len(value)}>"
     if isinstance(value, (list, tuple, set)):
-        return [_json_safe(item) for item in list(value)[:_MAX_LIST]]
+        items = list(value)[:_MAX_LIST] if truncate else list(value)
+        return [_json_safe(item, truncate=truncate) for item in items]
     if isinstance(value, dict):
-        return {str(key): _json_safe(val) for key, val in list(value.items())[:_MAX_LIST]}
+        items = list(value.items())[:_MAX_LIST] if truncate else list(value.items())
+        return {
+            str(key): _json_safe(val, truncate=truncate) for key, val in items
+        }
     return str(value)
 
 
-def serialize_instance(obj) -> dict:
+def serialize_instance(obj, *, truncate=True) -> dict:
     """Return the concrete fields of *obj* as a JSON-safe ``{name: value}`` map.
 
     Foreign keys are stored as ``{"model": "app.Model", "pk": ...}`` without any
@@ -85,10 +89,10 @@ def serialize_instance(obj) -> dict:
                 related = field.related_model
                 data[field.name] = {
                     "model": related._meta.label_lower if related else "",
-                    "pk": _json_safe(raw),
+                    "pk": _json_safe(raw, truncate=truncate),
                 }
             else:
-                data[field.name] = _json_safe(raw)
+                data[field.name] = _json_safe(raw, truncate=truncate)
         except Exception:
             try:
                 data[field.name] = str(getattr(obj, field.name, ""))

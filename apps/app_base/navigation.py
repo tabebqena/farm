@@ -251,6 +251,31 @@ NAVIGATION_MAP = {
         "related": [],
     },
     # Audit / provenance views
+    "audit_db_events": {
+        "title": _("DB Events"),
+        "icon": "bi-table",
+        "parent": (_("Entities"), "entity_list"),
+        "related": [
+            ("revisions", _("Revisions"), "audit_revisions", {}),
+            ("legacy_activity", _("Legacy Activity"), "audit_activity", {}),
+        ],
+    },
+    "audit_db_event_detail": {
+        "title": _("DB Event"),
+        "icon": "bi-table",
+        "parent": (_("DB Events"), "audit_db_events"),
+        "related": [
+            ("events", _("DB Events"), "audit_db_events", {}),
+        ],
+    },
+    "audit_revisions": {
+        "title": _("Audit Revisions"),
+        "icon": "bi-git",
+        "parent": (_("DB Events"), "audit_db_events"),
+        "related": [
+            ("events", _("DB Events"), "audit_db_events", {}),
+        ],
+    },
     "audit_activity": {
         "title": _("Activity"),
         "icon": "bi-clock-history",

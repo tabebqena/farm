@@ -1,13 +1,13 @@
-"""Tests for the provenance capture layer (``apps.app_audit.context``)."""
+"""Tests for the DB_Event capture layer."""
 
 import json
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from django.test import RequestFactory, TestCase, override_settings
+from django.utils import timezone
 
 from apps.app_audit import context as provenance
-from apps.app_audit.models import ActionTrace, SaveLog
+from apps.app_audit.models import DB_Event, DBEventAction, AuditRevision
 from apps.app_audit.reasons import REASON_AUTO_PRODUCT, reason_text
 from apps.app_audit.serialization import serialize_instance
 from apps.app_entity.models.category import FinancialCategory
@@ -17,15 +17,10 @@ class SerializationTests(TestCase):
     def test_serialize_instance_is_json_safe(self):
         category = FinancialCategory(name="Feed", aspect="EXPENSE")
         shape = serialize_instance(category)
-        json.dumps(shape)  # must not raise
+        json.dumps(shape)
         self.assertEqual(shape["name"], "Feed")
         self.assertEqual(shape["aspect"], "EXPENSE")
         self.assertNotIn("deleted_at", shape)
-
-    def test_foreign_keys_serialized_without_query(self):
-        relation = serialize_instance(FinancialCategory(name="X", aspect="A"))
-        # No FKs on this model, but the shape must always be a dict.
-        self.assertIsInstance(relation, dict)
 
     def test_secret_named_fields_are_masked(self):
         class _PasswordField:
@@ -89,135 +84,87 @@ class SanitizePayloadTests(TestCase):
         )
 
 
-class TraceLifecycleTests(TestCase):
-    def setUp(self):
-        self.factory = RequestFactory()
-
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_get_current_trace_tracks_active_trace(self):
-        self.assertIsNone(provenance.get_current_trace())
-        trace = ActionTrace.objects.create(method="POST", path="/x/")
-        token = provenance.set_trace(trace)
-        try:
-            self.assertEqual(provenance.get_current_trace(), trace)
-        finally:
-            provenance.reset_trace(token)
-        self.assertIsNone(provenance.get_current_trace())
-
-    @override_settings(FARM_TRACKING_ENABLED=False)
-    def test_start_trace_disabled_returns_none(self):
-        request = self.factory.post("/entities/", {})
-        self.assertIsNone(provenance.start_trace(request))
-
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_set_root_guards(self):
-        provenance.set_root(None)  # no active trace
-        trace = ActionTrace.objects.create(method="POST", path="/x/")
-        token = provenance.set_trace(trace)
-        try:
-            provenance.set_root(None)  # active trace, None obj
-            provenance.set_root(object())  # obj without _meta
-            self.assertEqual(trace.root_model, "")
-        finally:
-            provenance.reset_trace(token)
-
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_finish_trace_with_root(self):
-        category = FinancialCategory.objects.create(name="Rooted", aspect="EXPENSE")
-        trace = ActionTrace.objects.create(method="POST", path="/x/")
-        provenance.finish_trace(trace, root=category)
-        trace.refresh_from_db()
-        self.assertEqual(trace.status, "success")
-        self.assertEqual(trace.root_model, "financialcategory")
-        self.assertIsNotNone(trace.duration_ms)
-
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_finish_trace_unsaved_trace_is_noop(self):
-        provenance.finish_trace(ActionTrace(created_at="invalid"))
-        self.assertEqual(ActionTrace.objects.count(), 0)
-
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_finish_trace_swallows_save_failure(self):
-        trace = ActionTrace.objects.create(method="POST", path="/x/")
-        with patch.object(ActionTrace, "save", side_effect=RuntimeError("boom")):
-            provenance.finish_trace(trace)
-
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_record_save_skips_audit_models(self):
-        provenance.record_save(ActionTrace(), "create")
-        self.assertEqual(SaveLog.objects.count(), 0)
-
-
+@override_settings(FARM_TRACKING_ENABLED=True)
 class RecordSaveTests(TestCase):
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_records_every_save_with_new_shape(self):
-        category = FinancialCategory.objects.create(name="Seeds", aspect="EXPENSE")
-        logs = SaveLog.objects.filter(
-            app_label="app_entity", model="financialcategory", object_id=str(category.pk)
-        )
-        self.assertEqual(logs.count(), 1)
-        log = logs.get()
-        self.assertEqual(log.kind, "create")
-        self.assertFalse(log.is_derived)
-        self.assertEqual(log.new_shape["name"], "Seeds")
-        self.assertIsNone(log.trace)
+    def test_start_request_disabled_returns_none(self):
+        with override_settings(FARM_TRACKING_ENABLED=False):
+            request = RequestFactory().post("/entities/", {})
+            self.assertIsNone(provenance.start_trace(request))
 
-    @override_settings(FARM_TRACKING_ENABLED=True)
+    def test_records_every_save_with_new_state(self):
+        category = FinancialCategory.objects.create(name="Seeds", aspect="EXPENSE")
+        events = DB_Event.objects.filter(
+            app_label="app_entity",
+            model="financialcategory",
+            object_id=str(category.pk),
+        )
+        self.assertEqual(events.count(), 1)
+        event = events.get()
+        self.assertEqual(event.action, DBEventAction.CREATE)
+        self.assertFalse(event.is_derived)
+        self.assertEqual(event.new_state["name"], "Seeds")
+        self.assertEqual(event.request_id, "")
+        self.assertTrue(event.state_hash)
+
     def test_second_save_is_update(self):
         category = FinancialCategory.objects.create(name="Hay", aspect="EXPENSE")
         category.description = "bales"
         category.save()
-        kinds = list(
-            SaveLog.objects.filter(model="financialcategory").values_list("kind", flat=True)
+        actions = list(
+            DB_Event.objects.filter(model="financialcategory")
+            .order_by("pk")
+            .values_list("action", flat=True)
         )
-        self.assertEqual(kinds, ["create", "update"])
+        self.assertEqual(actions, ["create", "update"])
 
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_hard_delete_kind(self):
+    def test_hard_delete_event_keeps_pre_delete_state(self):
         category = FinancialCategory.objects.create(name="Salt", aspect="EXPENSE")
         category_pk = category.pk
         category.delete()
-        delete_log = SaveLog.objects.filter(
-            model="financialcategory", kind="hard_delete", object_id=str(category_pk)
-        ).get()
-        self.assertEqual(delete_log.new_shape["name"], "Salt")
-        self.assertNotIn("deleted_at", delete_log.new_shape)
-        self.assertIsNone(delete_log.trace_id)
-        self.assertIsNone(delete_log.actor_id)
+        event = DB_Event.objects.get(
+            model="financialcategory",
+            action=DBEventAction.DELETE,
+            object_id=str(category_pk),
+        )
+        self.assertEqual(event.old_state["name"], "Salt")
+        self.assertEqual(event.new_state, {})
+        self.assertEqual(event.request_id, "")
+        self.assertIsNone(event.actor_id)
 
-    @override_settings(FARM_TRACKING_ENABLED=True)
     def test_derived_block_tags_role_and_reason(self):
         with provenance.derived("PRODUCT", REASON_AUTO_PRODUCT, origin="model"):
             FinancialCategory.objects.create(name="Mineral", aspect="EXPENSE")
-        log = SaveLog.objects.filter(model="financialcategory").get()
-        self.assertTrue(log.is_derived)
-        self.assertEqual(log.role, "PRODUCT")
-        self.assertEqual(log.reason_code, REASON_AUTO_PRODUCT)
-        self.assertEqual(log.reason_text, reason_text(REASON_AUTO_PRODUCT))
+        event = DB_Event.objects.filter(model="financialcategory").get()
+        self.assertTrue(event.is_derived)
+        self.assertEqual(event.role, "PRODUCT")
+        self.assertEqual(event.reason_code, REASON_AUTO_PRODUCT)
+        self.assertEqual(event.reason_text, reason_text(REASON_AUTO_PRODUCT))
 
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_trace_is_linked(self):
-        trace = ActionTrace.objects.create(method="POST", path="/x/")
-        token = provenance.set_trace(trace)
+    def test_request_context_links_request_id_and_actor(self):
+        ctx = {"request_id": "req-123", "actor_id": None}
+        token = provenance.set_request(ctx)
         try:
             FinancialCategory.objects.create(name="Linked", aspect="EXPENSE")
         finally:
-            provenance.reset_trace(token)
-        log = SaveLog.objects.filter(model="financialcategory").get()
-        self.assertEqual(log.trace_id, trace.pk)
+            provenance.reset_request(token)
+        event = DB_Event.objects.filter(model="financialcategory").get()
+        self.assertEqual(event.request_id, "req-123")
 
-    @override_settings(FARM_TRACKING_ENABLED=False)
+    def test_revision_is_linked(self):
+        revision = AuditRevision.objects.create(git_commit="abc")
+        FinancialCategory.objects.create(name="Revised", aspect="EXPENSE")
+        event = DB_Event.objects.filter(model="financialcategory").get()
+        self.assertEqual(event.revision_id, revision.pk)
+
     def test_disabled_writes_nothing(self):
-        FinancialCategory.objects.create(name="Ignored", aspect="EXPENSE")
-        self.assertEqual(SaveLog.objects.count(), 0)
+        with override_settings(FARM_TRACKING_ENABLED=False):
+            FinancialCategory.objects.create(name="Ignored", aspect="EXPENSE")
+        self.assertEqual(DB_Event.objects.count(), 0)
 
-    @override_settings(FARM_TRACKING_ENABLED=True)
-    def test_audit_models_are_not_tracked(self):
-        ActionTrace.objects.create(method="POST", path="/x/")
-        SaveLog.objects.create(
-            app_label="app_entity", model="financialcategory", object_id="1", kind="create"
-        )
-        self.assertEqual(SaveLog.objects.count(), 1)
+    def test_suppress_events_context(self):
+        with provenance.suppress_events():
+            FinancialCategory.objects.create(name="Suppressed", aspect="EXPENSE")
+        self.assertEqual(DB_Event.objects.count(), 0)
 
 
 class ReasonCatalogTests(TestCase):

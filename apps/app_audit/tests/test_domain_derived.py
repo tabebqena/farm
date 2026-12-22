@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from apps.app_audit.models import SaveLog
+from apps.app_audit.models import DB_Event
 from apps.app_base.tests.general import (
     get_or_create_system,
     make_entity,
@@ -34,8 +34,7 @@ class DomainDerivedMarkerTests(TestCase):
             officer=self.officer,
             description="Marker test",
         )
-        log = SaveLog.objects.filter(model="transaction", is_derived=True).first()
-        self.assertIsNotNone(log)
-        self.assertEqual(log.role, "ISSUANCE_TXN")
-        self.assertTrue(log.reason_text)
-
+        event = DB_Event.objects.filter(model="transaction", is_derived=True).first()
+        self.assertIsNotNone(event)
+        self.assertEqual(event.role, "ISSUANCE_TXN")
+        self.assertTrue(event.reason_text)

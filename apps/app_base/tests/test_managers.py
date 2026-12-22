@@ -44,18 +44,20 @@ class DefaultManagerTests(TestCase):
         self.assertEqual(count, 2)
         self.assertEqual(Entity.objects.count(), 0)
 
-    def test_delete_writes_hard_delete_savelog(self):
-        from apps.app_audit.models import SaveKind, SaveLog
+    def test_delete_writes_hard_delete_event(self):
+        from apps.app_audit.models import DB_Event, DBEventAction
 
         removed_pk = self.removed.pk  # Collector nulls the instance pk
         self.removed.delete()
-        log = SaveLog.objects.filter(
-            app_label="app_entity", model="entity", object_id=str(removed_pk)
+        log = DB_Event.objects.filter(
+            app_label="app_entity",
+            model="entity",
+            object_id=str(removed_pk),
+            action=DBEventAction.DELETE,
         ).order_by("-pk").first()
         self.assertIsNotNone(log)
-        self.assertEqual(log.kind, SaveKind.HARD_DELETE)
-        self.assertEqual(log.new_shape.get("name"), "RemovedEntity")
-        self.assertIsNone(log.trace_id)
+        self.assertEqual(log.old_state.get("name"), "RemovedEntity")
+        self.assertEqual(log.request_id, "")
         self.assertIsNone(log.actor_id)
 
 
