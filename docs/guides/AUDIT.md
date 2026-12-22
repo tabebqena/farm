@@ -36,6 +36,22 @@ python manage.py replay_db_events --apply
 `docker/entrypoint.sh` runs `record_audit_revision` automatically after
 `migrate` on every deployment.
 
+`APP_GIT_COMMIT` is a deployment environment variable carrying the git commit
+SHA of the running code. It is baked into the image at build time via the
+Docker `ARG APP_GIT_COMMIT` / `ENV APP_GIT_COMMIT` pair and can be overridden
+at deploy time. Set it when building:
+
+```bash
+export APP_GIT_COMMIT=$(git rev-parse HEAD)
+docker compose build
+docker compose up -d
+```
+
+If it is unset, `record_audit_revision` falls back to `git rev-parse HEAD`
+(only available when a `.git` directory exists in the container) and
+otherwise records an empty commit. Production images do not contain `.git`,
+so set `APP_GIT_COMMIT` at build/deploy time for accurate audit metadata.
+
 ## Cutover procedure
 
 1. Deploy the new code and migrate.

@@ -1,11 +1,15 @@
 services:
   web:
-    build: .
+    build:
+      context: .
+      args:
+        APP_GIT_COMMIT: ${APP_GIT_COMMIT:-unknown}
     image: farm:latest
     restart: unless-stopped
     environment:
       # Required: define it in .env (docker compose reads .env automatically).
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set in .env}
+      APP_GIT_COMMIT: ${APP_GIT_COMMIT:-}
       DJANGO_DEBUG: "0"
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
