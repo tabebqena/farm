@@ -9,6 +9,7 @@ from apps.app_entity.models import Entity, EntityType, Stakeholder, StakeholderR
 from apps.app_entity.models.category import FinancialCategory
 from apps.app_inventory.models import InventoryMovementLine, ProductTemplate
 from apps.app_inventory.tests.general import (
+    make_commodity_template,
     make_invoice_item,
     make_operation,
     make_product,
@@ -19,11 +20,14 @@ from apps.app_inventory.tests.general import (
 )
 from apps.app_operation.models.operation_type import OperationType
 from apps.app_operation.models.proxies import (
+    BirthOperation,
     CapitalValuationOperation,
     ConsumptionOperation,
+    DeathOperation,
     ExpenseOperation,
     PurchaseOperation,
     SaleOperation,
+    StockTransferOperation,
 )
 from apps.app_transaction.models import Transaction
 from apps.app_transaction.transaction_type import TransactionType
@@ -58,22 +62,150 @@ class ReportBaseTestCase(TestCase):
 
 
 class IncomeStatementReportingTest(ReportBaseTestCase):
-    def test_income_and_costs_buckets(self):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.system = Entity.create(EntityType.SYSTEM)
+        Stakeholder.objects.create(
+            parent=cls.project,
+            target=cls.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        Stakeholder.objects.create(
+            parent=cls.project,
+            target=cls.client_entity,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+
+    def _stock(self, qty=Decimal("1"), price=Decimal("100.00"), template=None):
+        template = template or make_product_template()
+        purchase = make_operation(
+            self.project,
+            self.vendor,
+            self.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=qty * price,
+        )
+        item = make_invoice_item(purchase, template, qty, price)
+        product = make_product(
+            template, unit_price=price, quantity=int(qty), entity=self.project
+        )
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=purchase,
+            invoice_item=item,
+            product=product,
+            quantity=qty,
+            date=date.today(),
+            officer=self.officer,
+        )
+        return product
+
+    def _sale(self, product, qty, price):
+        op = make_operation(
+            self.client_entity,
+            self.project,
+            self.officer,
+            SaleOperation,
+            OperationType.SALE,
+            amount=qty * price,
+        )
+        item = make_invoice_item(op, product.product_template, qty, price)
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=qty,
+            date=date.today(),
+            officer=self.officer,
+        )
+        return op
+
+    def _consume(self, product):
+        op = make_operation(
+            self.project,
+            self.system,
+            self.officer,
+            ConsumptionOperation,
+            OperationType.CONSUMPTION,
+            amount=product.unit_price,
+        )
+        item = make_invoice_item(
+            op, product.product_template, Decimal("1"), product.unit_price
+        )
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("1"),
+            date=date.today(),
+            officer=self.officer,
+        )
+        return op
+
+    def test_multi_step_buckets(self):
         self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
         self._tx(self.project, self.vendor, TransactionType.PURCHASE_ISSUANCE, "60.00")
         self._tx(self.project, self.world, TransactionType.EXPENSE_ISSUANCE, "20.00")
+        self._tx(self.project, self.client_entity, TransactionType.SALE_BAD_DEBT_WRITE_OFF, "5.00")
 
         stmt = reporting.income_statement(self.project)
-        self.assertEqual(stmt["income_total"], Decimal("100.00"))
-        self.assertEqual(stmt["costs_total"], Decimal("80.00"))
-        self.assertEqual(stmt["net"], Decimal("20.00"))
-        self.assertEqual(stmt["income"][TransactionType.SALE_ISSUANCE], Decimal("100.00"))
-        self.assertEqual(stmt["costs"][TransactionType.PURCHASE_ISSUANCE], Decimal("60.00"))
-        self.assertEqual(stmt["costs"][TransactionType.EXPENSE_ISSUANCE], Decimal("20.00"))
-        # The helper must stay consistent with the model contract.
-        self.assertEqual(stmt["net"], self.project.profit_loss())
+        self.assertEqual(stmt["revenue_total"], Decimal("100.00"))
+        self.assertEqual(stmt["revenue"][TransactionType.SALE_ISSUANCE], Decimal("100.00"))
+        # A stock purchase is inventory, not an expense; COGS is zero until sold.
+        self.assertEqual(stmt["cogs"], Decimal("0.00"))
+        self.assertEqual(stmt["gross_profit"], Decimal("100.00"))
+        self.assertNotIn(TransactionType.PURCHASE_ISSUANCE, stmt["operating_expenses"])
+        self.assertEqual(
+            stmt["operating_expenses"][TransactionType.EXPENSE_ISSUANCE],
+            Decimal("20.00"),
+        )
+        self.assertEqual(
+            stmt["operating_expenses"][TransactionType.SALE_BAD_DEBT_WRITE_OFF],
+            Decimal("5.00"),
+        )
+        self.assertEqual(stmt["operating_expenses_total"], Decimal("25.00"))
+        self.assertEqual(stmt["operating_profit"], Decimal("75.00"))
+        self.assertEqual(stmt["net"], Decimal("75.00"))
 
-    def test_reversal_keeps_consistency_with_model(self):
+    def test_purchase_becomes_cogs_only_when_sold(self):
+        product = self._stock(price=Decimal("100.00"))
+        before = reporting.income_statement(self.project)
+        self.assertEqual(before["revenue_total"], Decimal("0.00"))
+        self.assertEqual(before["cogs"], Decimal("0.00"))
+        self.assertEqual(before["net"], Decimal("0.00"))
+
+        self._sale(product, Decimal("1"), Decimal("300.00"))
+        after = reporting.income_statement(self.project)
+        self.assertEqual(after["revenue_total"], Decimal("300.00"))
+        self.assertEqual(after["cogs"], Decimal("100.00"))
+        self.assertEqual(after["gross_profit"], Decimal("200.00"))
+        self.assertEqual(after["net"], Decimal("200.00"))
+
+    def test_consumed_feed_is_operating_expense_at_consumption(self):
+        template = make_commodity_template("Concentrated Feed")
+        product = self._stock(price=Decimal("40.00"), template=template)
+        before = reporting.income_statement(self.project)
+        self.assertEqual(before["net"], Decimal("0.00"))
+        self.assertEqual(before["consumption"], Decimal("0.00"))
+
+        self._consume(product)
+        after = reporting.income_statement(self.project)
+        self.assertEqual(after["consumption"], Decimal("40.00"))
+        self.assertEqual(after["operating_expenses_total"], Decimal("40.00"))
+        self.assertEqual(after["operating_profit"], Decimal("-40.00"))
+        self.assertEqual(after["net"], Decimal("-40.00"))
+        # Current result stays equal to IS net + biological changes.
+        current = reporting.current_result(self.project)
+        self.assertEqual(current["total"], Decimal("-40.00"))
+        self.assertEqual(reporting.biological_changes(self.project)["total"], Decimal("0.00"))
+
+    def test_reversal_cancels_sale_revenue(self):
         original = self._tx(
             self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00"
         )
@@ -85,38 +217,38 @@ class IncomeStatementReportingTest(ReportBaseTestCase):
             reversal_of=original,
         )
         stmt = reporting.income_statement(self.project)
-        self.assertEqual(stmt["net"], self.project.profit_loss())
-        # ...and the reversal truly cancels the sale (SALE_ISSUANCE is a
-        # dual-role type: income as seller, cost as client — matching the
-        # reversal on either side would negate it in both buckets).
+        self.assertEqual(stmt["revenue_total"], Decimal("0.00"))
         self.assertEqual(stmt["net"], Decimal("0.00"))
 
     def test_decreases_recorded_against_operation_direction(self):
         """Decrease adjustments flow reversed (target pays source), as the
         system records them: sale returns project->client, purchase
         discounts vendor->project, expense rebates world->project."""
-        # Sales: gross 100 + increase 10 - decrease 5 = 105 income.
+        # Sales: gross 100 + increase 10 - decrease 5 = 105 revenue.
         self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
         self._tx(self.client_entity, self.project, TransactionType.SALE_ADJUSTMENT_INCREASE, "10.00")
         self._tx(self.project, self.client_entity, TransactionType.SALE_ADJUSTMENT_DECREASE, "5.00")
-        # Purchases: gross 60 + increase 6 - decrease 4 = 62 cost.
+        # Purchases: buyer-side adjustments are inventory cost, not expense.
         self._tx(self.project, self.vendor, TransactionType.PURCHASE_ISSUANCE, "60.00")
         self._tx(self.project, self.vendor, TransactionType.PURCHASE_ADJUSTMENT_INCREASE, "6.00")
         self._tx(self.vendor, self.project, TransactionType.PURCHASE_ADJUSTMENT_DECREASE, "4.00")
-        # Expenses: gross 20 + increase 2 - decrease 3 = 19 cost.
+        # Expenses: gross 20 + increase 2 - decrease 3 = 19 expense.
         self._tx(self.project, self.world, TransactionType.EXPENSE_ISSUANCE, "20.00")
         self._tx(self.project, self.world, TransactionType.EXPENSE_ADJUSTMENT_INCREASE, "2.00")
         self._tx(self.world, self.project, TransactionType.EXPENSE_ADJUSTMENT_DECREASE, "3.00")
 
         stmt = reporting.income_statement(self.project)
-        self.assertEqual(stmt["income_total"], Decimal("105.00"))
-        self.assertEqual(stmt["income_decrease"][TransactionType.SALE_ADJUSTMENT_DECREASE], Decimal("5.00"))
-        self.assertEqual(stmt["costs_total"], Decimal("81.00"))
-        self.assertEqual(stmt["costs_decrease"][TransactionType.PURCHASE_ADJUSTMENT_DECREASE], Decimal("4.00"))
-        self.assertEqual(stmt["costs_decrease"][TransactionType.EXPENSE_ADJUSTMENT_DECREASE], Decimal("3.00"))
-        self.assertEqual(stmt["net"], Decimal("24.00"))
-        # The model property agrees with the (now correct) economics.
-        self.assertEqual(stmt["net"], self.project.profit_loss())
+        self.assertEqual(stmt["revenue_total"], Decimal("105.00"))
+        self.assertEqual(
+            stmt["revenue_decrease"][TransactionType.SALE_ADJUSTMENT_DECREASE],
+            Decimal("5.00"),
+        )
+        self.assertEqual(stmt["operating_expenses_total"], Decimal("19.00"))
+        self.assertEqual(
+            stmt["operating_expenses_decrease"][TransactionType.EXPENSE_ADJUSTMENT_DECREASE],
+            Decimal("3.00"),
+        )
+        self.assertEqual(stmt["net"], Decimal("86.00"))
 
     def test_reversed_decrease_cancels_in_its_bucket(self):
         self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
@@ -131,10 +263,95 @@ class IncomeStatementReportingTest(ReportBaseTestCase):
             reversal_of=decrease,
         )
         stmt = reporting.income_statement(self.project)
-        self.assertEqual(stmt["income_total"], Decimal("100.00"))
+        self.assertEqual(stmt["revenue_total"], Decimal("100.00"))
         self.assertEqual(stmt["net"], Decimal("100.00"))
-        self.assertEqual(stmt["net"], self.project.profit_loss())
 
+    def test_corrections_are_other_adjustments(self):
+        self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
+        self._tx(self.system, self.project, TransactionType.CORRECTION_CREDIT_ISSUANCE, "10.00")
+        self._tx(self.project, self.system, TransactionType.CORRECTION_DEBIT_ISSUANCE, "4.00")
+
+        stmt = reporting.income_statement(self.project)
+        self.assertEqual(stmt["revenue_total"], Decimal("100.00"))
+        self.assertEqual(stmt["operating_profit"], Decimal("100.00"))
+        self.assertEqual(
+            stmt["other_income"][TransactionType.CORRECTION_CREDIT_ISSUANCE],
+            Decimal("10.00"),
+        )
+        self.assertEqual(
+            stmt["other_expense"][TransactionType.CORRECTION_DEBIT_ISSUANCE],
+            Decimal("4.00"),
+        )
+        self.assertEqual(stmt["other_total"], Decimal("6.00"))
+        self.assertEqual(stmt["net"], Decimal("106.00"))
+
+    def test_internal_stock_transfer_is_memo_only(self):
+        receiver = Entity.create(EntityType.PROJECT, name="Receiver Project", is_internal=True)
+        template = make_commodity_template("Hay")
+        product = make_product(template, unit_price=Decimal("10.00"), quantity=1, entity=self.project)
+        purchase = make_operation(
+            self.project,
+            self.vendor,
+            self.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=Decimal("10.00"),
+        )
+        purchase_item = make_invoice_item(purchase, template, Decimal("1"), Decimal("10.00"))
+        product.invoice_items.add(purchase_item)
+        InventoryMovementLine.objects.create(
+            operation=purchase,
+            invoice_item=purchase_item,
+            product=product,
+            quantity=Decimal("1"),
+            date=date.today(),
+            officer=self.officer,
+        )
+
+        transfer = make_operation(
+            self.project,
+            receiver,
+            self.officer,
+            StockTransferOperation,
+            OperationType.STOCK_TRANSFER,
+            amount=Decimal("10.00"),
+        )
+        transfer_item = make_invoice_item(transfer, template, Decimal("1"), Decimal("10.00"))
+        product.invoice_items.add(transfer_item)
+        received_product = make_product(
+            template, unit_price=Decimal("10.00"), quantity=1, entity=receiver
+        )
+        received_product.invoice_items.add(transfer_item)
+        InventoryMovementLine.objects.create(
+            operation=transfer,
+            invoice_item=transfer_item,
+            product=product,
+            quantity=Decimal("1"),
+            date=date.today(),
+            officer=self.officer,
+        )
+        InventoryMovementLine.objects.create(
+            operation=transfer,
+            invoice_item=transfer_item,
+            product=received_product,
+            quantity=Decimal("1"),
+            date=date.today(),
+            officer=self.officer,
+        )
+
+        donor = reporting.income_statement(self.project)
+        self.assertEqual(donor["revenue_total"], Decimal("0.00"))
+        self.assertEqual(donor["net"], Decimal("0.00"))
+        self.assertEqual(donor["transfers"]["sent"]["quantity"], Decimal("1"))
+        self.assertEqual(donor["transfers"]["sent"]["value"], Decimal("10.00"))
+        self.assertEqual(donor["transfers"]["received"]["quantity"], Decimal("0"))
+
+        recipient = reporting.income_statement(receiver)
+        self.assertEqual(recipient["revenue_total"], Decimal("0.00"))
+        self.assertEqual(recipient["net"], Decimal("0.00"))
+        self.assertEqual(recipient["transfers"]["received"]["quantity"], Decimal("1"))
+        self.assertEqual(recipient["transfers"]["received"]["value"], Decimal("10.00"))
+        self.assertEqual(recipient["transfers"]["sent"]["quantity"], Decimal("0"))
 
     def test_date_range_bounds_are_inclusive(self):
         """Transactions on the start/end dates count; outside them they do not."""
@@ -259,6 +476,7 @@ class ReportsHubViewTest(ReportBaseTestCase):
         resp = self.client.get(reverse("report_hub", args=[self.project.pk]))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Income Statement")
+        self.assertContains(resp, "Biological & Valuation Changes")
         self.assertContains(resp, "Current Profit & Loss")
         self.assertContains(resp, "Balance Sheet")
         self.assertContains(resp, "Cash Flow")
@@ -269,6 +487,7 @@ class ReportsHubViewTest(ReportBaseTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Cash Flow")
         self.assertNotContains(resp, "Income Statement")
+        self.assertNotContains(resp, "Biological & Valuation Changes")
         self.assertNotContains(resp, "Current Profit & Loss")
         self.assertNotContains(resp, "Balance Sheet")
 
@@ -292,8 +511,12 @@ class IncomeStatementViewTest(ReportBaseTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.context["statement"]["net"], Decimal("100.00"))
         self.assertContains(resp, "Net Profit / (Loss)")
+        self.assertContains(resp, "Gross Profit")
+        self.assertContains(resp, "Operating Profit")
+        self.assertContains(resp, "Cost of Goods Sold")
         # The stock-inclusive result lives in its own report.
         self.assertContains(resp, "Current Profit & Loss")
+        self.assertContains(resp, "Biological & Valuation Changes")
 
     def test_person_income_statement_forbidden(self):
         resp = self.client.get(reverse("income_statement", args=[self.person.pk]))
@@ -329,14 +552,20 @@ class IncomeStatementViewTest(ReportBaseTestCase):
         self.assertContains(resp, "Sale — obligation")
         self.assertContains(resp, "Expense — obligation")
         self.assertNotContains(resp, "sale_issuance")
-        # Accrual/realized basis is stated on the total and in the footnote.
-        self.assertContains(resp, "Net Profit / (Loss) (realized, accrual)")
+        # Accrual basis is stated on the total and in the footnote.
+        self.assertContains(resp, "Net Profit / (Loss) (accrual)")
         self.assertContains(resp, "counted when they arise")
         # Each line links to the operations behind it, same type + range.
         self.assertContains(resp, "types=SALE")
         self.assertContains(resp, "types=EXPENSE")
         self.assertContains(resp, f"date_from={start.isoformat()}")
         self.assertContains(resp, f"date_to={end.isoformat()}")
+        # Biological changes are linked, not covered by this statement.
+        self.assertContains(resp, "not covered by this statement")
+        self.assertContains(
+            resp,
+            reverse("biological_changes", args=[self.project.pk]),
+        )
 
     def test_print_header_keeps_title_outside_no_print(self):
         resp = self.client.get(reverse("income_statement", args=[self.project.pk]))
@@ -553,8 +782,8 @@ class CurrentResultReportingTest(ReportBaseTestCase):
             role=StakeholderRole.CLIENT,
         )
 
-    def _stock(self, qty=Decimal("1"), price=Decimal("100.00")):
-        template = make_product_template()
+    def _stock(self, qty=Decimal("1"), price=Decimal("100.00"), template=None):
+        template = template or make_product_template()
         purchase = make_operation(
             self.project,
             self.vendor,
@@ -614,7 +843,8 @@ class CurrentResultReportingTest(ReportBaseTestCase):
     def test_purchase_is_neutral_before_sale(self):
         self._stock()
         current = reporting.current_result(self.project)
-        self.assertEqual(current["realized"], Decimal("-100.00"))
+        self.assertEqual(current["net_income"], Decimal("0.00"))
+        self.assertEqual(current["biological_changes"], Decimal("0.00"))
         self.assertEqual(current["inventory_change"], Decimal("100.00"))
         self.assertEqual(current["total"], Decimal("0.00"))
 
@@ -622,7 +852,8 @@ class CurrentResultReportingTest(ReportBaseTestCase):
         product = self._stock()
         self._gain(product, Decimal("50.00"))
         current = reporting.current_result(self.project)
-        self.assertEqual(current["realized"], Decimal("-100.00"))
+        self.assertEqual(current["net_income"], Decimal("0.00"))
+        self.assertEqual(current["biological_changes"], Decimal("50.00"))
         self.assertEqual(current["inventory_change"], Decimal("150.00"))
         self.assertEqual(current["total"], Decimal("50.00"))
 
@@ -632,12 +863,26 @@ class CurrentResultReportingTest(ReportBaseTestCase):
         self._sale(product, Decimal("1"), Decimal("300.00"))
 
         current = reporting.current_result(self.project)
-        self.assertEqual(current["realized"], Decimal("200.00"))
+        self.assertEqual(current["net_income"], Decimal("200.00"))
+        self.assertEqual(current["biological_changes"], Decimal("0.00"))
         self.assertEqual(current["inventory_change"], Decimal("0.00"))
         self.assertEqual(current["total"], Decimal("200.00"))
 
         lifetime = reporting.lifetime_result(self.project)
         self.assertEqual(lifetime["total"], Decimal("200.00"))
+
+    def test_current_result_reconciles_with_income_statement_and_biological(self):
+        product = self._stock()
+        self._gain(product, Decimal("50.00"))
+        self._sale(product, Decimal("1"), Decimal("300.00"))
+
+        current = reporting.current_result(self.project)
+        income = reporting.income_statement(self.project)
+        biological = reporting.biological_changes(self.project)
+        self.assertEqual(
+            current["total"],
+            income["net"] + biological["total"],
+        )
 
     def test_person_has_no_current_result(self):
         self.assertIsNone(reporting.lifetime_result(self.person))
@@ -654,6 +899,225 @@ class CurrentResultReportingTest(ReportBaseTestCase):
         self.assertIsNone(all_time["inventory_start_date"])
         self.assertEqual(all_time["inventory_end_date"], date.today())
         self.assertIsNotNone(reporting.lifetime_result(self.project)["opening_date"])
+
+
+class BiologicalChangesReportingTest(ReportBaseTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.system = Entity.create(EntityType.SYSTEM)
+        Stakeholder.objects.create(
+            parent=cls.project,
+            target=cls.vendor,
+            active=True,
+            role=StakeholderRole.VENDOR,
+        )
+        Stakeholder.objects.create(
+            parent=cls.project,
+            target=cls.client_entity,
+            active=True,
+            role=StakeholderRole.CLIENT,
+        )
+
+    def _stock(self, qty=Decimal("1"), price=Decimal("100.00"), template=None):
+        template = template or make_product_template()
+        purchase = make_operation(
+            self.project,
+            self.vendor,
+            self.officer,
+            PurchaseOperation,
+            OperationType.PURCHASE,
+            amount=qty * price,
+        )
+        item = make_invoice_item(purchase, template, qty, price)
+        product = make_product(
+            template, unit_price=price, quantity=int(qty), entity=self.project
+        )
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=purchase,
+            invoice_item=item,
+            product=product,
+            quantity=qty,
+            date=date.today(),
+            officer=self.officer,
+        )
+        return product
+
+    def _birth(self, price=Decimal("80.00")):
+        template = make_product_template()
+        birth = make_operation(
+            self.system,
+            self.project,
+            self.officer,
+            BirthOperation,
+            OperationType.BIRTH,
+            amount=price,
+        )
+        item = make_invoice_item(birth, template, Decimal("1"), price)
+        product = make_product(template, unit_price=price, quantity=1, entity=self.project)
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=birth,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("1"),
+            date=date.today(),
+            officer=self.officer,
+        )
+        return birth, product
+
+    def _terminal(self, product, proxy_class, op_type):
+        op = make_operation(
+            self.project,
+            self.system,
+            self.officer,
+            proxy_class,
+            op_type,
+            amount=product.unit_price,
+        )
+        item = make_invoice_item(
+            op, product.product_template, Decimal("1"), product.unit_price
+        )
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=Decimal("1"),
+            date=date.today(),
+            officer=self.officer,
+        )
+        return op
+
+    def _gain(self, product, amount):
+        op = make_operation(
+            self.system,
+            self.project,
+            self.officer,
+            CapitalValuationOperation,
+            OperationType.CAPITAL_GAIN,
+            amount=amount,
+        )
+        op.add_valuation(product=product, amount=amount, officer=self.officer)
+        return op
+
+    def _sale(self, product, qty, price):
+        op = make_operation(
+            self.client_entity,
+            self.project,
+            self.officer,
+            SaleOperation,
+            OperationType.SALE,
+            amount=qty * price,
+        )
+        item = make_invoice_item(op, product.product_template, qty, price)
+        product.invoice_items.add(item)
+        InventoryMovementLine.objects.create(
+            operation=op,
+            invoice_item=item,
+            product=product,
+            quantity=qty,
+            date=date.today(),
+            officer=self.officer,
+        )
+        return op
+
+    def test_purchase_is_not_a_biological_change(self):
+        self._stock()
+        biological = reporting.biological_changes(self.project)
+        self.assertEqual(biological["total"], Decimal("0.00"))
+
+    def test_birth_is_reported_and_not_income(self):
+        self._birth(price=Decimal("80.00"))
+        biological = reporting.biological_changes(self.project)
+        self.assertEqual(biological["births"]["quantity"], Decimal("1"))
+        self.assertEqual(biological["births"]["value"], Decimal("80.00"))
+        self.assertEqual(biological["births"]["effect"], Decimal("80.00"))
+        self.assertEqual(biological["total"], Decimal("80.00"))
+        self.assertEqual(reporting.income_statement(self.project)["net"], Decimal("0.00"))
+
+    def test_death_is_reported_as_reduction(self):
+        product = self._stock(price=Decimal("100.00"))
+        self._terminal(product, DeathOperation, OperationType.DEATH)
+        biological = reporting.biological_changes(self.project)
+        self.assertEqual(biological["deaths"]["quantity"], Decimal("1"))
+        self.assertEqual(biological["deaths"]["value"], Decimal("100.00"))
+        self.assertEqual(biological["deaths"]["effect"], Decimal("-100.00"))
+        self.assertEqual(biological["total"], Decimal("-100.00"))
+
+    def test_consumption_is_reported_in_income_statement_not_biological(self):
+        template = make_commodity_template("Concentrated Feed")
+        product = self._stock(price=Decimal("40.00"), template=template)
+        self._terminal(product, ConsumptionOperation, OperationType.CONSUMPTION)
+        biological = reporting.biological_changes(self.project)
+        self.assertEqual(biological["total"], Decimal("0.00"))
+        income = reporting.income_statement(self.project)
+        self.assertEqual(income["consumption"], Decimal("40.00"))
+        self.assertEqual(income["net"], Decimal("-40.00"))
+
+    def test_capital_valuation_change_is_reported(self):
+        product = self._stock(price=Decimal("100.00"))
+        self._gain(product, Decimal("50.00"))
+        biological = reporting.biological_changes(self.project)
+        self.assertEqual(biological["capital_change"]["value"], Decimal("50.00"))
+        self.assertEqual(biological["total"], Decimal("50.00"))
+
+    def test_capital_valuation_is_released_on_sale(self):
+        product = self._stock(price=Decimal("100.00"))
+        self._gain(product, Decimal("50.00"))
+        self._sale(product, Decimal("1"), Decimal("300.00"))
+        biological = reporting.biological_changes(self.project)
+        self.assertEqual(biological["capital_change"]["value"], Decimal("0.00"))
+        self.assertEqual(biological["total"], Decimal("0.00"))
+        income = reporting.income_statement(self.project)
+        self.assertEqual(income["net"], Decimal("200.00"))
+        current = reporting.current_result(self.project)
+        self.assertEqual(current["total"], Decimal("200.00"))
+
+    def test_reversed_birth_cancels(self):
+        birth, _product = self._birth(price=Decimal("80.00"))
+        line = birth.movement_lines.get(reversal_of__isnull=True)
+        line.reverse(self.officer, date=date.today())
+        biological = reporting.biological_changes(self.project)
+        self.assertEqual(biological["births"]["quantity"], Decimal("0"))
+        self.assertEqual(biological["total"], Decimal("0.00"))
+
+
+class BiologicalChangesViewTest(ReportBaseTestCase):
+    def setUp(self):
+        self.client.force_login(self.officer)
+
+    def test_project_biological_changes_renders(self):
+        resp = self.client.get(reverse("biological_changes", args=[self.project.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Biological & Valuation Changes")
+        self.assertContains(resp, "Births")
+        self.assertContains(resp, "Deaths")
+        self.assertNotContains(resp, "Consumption")
+        self.assertContains(resp, "Capital valuation change")
+        self.assertContains(resp, "Not covered by the income statement")
+        self.assertContains(resp, "not covered by the Income Statement")
+        self.assertContains(resp, reverse("income_statement", args=[self.project.pk]))
+        self.assertContains(resp, reverse("current_result", args=[self.project.pk]))
+
+    def test_person_biological_changes_forbidden(self):
+        resp = self.client.get(reverse("biological_changes", args=[self.person.pk]))
+        self.assertEqual(resp.status_code, 403)
+
+    def test_links_carry_type_and_range(self):
+        start = date.today() - timedelta(days=30)
+        end = date.today()
+        resp = self.client.get(
+            reverse("biological_changes", args=[self.project.pk]),
+            {"start": start.isoformat(), "end": end.isoformat()},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "types=BIRTH")
+        self.assertContains(resp, "types=DEATH")
+        self.assertContains(resp, "types=CAPITAL_GAIN")
+        self.assertContains(resp, f"date_from={start.isoformat()}")
+        self.assertContains(resp, f"date_to={end.isoformat()}")
 
 
 class SoldAnimalFixtureMixin:

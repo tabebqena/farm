@@ -28,15 +28,15 @@ class SaleWriteOffDerivationsTest(SettlementTestBase):
     def test_income_statement_shows_separate_bad_debt_line(self):
         self._write_off(amount=Decimal("600.00"))
         statement = reporting.income_statement(self.project)
-        # Gross sale income is untouched; the loss is its own cost line.
+        # Gross sale income is untouched; the loss is its own expense line.
         self.assertEqual(
-            statement["income"][TransactionType.SALE_ISSUANCE], Decimal("1000.00")
+            statement["revenue"][TransactionType.SALE_ISSUANCE], Decimal("1000.00")
         )
         self.assertEqual(
-            statement["costs"][TransactionType.SALE_BAD_DEBT_WRITE_OFF],
+            statement["operating_expenses"][TransactionType.SALE_BAD_DEBT_WRITE_OFF],
             Decimal("600.00"),
         )
-        self.assertEqual(statement["costs_total"], Decimal("600.00"))
+        self.assertEqual(statement["operating_expenses_total"], Decimal("600.00"))
 
     def test_balance_sheet_reflects_the_loss_and_reconciles(self):
         self._write_off(amount=Decimal("600.00"))
@@ -204,7 +204,7 @@ class LoanWriteOffDerivationsTest(SettlementTestBase):
         self.assertEqual(self.project.profit_loss(), before - Decimal("800.00"))
         statement = reporting.income_statement(self.project)
         self.assertEqual(
-            statement["costs"][TransactionType.LOAN_BAD_DEBT_WRITE_OFF],
+            statement["operating_expenses"][TransactionType.LOAN_BAD_DEBT_WRITE_OFF],
             Decimal("800.00"),
         )
 

@@ -125,6 +125,14 @@ NAVIGATION_MAP = {
             ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
         ],
     },
+    "biological_changes": {
+        "title": _("Biological & Valuation Changes"),
+        "icon": "bi-activity",
+        "parent": (_("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
+        "related": [
+            ("reports", _("Reports"), "report_hub", {"entity_pk": "entity_pk"}),
+        ],
+    },
     "current_result": {
         "title": _("Current Profit & Loss"),
         "icon": "bi-clipboard-data",

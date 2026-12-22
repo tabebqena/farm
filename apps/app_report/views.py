@@ -1,10 +1,10 @@
 """Report views.
 
 Provides the report hub and the financial-statement views — income statement
-(P&L), balance sheet, cash-flow statement and statement of changes in equity —
-scoped to an entity and a date range (``?start=YYYY-MM-DD&end=YYYY-MM-DD``,
-both inclusive; absent bounds mean all time). Statement data is built in
-:mod:`apps.app_report.reporting`.
+(P&L), biological & valuation changes, balance sheet, cash-flow statement and
+statement of changes in equity — scoped to an entity and a date range
+(``?start=YYYY-MM-DD&end=YYYY-MM-DD``, both inclusive; absent bounds mean all
+time). Statement data is built in :mod:`apps.app_report.reporting`.
 """
 
 from datetime import date, timedelta
@@ -253,12 +253,17 @@ class IncomeStatementView(_ReportBaseView):
         statement = reporting.income_statement(entity, start, end)
         context["statement"] = statement
         for context_key, segment in (
-            ("income_rows", "income"),
-            ("income_decrease_rows", "income_decrease"),
-            ("cost_rows", "costs"),
-            ("cost_decrease_rows", "costs_decrease"),
+            ("revenue_rows", "revenue"),
+            ("revenue_decrease_rows", "revenue_decrease"),
+            ("expense_rows", "operating_expenses"),
+            ("expense_decrease_rows", "operating_expenses_decrease"),
+            ("other_income_rows", "other_income"),
+            ("other_expense_rows", "other_expense"),
         ):
             context[context_key] = self._rows(entity, statement[segment], start, end)
+        context["consumption_url"] = _operations_url(
+            entity, ["CONSUMPTION"], start, end
+        )
         return render(request, self.template_name, context)
 
     @staticmethod
@@ -282,6 +287,31 @@ class IncomeStatementView(_ReportBaseView):
                 }
             )
         return rows
+
+
+class BiologicalChangesView(_ReportBaseView):
+    """Births, deaths, consumption and capital-valuation changes (R15)."""
+
+    template_name = "app_report/biological_changes.html"
+
+    def get(self, request, *args, **kwargs):
+        """Render the biological & valuation changes report (project only)."""
+        entity, start, end = self._resolve(kwargs["entity_pk"])
+        if not entity.is_project:
+            raise PermissionDenied(
+                _(
+                    "Biological & valuation changes are only available for "
+                    "project entities."
+                )
+            )
+        context = self._base_context(entity, start, end)
+        context["statement"] = reporting.biological_changes(entity, start, end)
+        context["births_url"] = _operations_url(entity, ["BIRTH"], start, end)
+        context["deaths_url"] = _operations_url(entity, ["DEATH"], start, end)
+        context["valuations_url"] = _operations_url(
+            entity, ["CAPITAL_GAIN", "CAPITAL_LOSS"], start, end
+        )
+        return render(request, self.template_name, context)
 
 
 class CurrentResultView(_ReportBaseView):

@@ -15,6 +15,39 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — Multi-step income statement (matched COGS) + Biological & Valuation Changes report (2.30.0)
+
+### Changed
+- **Income Statement (R5)** is now a multi-step statement on historical cost:
+  Revenue → **Cost of Goods Sold** (carried cost of sold stock, matched to the
+  sale period) → **Gross Profit** → **Operating Expenses** (expense issuances /
+  adjustments, bad-debt write-offs and **stock consumed** at consumed date and
+  carried cost) → **Operating Profit** → **Other Adjustments** (corrections) →
+  **Net Profit / (Loss)**. Stock purchases are no longer expensed at purchase
+  time; internal stock transfers are excluded from revenue/cost/net and shown
+  as a memo section (received / sent quantity + value). Births, deaths and
+  capital valuations are excluded and linked to the new report.
+- **Current Profit & Loss (R5b)** now reconciles as
+  *Income Statement net + Biological & Valuation Changes*, with stock values
+  shown for context and the stock change marked informational.
+- **Statement of Changes in Equity** retained earnings follows the new Income
+  Statement net.
+- **Docs & translations** updated for the new statement layout and report.
+
+### Added
+- **Biological & Valuation Changes (R15)** report
+  (`/reports/<entity_pk>/biological-changes/`): births, deaths and the capital
+  valuation change (new marks plus proportional release on disposal), total,
+  operations drill-down links, report-hub card and navigation entry.
+
+### Tests
+- Rewritten income statement tests (multi-step buckets, COGS matching,
+  consumption as operating expense, corrections, transfer memo, reversals,
+  decreases); new biological & valuation changes reporting/view tests; updated
+  current-result, settlement, cache, hub and equity-related assertions.
+
+---
+
 ## 2026-12-22 — NotebookLM entity upload becomes a Sync / Full export menu (2.29.1)
 
 ### Changed

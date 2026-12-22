@@ -30,6 +30,7 @@ from apps.app_inventory.stock import (
     portfolio_queryset,
     stock_value,
 )
+from apps.app_operation.models.operation_type import OperationType
 from apps.app_transaction.models import Transaction
 from apps.app_transaction.obligations import (
     PAYABLE_COMPONENTS as _PAYABLE_COMPONENT_BUCKETS,
@@ -38,38 +39,39 @@ from apps.app_transaction.obligations import (
 from apps.app_transaction.transaction_type import TransactionType
 
 # ---------------------------------------------------------------------------
-# Type buckets (spec §3.3–§3.6)
+# Type buckets
 # ---------------------------------------------------------------------------
 
-_INCOME_TYPES = [
+# Multi-step income statement buckets. Purchases of stock are NOT an expense
+# when they happen: they enter inventory and become cost of goods sold when the
+# stock is sold (matched against the sale in the same period). Internal stock
+# transfers are memo-only (excluded from revenue/cost/net), and corrections are
+# shown below operating profit as other adjustments.
+_REVENUE_TYPES = [
     TransactionType.SALE_ISSUANCE,
-    TransactionType.CORRECTION_CREDIT_ISSUANCE,
     TransactionType.PURCHASE_ISSUANCE,  # project as vendor
     TransactionType.SALE_ADJUSTMENT_INCREASE,
     TransactionType.PURCHASE_ADJUSTMENT_INCREASE,
-    TransactionType.STOCK_TRANSFER_ISSUANCE,
 ]
-_INCOME_DECREASE_TYPES = [
+_REVENUE_DECREASE_TYPES = [
     TransactionType.SALE_ADJUSTMENT_DECREASE,
     TransactionType.PURCHASE_ADJUSTMENT_DECREASE,
 ]
-_COST_TYPES = [
-    TransactionType.PURCHASE_ISSUANCE,
+_OPERATING_EXPENSE_TYPES = [
     TransactionType.EXPENSE_ISSUANCE,
-    TransactionType.CORRECTION_DEBIT_ISSUANCE,
-    TransactionType.SALE_ISSUANCE,  # project as client
-    TransactionType.PURCHASE_ADJUSTMENT_INCREASE,
-    TransactionType.SALE_ADJUSTMENT_INCREASE,
     TransactionType.EXPENSE_ADJUSTMENT_INCREASE,
     TransactionType.SALE_BAD_DEBT_WRITE_OFF,
     TransactionType.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF,
     TransactionType.LOAN_BAD_DEBT_WRITE_OFF,
-    TransactionType.STOCK_TRANSFER_ISSUANCE,
 ]
-_COST_DECREASE_TYPES = [
-    TransactionType.PURCHASE_ADJUSTMENT_DECREASE,
-    TransactionType.SALE_ADJUSTMENT_DECREASE,
+_OPERATING_EXPENSE_DECREASE_TYPES = [
     TransactionType.EXPENSE_ADJUSTMENT_DECREASE,
+]
+_OTHER_INCOME_TYPES = [
+    TransactionType.CORRECTION_CREDIT_ISSUANCE,
+]
+_OTHER_EXPENSE_TYPES = [
+    TransactionType.CORRECTION_DEBIT_ISSUANCE,
 ]
 
 _OPERATING_TYPES = [
@@ -200,17 +202,116 @@ def _signed_by_type(entity, direction, types, tx_valid):
     return {row["type"]: row["total"] for row in rows if row["total"]}
 
 
+def _signed_movement_totals(entity, operation_types, start=None, end=None, *,
+                           operation_side=None):
+    """Reversal-aware quantity/value of *entity*'s own movement lines.
+
+    Originals count ``+`` and reversal lines count ``-`` (they carry their own
+    date), so a cross-period reversal lands in the reversal period — the same
+    timing rule the transaction buckets use.
+
+    Filters to ``product.entity = entity`` and, when *operation_side* is
+    ``"source"`` / ``"destination"``, to lines for operations where that FK
+    points at the entity (disambiguates the two sides of SALE / STOCK_TRANSFER).
+    Value is ``quantity × Product.unit_price`` (the carried historical cost).
+    """
+    from apps.app_inventory.models import InventoryMovementLine
+
+    qs = InventoryMovementLine.objects.filter(
+        product__entity=entity,
+        operation__operation_type__in=operation_types,
+        **_movement_scope_filter(start, end),
+    )
+    if operation_side == "source":
+        qs = qs.filter(operation__source=entity)
+    elif operation_side == "destination":
+        qs = qs.filter(operation__destination=entity)
+    quantity = Decimal("0")
+    value = Decimal("0.00")
+    for line_quantity, unit_price, reversal_of_id in qs.values_list(
+        "quantity", "product__unit_price", "reversal_of_id"
+    ):
+        sign = Decimal("-1") if reversal_of_id is not None else Decimal("1")
+        signed_qty = sign * line_quantity
+        quantity += signed_qty
+        value += signed_qty * unit_price
+    return quantity, quantize_money(value)
+
+
+def _capital_component(entity, as_of):
+    """Capital-valuation component of *entity*'s inventory as of *as_of*.
+
+    This is the sum of the remaining (unsold) share of active
+    ``ProductCapitalValuation`` marks — the same ``stock_capital`` annotation
+    that feeds ``stock.inventory_value``.
+    """
+    return quantize_money(
+        sum(
+            (product.stock_capital for product in portfolio_queryset(entity, as_of=as_of)),
+            Decimal("0.00"),
+        )
+    )
+
+
+def _stock_transfer_memo(entity, start=None, end=None):
+    """Memo totals for internal stock transfers in ``[start, end]``.
+
+    Transfers are physical stock movements between projects with no economic
+    sale, so they stay out of revenue, COGS, expenses and net profit. Each
+    project still sees what it gave and received (reversal-aware, valued at the
+    carried unit cost).
+    """
+    from apps.app_inventory.models import InventoryMovementLine
+
+    lines = InventoryMovementLine.objects.filter(
+        product__entity=entity,
+        operation__operation_type=OperationType.STOCK_TRANSFER,
+        **_movement_scope_filter(start, end),
+    ).values_list(
+        "quantity",
+        "product__unit_price",
+        "reversal_of_id",
+        "operation__source_id",
+        "operation__destination_id",
+    )
+    received_qty = sent_qty = Decimal("0")
+    received_value = sent_value = Decimal("0.00")
+    for quantity, unit_price, reversal_of_id, source_id, dest_id in lines:
+        sign = Decimal("-1") if reversal_of_id is not None else Decimal("1")
+        signed_qty = sign * quantity
+        signed_value = signed_qty * unit_price
+        if dest_id == entity.pk:  # receiver records an inbound receipt
+            received_qty += signed_qty
+            received_value += signed_value
+        elif source_id == entity.pk:  # giver records an outbound dispatch
+            sent_qty += signed_qty
+            sent_value += signed_value
+    return {
+        "received": {
+            "quantity": received_qty,
+            "value": quantize_money(received_value),
+        },
+        "sent": {
+            "quantity": sent_qty,
+            "value": quantize_money(sent_value),
+        },
+    }
+
+
 # ---------------------------------------------------------------------------
 # Reports
 # ---------------------------------------------------------------------------
 
 
 def income_statement(entity, start=None, end=None):
-    """Line-item breakdown of ``Entity.profit_loss`` for ``[start, end]`` (R5).
+    """Multi-step income statement for ``[start, end]`` (R5), cached.
 
-    Cached per entity/range until the next ledger write (see
-    :mod:`apps.app_base.cache`); the computation is
-    :func:`_income_statement_compute`.
+    Historical cost with matched cost of goods sold: stock purchases are not
+    an expense until sold; COGS is the carried cost of the stock sold in the
+    range, and consumed stock (feed, medicine) is an operating expense at its
+    carried cost. Births, deaths, capital valuations and internal stock
+    transfers are not part of net profit (see :func:`biological_changes` and
+    the memo totals).
     """
     return get_or_set(
         "ledger",
@@ -220,54 +321,164 @@ def income_statement(entity, start=None, end=None):
 
 
 def _income_statement_compute(entity, start=None, end=None):
-    """Line-item breakdown of ``Entity.profit_loss`` for ``[start, end]`` (R5)."""
+    """Multi-step income statement for ``[start, end]`` (R5)."""
     fund = entity
     tx_valid = _range_filter(start, end)
+
     # Decrease adjustments are recorded against the operation direction
     # (see Entity._profit_loss_compute), so each decrease bucket is summed
     # on the opposite side from its increase bucket; the side disambiguates
     # the dual-role SALE/PURCHASE_ADJUSTMENT_DECREASE types by fund role.
-    income_map = _signed_by_type(fund, "target", _INCOME_TYPES, tx_valid)
-    income_decrease_map = _signed_by_type(
-        fund, "source", _INCOME_DECREASE_TYPES, tx_valid
+    revenue_map = _signed_by_type(fund, "target", _REVENUE_TYPES, tx_valid)
+    revenue_decrease_map = _signed_by_type(
+        fund, "source", _REVENUE_DECREASE_TYPES, tx_valid
     )
-    costs_map = _signed_by_type(fund, "source", _COST_TYPES, tx_valid)
-    costs_decrease_map = _signed_by_type(
-        fund, "target", _COST_DECREASE_TYPES, tx_valid
+    expense_map = _signed_by_type(fund, "source", _OPERATING_EXPENSE_TYPES, tx_valid)
+    expense_decrease_map = _signed_by_type(
+        fund, "target", _OPERATING_EXPENSE_DECREASE_TYPES, tx_valid
+    )
+    other_income_map = _signed_by_type(
+        fund, "target", _OTHER_INCOME_TYPES, tx_valid
+    )
+    other_expense_map = _signed_by_type(
+        fund, "source", _OTHER_EXPENSE_TYPES, tx_valid
     )
 
-    income = {t: income_map[t] for t in _INCOME_TYPES if income_map.get(t)}
-    income_decrease = {
-        t: income_decrease_map[t]
-        for t in _INCOME_DECREASE_TYPES
-        if income_decrease_map.get(t)
-    }
-    costs = {t: costs_map[t] for t in _COST_TYPES if costs_map.get(t)}
-    costs_decrease = {
-        t: costs_decrease_map[t]
-        for t in _COST_DECREASE_TYPES
-        if costs_decrease_map.get(t)
-    }
+    def _present(mapping, types):
+        return {t: quantize_money(mapping[t]) for t in types if mapping.get(t)}
 
-    income_total = sum(
-        income_map.get(t, Decimal("0.00")) for t in _INCOME_TYPES
-    ) - sum(
-        income_decrease_map.get(t, Decimal("0.00")) for t in _INCOME_DECREASE_TYPES
+    revenue = _present(revenue_map, _REVENUE_TYPES)
+    revenue_decrease = _present(revenue_decrease_map, _REVENUE_DECREASE_TYPES)
+    operating_expenses = _present(expense_map, _OPERATING_EXPENSE_TYPES)
+    operating_expenses_decrease = _present(
+        expense_decrease_map, _OPERATING_EXPENSE_DECREASE_TYPES
     )
-    costs_total = sum(
-        costs_map.get(t, Decimal("0.00")) for t in _COST_TYPES
-    ) - sum(
-        costs_decrease_map.get(t, Decimal("0.00")) for t in _COST_DECREASE_TYPES
+    other_income = _present(other_income_map, _OTHER_INCOME_TYPES)
+    other_expense = _present(other_expense_map, _OTHER_EXPENSE_TYPES)
+
+    def _net(positive_map, positive_types, decrease_map, decrease_types):
+        positive = sum(
+            (positive_map.get(t, Decimal("0.00")) for t in positive_types),
+            Decimal("0.00"),
+        )
+        decreases = sum(
+            (decrease_map.get(t, Decimal("0.00")) for t in decrease_types),
+            Decimal("0.00"),
+        )
+        return quantize_money(positive - decreases)
+
+    revenue_total = _net(
+        revenue_map, _REVENUE_TYPES, revenue_decrease_map, _REVENUE_DECREASE_TYPES
     )
+    operating_expenses_total = _net(
+        expense_map,
+        _OPERATING_EXPENSE_TYPES,
+        expense_decrease_map,
+        _OPERATING_EXPENSE_DECREASE_TYPES,
+    )
+    other_income_total = quantize_money(
+        sum(
+            (other_income_map.get(t, Decimal("0.00")) for t in _OTHER_INCOME_TYPES),
+            Decimal("0.00"),
+        )
+    )
+    other_expense_total = quantize_money(
+        sum(
+            (other_expense_map.get(t, Decimal("0.00")) for t in _OTHER_EXPENSE_TYPES),
+            Decimal("0.00"),
+        )
+    )
+    other_total = quantize_money(other_income_total - other_expense_total)
+
+    # Stock consumed (feed, medicine, ...) is an operating expense at the
+    # consumed date, valued at carried cost. It is a stock event with no ledger
+    # row; the movement lines (originals +, reversals -) are the source.
+    _consumption_quantity, consumption = _signed_movement_totals(
+        fund, [OperationType.CONSUMPTION], start, end, operation_side="source"
+    )
+    consumption = quantize_money(consumption)
+    operating_expenses_total = quantize_money(operating_expenses_total + consumption)
+
+    # COGS = carried cost of the seller's stock dispatched by SALE movements
+    # in the range. All stock natures (animals, feed, medicine, ...) share the
+    # same matching rule; internal-client buyer receipts are excluded because
+    # their product belongs to the buyer, not the seller.
+    _cogs_quantity, cogs = _signed_movement_totals(
+        fund, [OperationType.SALE], start, end, operation_side="destination"
+    )
+    gross_profit = quantize_money(revenue_total - cogs)
+    operating_profit = quantize_money(gross_profit - operating_expenses_total)
+    net = quantize_money(operating_profit + other_total)
 
     return {
-        "income": income,
-        "income_decrease": income_decrease,
-        "costs": costs,
-        "costs_decrease": costs_decrease,
-        "income_total": income_total,
-        "costs_total": costs_total,
-        "net": income_total - costs_total,
+        "revenue": revenue,
+        "revenue_decrease": revenue_decrease,
+        "revenue_total": revenue_total,
+        "cogs": cogs,
+        "gross_profit": gross_profit,
+        "operating_expenses": operating_expenses,
+        "operating_expenses_decrease": operating_expenses_decrease,
+        "consumption": consumption,
+        "operating_expenses_total": operating_expenses_total,
+        "operating_profit": operating_profit,
+        "other_income": other_income,
+        "other_expense": other_expense,
+        "other_total": other_total,
+        "net": net,
+        "transfers": _stock_transfer_memo(entity, start, end),
+    }
+
+
+def biological_changes(entity, start=None, end=None):
+    """Births, deaths and capital-valuation changes (R15), cached.
+
+    These biological/valuation stock events have no ledger transactions and are
+    excluded from the income statement. With the income statement's net profit
+    they reconcile the stock-inclusive current result::
+
+        current result = income statement net + biological & valuation changes
+    """
+    return get_or_set(
+        "ledger",
+        ("report", "biological_changes", entity.pk, _range_key(start), _range_key(end)),
+        lambda: _biological_changes_compute(entity, start, end),
+    )
+
+
+def _biological_changes_compute(entity, start=None, end=None):
+    """Biological & valuation changes for ``[start, end]`` (R15)."""
+    births_qty, births_value = _signed_movement_totals(
+        entity, [OperationType.BIRTH], start, end, operation_side="destination"
+    )
+    deaths_qty, deaths_value = _signed_movement_totals(
+        entity, [OperationType.DEATH], start, end, operation_side="source"
+    )
+    capital_end = _capital_component(entity, end or date.today())
+    capital_start = (
+        _capital_component(entity, start - timedelta(days=1))
+        if start is not None
+        else Decimal("0.00")
+    )
+    capital_change = quantize_money(capital_end - capital_start)
+    births_value = quantize_money(births_value)
+    deaths_value = quantize_money(deaths_value)
+    total = quantize_money(births_value - deaths_value + capital_change)
+    return {
+        "births": {
+            "quantity": births_qty,
+            "value": births_value,
+            "effect": births_value,
+        },
+        "deaths": {
+            "quantity": deaths_qty,
+            "value": deaths_value,
+            "effect": quantize_money(-deaths_value),
+        },
+        "capital_change": {
+            "value": capital_change,
+            "effect": capital_change,
+        },
+        "total": total,
     }
 
 
@@ -281,34 +492,37 @@ def current_result(entity, start=None, end=None):
 
 
 def _current_result_compute(entity, start=None, end=None):
-    """Profit/loss for ``[start, end]`` including the change in unsold stock value.
+    """Stock-inclusive profit/loss for ``[start, end]``.
 
-    The income statement is realized-only (a purchased animal is a cost today,
-    while its value sits in inventory). This composes the two so a stock-heavy
-    project does not look loss-making just because its animals are still on
-    hand::
+    The income statement now matches cost of goods sold against sales and books
+    consumed stock as an operating expense, so the reconciliation is explicit::
 
-        current result = realized P&L + (inventory_end - inventory_start)
+        current result = income statement net + biological & valuation changes
+
+    Births, deaths and capital revaluations are the bridge between the matched
+    income statement and the stock-inclusive economic result. Stock values at
+    the range bounds are kept for context.
 
     ``inventory_start`` is the day before ``start`` so the opening position
     is exclusive; with no ``start`` (all time) the opening stock is zero.
     """
-    realized = income_statement(entity, start, end)["net"]
+    net_income = income_statement(entity, start, end)["net"]
+    biological = biological_changes(entity, start, end)["total"]
     inventory_start = (
         inventory_value(entity, start - timedelta(days=1))
         if start is not None
         else Decimal("0.00")
     )
     inventory_end = inventory_value(entity, end or date.today())
-    inventory_change = inventory_end - inventory_start
     return {
-        "realized": realized,
+        "net_income": net_income,
+        "biological_changes": biological,
         "inventory_start": inventory_start,
         "inventory_start_date": start - timedelta(days=1) if start is not None else None,
         "inventory_end": inventory_end,
         "inventory_end_date": end or date.today(),
-        "inventory_change": inventory_change,
-        "total": realized + inventory_change,
+        "inventory_change": inventory_end - inventory_start,
+        "total": quantize_money(net_income + biological),
     }
 
 
@@ -324,9 +538,9 @@ def lifetime_result(entity):
 def _lifetime_result_compute(entity):
     """Profit/loss since the entity started, including current stock.
 
-    ``realized P&L (all time) + (today's inventory - opening inventory)``. This
-    is the "how is the project doing overall" figure for a herd that is rarely
-    fully sold.
+    All-time income statement net + all-time biological & valuation changes;
+    this is the "how is the project doing overall" figure for a herd that is
+    rarely fully sold.
     """
     if not entity.is_project:
         return None
@@ -337,14 +551,16 @@ def _lifetime_result_compute(entity):
         else Decimal("0.00")
     )
     inventory_end = inventory_value(entity, date.today())
-    realized = entity.profit_loss()
+    net_income = income_statement(entity)["net"]
+    biological = biological_changes(entity)["total"]
     return {
-        "realized": realized,
+        "net_income": net_income,
+        "biological_changes": biological,
         "inventory_start": opening,
         "opening_date": floor - timedelta(days=1) if floor is not None else None,
         "inventory_end": inventory_end,
         "inventory_change": inventory_end - opening,
-        "total": realized + inventory_end - opening,
+        "total": quantize_money(net_income + biological),
     }
 
 

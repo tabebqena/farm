@@ -13,14 +13,28 @@
         <div class="report-row">
           <div class="report-label">
             <a href="{% url 'income_statement' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">
-              {% trans 'Realized profit / (loss) (income statement)' %}
+              {% trans 'Net profit / (loss) (income statement)' %}
             </a>
           </div>
           <div class="report-value money">
-            {% if current.realized >= 0 %}
-              <span class="text-success">{{ current.realized|money_signed }}</span>
+            {% if current.net_income >= 0 %}
+              <span class="text-success">{{ current.net_income|money_signed }}</span>
             {% else %}
-              <span class="text-danger">{{ current.realized|money_signed }}</span>
+              <span class="text-danger">{{ current.net_income|money_signed }}</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">
+            <a href="{% url 'biological_changes' entity.pk %}{% if range_query %}?{{ range_query }}{% endif %}">
+              {% trans 'Biological & valuation changes (not in income statement)' %}
+            </a>
+          </div>
+          <div class="report-value money">
+            {% if current.biological_changes >= 0 %}
+              <span class="text-success">{{ current.biological_changes|money_signed }}</span>
+            {% else %}
+              <span class="text-danger">{{ current.biological_changes|money_signed }}</span>
             {% endif %}
           </div>
         </div>
@@ -44,7 +58,7 @@
         </div>
         <div class="report-row">
           <div class="report-label">
-              {% trans 'Change in stock value (animals still on hand)' %}
+              {% trans 'Change in stock value (informational)' %}
           </div>
           <div class="report-value money">
             {% if current.inventory_change >= 0 %}
@@ -74,12 +88,22 @@
       <div class="report-list">
         <div class="report-row report-section"><div class="report-label">{% trans 'Since project start' %}</div></div>
         <div class="report-row">
-          <div class="report-label">{% trans 'Realized profit / (loss), all time' %}</div>
+          <div class="report-label">{% trans 'Net profit / (loss), all time (income statement)' %}</div>
           <div class="report-value money">
-            {% if lifetime.realized >= 0 %}
-              <span class="text-success">{{ lifetime.realized|money_signed }}</span>
+            {% if lifetime.net_income >= 0 %}
+              <span class="text-success">{{ lifetime.net_income|money_signed }}</span>
             {% else %}
-              <span class="text-danger">{{ lifetime.realized|money_signed }}</span>
+              <span class="text-danger">{{ lifetime.net_income|money_signed }}</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="report-row">
+          <div class="report-label">{% trans 'Biological & valuation changes, all time' %}</div>
+          <div class="report-value money">
+            {% if lifetime.biological_changes >= 0 %}
+              <span class="text-success">{{ lifetime.biological_changes|money_signed }}</span>
+            {% else %}
+              <span class="text-danger">{{ lifetime.biological_changes|money_signed }}</span>
             {% endif %}
           </div>
         </div>
@@ -113,7 +137,7 @@
   {% endif %}
 
   <p class="small text-muted mt-3 mb-0">
-    {% trans 'Stock is valued at purchase cost plus any capital revaluations. Record a Capital Gain / Loss to mark animals to market. Invoiced items that have not yet been received or dispatched can temporarily skew the stock change; the stock page flags them as pending.' %}
+    {% trans 'Current result = Income Statement net profit / (loss) + biological & valuation changes (births, deaths, capital valuations). Stock is valued at purchase cost plus any capital revaluations. Record a Capital Gain / Loss to mark animals to market. Invoiced items that have not yet been received or dispatched can temporarily skew the stock change; the stock page flags them as pending.' %}
     {% trans 'The since-project-start result below always runs to today, regardless of the range selected above.' %}
   </p>
 </div>

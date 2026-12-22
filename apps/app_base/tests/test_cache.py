@@ -232,16 +232,16 @@ class CachedAggregateTests(TestCase):
 
     def test_income_statement_second_call_hits_cache(self):
         self._tx(self.client_entity, self.project, TransactionType.SALE_ISSUANCE, "100.00")
-        # Four bucket aggregates (income / income-decrease / costs /
-        # costs-decrease are summed on separate sides).
-        with self.assertNumQueries(4):
+        # Six bucket aggregates plus three movement-line reads (COGS,
+        # consumption, transfer memo).
+        with self.assertNumQueries(9):
             first = reporting.income_statement(self.project)
         with self.assertNumQueries(0):
             second = reporting.income_statement(self.project)
         self.assertEqual(first, second)
         # Enum keys survive the pickle round-trip through the cache.
         self.assertEqual(
-            second["income"][TransactionType.SALE_ISSUANCE], Decimal("100.00")
+            second["revenue"][TransactionType.SALE_ISSUANCE], Decimal("100.00")
         )
 
     def test_income_statement_refreshes_after_committed_write(self):
