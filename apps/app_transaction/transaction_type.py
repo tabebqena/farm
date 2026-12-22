@@ -125,6 +125,10 @@ class TransactionType(models.TextChoices):
     # Source receivables: None
     # Source payables: None
     WORKER_ADVANCE_ISSUANCE = ("WORKER_ADVANCE_ISSUANCE", _("Worker advance — obligation"))
+    WORKER_ADVANCE_REPAYMENT_ISSUANCE = (
+        "WORKER_ADVANCE_REPAYMENT_ISSUANCE",
+        _("Worker advance repayment — obligation"),
+    )
 
     # Source: Project | Destination: Worker
     # Flow: Cash moves from project to worker (creating a receivable).
@@ -214,6 +218,10 @@ class TransactionType(models.TextChoices):
     # Source receivables: None
     # Source payables: None
     LOAN_ISSUANCE = ("LOAN_ISSUANCE", _("Loan — obligation"))
+    LOAN_REPAYMENT_ISSUANCE = (
+        "LOAN_REPAYMENT_ISSUANCE",
+        _("Loan repayment — obligation"),
+    )
 
     # Source: Creditor (Person/Project) | Destination: Debtor (Person/Project)
     # Flow: Disbursement of cash from lender to borrower.
@@ -403,11 +411,13 @@ class TransactionType(models.TextChoices):
                 cls.EXPENSE_ADJUSTMENT_INCREASE,
                 cls.EXPENSE_ADJUSTMENT_DECREASE,
                 cls.WORKER_ADVANCE_ISSUANCE,
+                cls.WORKER_ADVANCE_REPAYMENT_ISSUANCE,
                 cls.CASH_INJECTION_ISSUANCE,
                 cls.CAPITAL_WITHDRAWAL_ISSUANCE,
                 cls.PROJECT_FUNDING_ISSUANCE,
                 cls.PROJECT_REFUND_ISSUANCE,
                 cls.LOAN_ISSUANCE,
+                cls.LOAN_REPAYMENT_ISSUANCE,
                 cls.STOCK_TRANSFER_ISSUANCE,
                 cls.INTERNAL_TRANSFER_ISSUANCE,
                 cls.CORRECTION_CREDIT_ISSUANCE,
@@ -458,6 +468,7 @@ def _build_tx_entity_type_map():
         T.EXPENSE_ADJUSTMENT_DECREASE: (is_world, is_project),
         # Worker advance: project → worker
         T.WORKER_ADVANCE_ISSUANCE: (is_project, is_worker),
+        T.WORKER_ADVANCE_REPAYMENT_ISSUANCE: (is_worker, is_project),
         T.WORKER_ADVANCE_PAYMENT: (is_project, is_worker),
         T.WORKER_ADVANCE_REPAYMENT: (is_worker, is_project),
         # Capital injection: world → person
@@ -473,6 +484,7 @@ def _build_tx_entity_type_map():
         T.PROJECT_REFUND_PAYMENT: (is_project, is_shareholder),
         # Loans: any non-virtual entity on both sides
         T.LOAN_ISSUANCE: (not_virtual, not_virtual),
+        T.LOAN_REPAYMENT_ISSUANCE: (not_virtual, not_virtual),
         T.LOAN_PAYMENT: (not_virtual, not_virtual),
         T.LOAN_REPAYMENT: (not_virtual, not_virtual),
         # Bad-debt write-off: project (creditor) → client / worker (debtor)
@@ -509,11 +521,15 @@ def _build_tx_operation_map():
     AdjSale = frozenset({OT.SALE})
     AdjExpense = frozenset({OT.EXPENSE})
     WorkerAdv = frozenset({OT.WORKER_ADVANCE})
+    WorkerAdvRep = frozenset({OT.WORKER_ADVANCE_REPAYMENT})
+    WorkerAdvBoth = WorkerAdv | WorkerAdvRep
     CashInj = frozenset({OT.CASH_INJECTION})
     CashWith = frozenset({OT.CASH_WITHDRAWAL})
     ProjFund = frozenset({OT.PROJECT_FUNDING})
     ProjRef = frozenset({OT.PROJECT_REFUND})
     Loan = frozenset({OT.LOAN})
+    LoanRep = frozenset({OT.LOAN_REPAYMENT})
+    LoanBoth = Loan | LoanRep
     CorrCr = frozenset({OT.CORRECTION_CREDIT})
     CorrDb = frozenset({OT.CORRECTION_DEBIT})
     IntTr = frozenset({OT.INTERNAL_TRANSFER})
@@ -532,8 +548,9 @@ def _build_tx_operation_map():
         T.EXPENSE_ADJUSTMENT_INCREASE: AdjExpense,
         T.EXPENSE_ADJUSTMENT_DECREASE: AdjExpense,
         T.WORKER_ADVANCE_ISSUANCE: WorkerAdv,
+        T.WORKER_ADVANCE_REPAYMENT_ISSUANCE: WorkerAdvRep,
         T.WORKER_ADVANCE_PAYMENT: WorkerAdv,
-        T.WORKER_ADVANCE_REPAYMENT: WorkerAdv,
+        T.WORKER_ADVANCE_REPAYMENT: WorkerAdvBoth,
         T.CASH_INJECTION_ISSUANCE: CashInj,
         T.CASH_INJECTION_PAYMENT: CashInj,
         T.CAPITAL_WITHDRAWAL_ISSUANCE: CashWith,
@@ -543,8 +560,9 @@ def _build_tx_operation_map():
         T.PROJECT_REFUND_ISSUANCE: ProjRef,
         T.PROJECT_REFUND_PAYMENT: ProjRef,
         T.LOAN_ISSUANCE: Loan,
+        T.LOAN_REPAYMENT_ISSUANCE: LoanRep,
         T.LOAN_PAYMENT: Loan,
-        T.LOAN_REPAYMENT: Loan,
+        T.LOAN_REPAYMENT: LoanBoth,
         T.SALE_BAD_DEBT_WRITE_OFF: Sale,
         T.WORKER_ADVANCE_BAD_DEBT_WRITE_OFF: WorkerAdv,
         T.LOAN_BAD_DEBT_WRITE_OFF: Loan,

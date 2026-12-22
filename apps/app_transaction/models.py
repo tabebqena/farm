@@ -410,20 +410,13 @@ class Transaction(AmountCleanMixin, ImmutableMixin, BaseModel):
         )
 
         logger.debug("Creating reversal transaction")
-        resolved_date = date or timezone.now()
-        if isinstance(resolved_date, datetime.date) and not isinstance(
-            resolved_date, datetime.datetime
-        ):
-            resolved_date = timezone.make_aware(
-                datetime.datetime.combine(resolved_date, datetime.time.min)
-            )
-
         from apps.app_base.dates import to_utc
 
-        if to_utc(resolved_date) < to_utc(self.date):
+        if date is not None and to_utc(date) != to_utc(self.date):
             raise ValidationError(
-                _("A reversal cannot be dated before the original transaction.")
+                _("The reversal date must match the original transaction date.")
             )
+        resolved_date = self.date
 
         logger.debug("Creating mirror-image transaction")
         reversal = Transaction(

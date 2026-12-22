@@ -415,3 +415,14 @@ There is **no standalone pay action** for Worker Advance — the payment is part
 | `reverse` (operation level) | Worker | restored | restored | — | — | same counter-txs |
 
 No standalone `pay` action exists (the create payment is one-shot).
+
+---
+
+## 11. Repayment operations (2.28.0)
+
+- Each repayment creates a linked `WorkerAdvanceRepaymentOperation` (`OperationType.WORKER_ADVANCE_REPAYMENT`, `parent_operation` = the advance) with worker → project direction.
+- The repayment operation writes a non-cash `WORKER_ADVANCE_REPAYMENT_ISSUANCE` and the cash `WORKER_ADVANCE_REPAYMENT` payment on its own date, so the repayment shows in the operation list and end-of-day balance timeline.
+- `WorkerAdvanceOperation.amount_repayed`, `amount_remaining_to_repay`, `is_fully_repayed`, write-off remainder and reversal guards derive from active child repayment operations.
+- Reversing the repayment operation reverses both rows on the repayment date and restores the parent remaining amount; reversing the parent stays blocked while active repayments exist.
+- Reversals always use the original date; no user-selected reversal date, and locked periods block reversal.
+- Legacy direct repayment transactions are migrated with `manage.py migrate_repayment_operations` (dry-run default).

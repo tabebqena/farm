@@ -1,10 +1,8 @@
-"""Repair legacy reversal dates so reversals never precede their originals.
+"""Repair legacy reversal dates so reversals mirror their originals.
 
-Some legacy document reversals were created with a date earlier than the
-original record (for example a date-only same-day reversal stored at Cairo
-midnight before an original recorded at 03:00), and their mirror transactions
-could carry the execution timestamp instead of the reversal document date. That
-splits the original and its counter-transaction across days and corrupts the
+Every reversal record must carry the original record's date, and every mirror
+transaction must carry its original transaction's date. Older data could have
+a reversed original and its mirror on different days, which corrupted the
 entity operation list's end-of-day balances.
 
 Dry-run by default; pass ``--apply`` to write. Every change runs inside one
@@ -55,51 +53,48 @@ class Command(BaseCommand):
 
         doc_fixes = 0
         mirror_fixes = 0
-        fixed_docs = set()
+        seen_docs = set()
 
         with db_transaction.atomic():
             for mirror in mirrors.iterator():
                 original = mirror.reversal_of
                 document = mirror.document
-                if document is None:
-                    continue
-                reversal_doc = getattr(document, "reversed_by", None)
-                if reversal_doc is None or not getattr(document, "date", None):
-                    continue
-
-                doc_key = (reversal_doc._meta.label_lower, reversal_doc.pk)
-                if getattr(reversal_doc, "date", None) and doc_key not in fixed_docs:
-                    if to_utc(reversal_doc.date) < to_utc(document.date):
-                        old_date = reversal_doc.date
+                if document is not None:
+                    reversal_doc = getattr(document, "reversed_by", None)
+                    doc_key = (
+                        (reversal_doc._meta.label_lower, reversal_doc.pk)
+                        if reversal_doc is not None
+                        else None
+                    )
+                    if (
+                        reversal_doc is not None
+                        and doc_key not in seen_docs
+                        and getattr(document, "date", None)
+                        and getattr(reversal_doc, "date", None)
+                    ):
+                        seen_docs.add(doc_key)
                         target_doc_date = document.date
-                        doc_fixes += 1
-                        self.stdout.write(
-                            "fix_document "
-                            f"{reversal_doc._meta.label_lower}:{reversal_doc.pk} "
-                            f"old={old_date.isoformat()} "
-                            f"new={target_doc_date.isoformat()}"
-                        )
-                        if not dry_run:
-                            reversal_doc.date = target_doc_date
-                            reversal_doc.save(update_fields=["date"])
-                            audit_logger.info(
-                                "reversal_date_repaired | "
-                                f"document={reversal_doc._meta.label_lower}:"
-                                f"{reversal_doc.pk} | original={document.pk} | "
-                                f"old={old_date.isoformat()} | "
+                        if to_utc(reversal_doc.date) != to_utc(target_doc_date):
+                            old_date = reversal_doc.date
+                            doc_fixes += 1
+                            self.stdout.write(
+                                "fix_document "
+                                f"{reversal_doc._meta.label_lower}:{reversal_doc.pk} "
+                                f"old={old_date.isoformat()} "
                                 f"new={target_doc_date.isoformat()}"
                             )
-                        else:
-                            reversal_doc.date = target_doc_date
-                    fixed_docs.add(doc_key)
+                            if not dry_run:
+                                reversal_doc.date = target_doc_date
+                                reversal_doc.save(update_fields=["date"])
+                                audit_logger.info(
+                                    "reversal_date_repaired | "
+                                    f"document={reversal_doc._meta.label_lower}:"
+                                    f"{reversal_doc.pk} | original={document.pk} | "
+                                    f"old={old_date.isoformat()} | "
+                                    f"new={target_doc_date.isoformat()}"
+                                )
 
-                if not getattr(reversal_doc, "date", None):
-                    continue
-                target = (
-                    reversal_doc.date
-                    if to_utc(reversal_doc.date) >= to_utc(original.date)
-                    else original.date
-                )
+                target = original.date
                 if to_utc(mirror.date) == to_utc(target):
                     continue
 

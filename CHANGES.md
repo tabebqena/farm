@@ -15,6 +15,61 @@ is tracked in the [`VERSION`](VERSION) file (semantic versioning).
 
 ---
 
+## 2026-12-22 — Original-date reversals, button-only reversal, repayment operations (2.28.0)
+
+### Changed
+- **Reversals always mirror the original date**:
+  - `ReversableModel.reverse()` defaults to the original record date and
+    rejects any explicitly different date with a clear validation error.
+  - Reversal mirror transactions use the exact original transaction date.
+  - Reversal views have no form page or date field; operation detail exposes a
+    single POST **Reverse** button using the standard reason
+    `"Reversed from operation detail"`.
+  - Books-lock and entry-floor validation remain strict on the original date.
+- **Loan / worker-advance repayments are now operations**:
+  - Added `LOAN_REPAYMENT` and `WORKER_ADVANCE_REPAYMENT` operation types and
+    `LoanRepaymentOperation` / `WorkerAdvanceRepaymentOperation` proxies linked
+    via `Operation.parent_operation`.
+  - Added non-cash issuance types `LOAN_REPAYMENT_ISSUANCE` and
+    `WORKER_ADVANCE_REPAYMENT_ISSUANCE`; existing repayment cash types remain.
+  - Each repayment creates an issuance + repayment transaction pair on its own
+    operation/date, so repayments appear in the operation list and daily
+    balances. Parent repaid/remaining/reversal derivations include child
+    repayment rows.
+- **Operation date edits sync creation-batch transactions**:
+  `Operation.update_metadata()` re-dates the operation's `origin=AUTO`
+  transactions atomically while leaving manual payments/repayments on their own
+  cash dates.
+
+### Added (management commands)
+- `repair_reversal_dates`: dry-run/apply (optional `--entity-id`) aligning
+  reversal documents and mirror transactions to their originals.
+- `repair_operation_transaction_dates`: dry-run/apply aligning legacy
+  `origin=AUTO` transactions to their operation date.
+- `migrate_repayment_operations`: dry-run/apply converting legacy active
+  repayment transactions into linked repayment operations; idempotent.
+
+### Tests
+- Reversal date matching/rejection, strict locked-period rejection, button-only
+  reversal flow.
+- Repayment operations (loan + worker advance), reversal restoring parent,
+  operation list visibility/end-of-day balances, legacy migration idempotency.
+- Operation date edit propagation and AUTO-date repair command.
+- Arabic catalog updated and compiled for new UI strings.
+
+### Production rollout
+```bash
+docker compose up -d --build
+docker compose exec web python manage.py repair_reversal_dates --dry-run --entity-id 5
+docker compose exec web python manage.py repair_reversal_dates --apply --entity-id 5
+docker compose exec web python manage.py repair_operation_transaction_dates --dry-run --entity-id 5
+docker compose exec web python manage.py repair_operation_transaction_dates --apply --entity-id 5
+docker compose exec web python manage.py migrate_repayment_operations --dry-run --entity-id 5
+docker compose exec web python manage.py migrate_repayment_operations --apply --entity-id 5
+```
+
+---
+
 ## 2026-12-22 — Optional reversal date on the operation reversal form (2.27.3)
 
 ### Added

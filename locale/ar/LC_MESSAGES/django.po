@@ -9929,3 +9929,81 @@ msgstr "تسوية سعر"
 
 msgid "price adjustments"
 msgstr "تسويات الأسعار"
+
+msgid "A loan repayment must belong to a loan operation."
+msgstr "يجب أن يتبع سداد القرض عملية قرض."
+
+msgid "A repayment operation must reference a parent operation."
+msgstr "يجب أن تشير عملية السداد إلى عملية أصلية."
+
+msgid "A worker-advance repayment must belong to a worker advance operation."
+msgstr "يجب أن يتبع سداد سلفة العامل عملية سلفة عامل."
+
+msgid "Balance History"
+msgstr "سجل الرصيد"
+
+msgid "Balance is shown as a step line; it changes on transaction dates and stays flat between them."
+msgstr "يُعرض الرصيد كخط متدرج؛ يتغير في تواريخ المعاملات ويظل ثابتاً بينها."
+
+msgid "Cannot delete: the operation has repayment operations."
+msgstr "لا يمكن الحذف: العملية تحتوي على عمليات سداد."
+
+msgid "Could not load the balance history. Please try again."
+msgstr "تعذر تحميل سجل الرصيد. حاول مرة أخرى."
+
+msgid "Current balance"
+msgstr "الرصيد الحالي"
+
+msgid "Fund balance across time"
+msgstr "رصيد الصندوق عبر الزمن"
+
+msgid "Fund balance history for %(var)s"
+msgstr "سجل رصيد الصندوق لـ %(var)s"
+
+msgid "History"
+msgstr "السجل"
+
+msgid "Loan Repayment"
+msgstr "سداد قرض"
+
+msgid "Loan repayment — obligation"
+msgstr "سداد قرض — التزام"
+
+msgid "No balance activity yet."
+msgstr "لا توجد حركة رصيد بعد."
+
+msgid "Repayment direction must be the reverse of the parent operation's payment direction."
+msgstr "يجب أن يكون اتجاه السداد عكس اتجاه دفع العملية الأصلية."
+
+msgid "Repayment operation for (%(class)s) (%(pk)s)"
+msgstr "عملية سداد لـ (%(class)s) (%(pk)s)"
+
+msgid "Reversed from operation detail"
+msgstr "تم العكس من تفاصيل العملية"
+
+msgid "Show balance history chart"
+msgstr "إظهار مخطط سجل الرصيد"
+
+msgid "Show reversed and reversal operations"
+msgstr "إظهار العمليات المعكوسة والعكسية"
+
+msgid "Show reversed/reversal"
+msgstr "إظهار المعكوس/العكسي"
+
+msgid "Step line chart of the entity fund balance over time."
+msgstr "مخطط خطي متدرج لرصيد الكيان عبر الزمن."
+
+msgid "The reversal date must match the original date."
+msgstr "يجب أن يطابق تاريخ العكس التاريخ الأصلي."
+
+msgid "The reversal date must match the original transaction date."
+msgstr "يجب أن يطابق تاريخ العكس تاريخ المعاملة الأصلية."
+
+msgid "This operation type does not record repayments."
+msgstr "هذا النوع من العمليات لا يسجل سدادات."
+
+msgid "Worker Advance Repayment"
+msgstr "سداد سلفة عامل"
+
+msgid "Worker advance repayment — obligation"
+msgstr "سداد سلفة عامل — التزام"

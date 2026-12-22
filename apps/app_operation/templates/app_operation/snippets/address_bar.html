@@ -30,10 +30,13 @@
 
 <div class="d-flex flex-wrap gap-2">
   {% if not operation.is_reversed and not operation.is_reversal and can_write %}
-    <a href="{% url 'operation_reverse_view' operation.pk %}" class="btn btn-sm btn-outline-danger ms-auto">
-      <i class="bi bi-arrow-counterclockwise me-1"></i>
-      <span class="d-none d-sm-inline">{% trans 'Reverse' %}</span>
-    </a>
+    <form method="post" action="{% url 'operation_reverse_view' operation.pk %}" class="ms-auto">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-outline-danger">
+        <i class="bi bi-arrow-counterclockwise me-1"></i>
+        <span class="d-none d-sm-inline">{% trans 'Reverse' %}</span>
+      </button>
+    </form>
   {% endif %}
   {% if can_hard_delete and can_write %}
     <a href="{% url 'operation_hard_delete_view' operation.pk %}" class="btn btn-sm btn-outline-danger" title="{% trans 'Permanently delete within the grace window' %}">

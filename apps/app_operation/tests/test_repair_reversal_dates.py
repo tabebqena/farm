@@ -39,7 +39,6 @@ class RepairReversalDatesCommandTests(TestCase):
         )
         self.reversal = self.original.reverse(
             officer=self.officer,
-            date=datetime.datetime(2024, 1, 10, 4, 0, tzinfo=BUSINESS_TZ),
             reason="Legacy reversal",
         )
         self.mirror = self.original.get_all_transactions().get(
@@ -47,9 +46,9 @@ class RepairReversalDatesCommandTests(TestCase):
             reversal_of__isnull=False,
         )
         # Simulate legacy corruption: the reversal row predates the original
-        # 03:00 timestamp (midnight) and its mirror lands on the next day.
+        # (the previous day) and its mirror lands on the next day.
         self.reversal.date = datetime.datetime(
-            2024, 1, 10, 0, 0, tzinfo=BUSINESS_TZ
+            2024, 1, 9, 0, 0, tzinfo=BUSINESS_TZ
         )
         self.reversal.save(update_fields=["date"])
         self.mirror.date = datetime.datetime(
@@ -72,14 +71,16 @@ class RepairReversalDatesCommandTests(TestCase):
         output = out.getvalue()
         self.assertIn("fix_document", output)
         self.assertIn("fix_transaction", output)
-        self.assertIn("document_fixes=1 mirror_fixes=2", output)
+        self.assertIn("document_fixes=1 mirror_fixes=1", output)
 
         self.reversal.refresh_from_db()
         self.mirror.refresh_from_db()
-        self.assertEqual(as_business_date(self.reversal.date), self.day)
+        self.assertEqual(
+            as_business_date(self.reversal.date), datetime.date(2024, 1, 9)
+        )
         self.assertEqual(
             to_utc(self.reversal.date),
-            to_utc(datetime.datetime(2024, 1, 10, 0, 0, tzinfo=BUSINESS_TZ)),
+            to_utc(datetime.datetime(2024, 1, 9, 0, 0, tzinfo=BUSINESS_TZ)),
         )
         self.assertEqual(as_business_date(self.mirror.date), datetime.date(2024, 1, 11))
         self.assertEqual(
@@ -96,7 +97,7 @@ class RepairReversalDatesCommandTests(TestCase):
             str(self.person.pk),
             stdout=out,
         )
-        self.assertIn("applied: document_fixes=1 mirror_fixes=2", out.getvalue())
+        self.assertIn("applied: document_fixes=1 mirror_fixes=1", out.getvalue())
 
         self.original.refresh_from_db()
         self.reversal.refresh_from_db()

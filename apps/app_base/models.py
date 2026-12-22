@@ -864,15 +864,17 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
         ``reversal_of``.
         """
         self._validate_can_be_reversed()
-        date = date or timezone.now()
         original_date = getattr(self, "date", None)
         if original_date is not None:
             from apps.app_base.dates import to_utc
 
-            if to_utc(date) < to_utc(original_date):
+            if date is not None and to_utc(date) != to_utc(original_date):
                 raise ValidationError(
-                    _("The reversal date cannot be before the original date.")
+                    _("The reversal date must match the original date.")
                 )
+            date = original_date
+        else:
+            date = date or timezone.now()
         # Identify related transactions (payments/collections/transactions)
         all_txs = self.get_all_transactions()
         if self._requires_transaction_reversal(all_txs):
@@ -896,7 +898,9 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
         from apps.app_audit import context as provenance
         from apps.app_audit import reasons
 
-        with provenance.derived(reasons.ROLE_REVERSAL, reasons.REASON_REVERSAL):
+        with db_transaction.atomic(), provenance.derived(
+            reasons.ROLE_REVERSAL, reasons.REASON_REVERSAL
+        ):
             for tx in all_txs.filter(
                 type__in=self._reversable_transaction_types
             ).all():
@@ -904,21 +908,19 @@ class ReversableModel(HasRelatedTransactions, BaseModel):
                     tx._reverse_from_document(
                         officer=officer,
                         reason=reason or "",
-                        date=date,
                     )
             kwargs = self._get_reverse_kwargs(
                 officer=officer,
-                date=date or timezone.now(),
+                date=date,
                 description=reason
                 or _("reversal of %(model)s (%(pk)s)")
                 % {"model": self.__class__.__name__, "pk": self.pk},
             )
             # We clone the object and link it back via reversal_of
-            with db_transaction.atomic():
-                reversal_record = self.__class__(**kwargs)
-                reversal_record.save()
-                self.reversed_by = reversal_record
-                return reversal_record
+            reversal_record = self.__class__(**kwargs)
+            reversal_record.save()
+            self.reversed_by = reversal_record
+            return reversal_record
 
     def save(self, *args, **kwargs) -> None:
         return super().save(*args, **kwargs)

@@ -485,13 +485,15 @@ class TransactionReversalTests(TestCase):
             reversal.reverse(officer=self.officer)
 
     def test_reverse_with_custom_date(self):
-        """reverse() should respect a later custom date parameter"""
+        """reverse() rejects a different date; matching original date works."""
         custom_date = self.tx.date + timedelta(days=5)
-        reversal = self.tx.reverse(officer=self.officer, date=custom_date)
-
-        # Date should be within a second of our custom date
-        delta = abs((reversal.date - custom_date).total_seconds())
-        self.assertLess(delta, 1.0)
+        with self.assertRaises(ValidationError):
+            self.tx.reverse(officer=self.officer, date=custom_date)
+        reversal = self.tx.reverse(
+            officer=self.officer,
+            date=self.tx.date,
+        )
+        self.assertEqual(reversal.date, self.tx.date)
 
     def test_reverse_before_original_date_is_rejected(self):
         """A reversal cannot be dated before the transaction it reverses."""
@@ -975,11 +977,10 @@ class EntityPayablesViewTests(TestCase):
         self.assertEqual(len(response.context["transactions"]), 1)
         self.assertContains(response, f"Payables as of {yesterday.date().isoformat()}")
 
-        # Reversed today: still counted at yesterday, excluded today — and the
-        # ?as_of= rides along on the tab/pagination links.
+        # Reversed with the original date: excluded at yesterday and today.
         old_tx._reverse_from_document(officer=self.officer, reason="as_of test")
         response = self.client.get(self._url(), {"as_of": yesterday.date().isoformat()})
-        self.assertEqual(response.context["current_obligation"], Decimal("500.00"))
+        self.assertEqual(response.context["current_obligation"], Decimal("0.00"))
         self.assertContains(response, f"?view=all&amp;as_of={yesterday.date().isoformat()}")
 
         response = self.client.get(self._url())

@@ -74,6 +74,18 @@ class OperationUpdateViewTest(TestCase):
         self.assertEqual(as_business_date(self.operation.date), TODAY)
         self.assertEqual(self.operation.description, "new notes")
 
+    def test_date_edit_moves_auto_transactions_with_operation(self):
+        """Editing the operation date re-dates its origin=AUTO transactions."""
+        response = self._post()
+        self.assertEqual(response.status_code, 302)
+        self.operation.refresh_from_db()
+        auto_txs = self.operation.get_all_transactions().filter(origin="AUTO")
+        self.assertGreater(auto_txs.count(), 0)
+        self.assertEqual(
+            {tx.date for tx in auto_txs},
+            {self.operation.date},
+        )
+
     def test_date_edit_before_period_start_is_blocked(self):
         """A date before the entity's start_date is rejected."""
         response = self._post(date_str=(START - timedelta(days=1)).isoformat())

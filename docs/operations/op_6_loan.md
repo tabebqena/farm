@@ -449,3 +449,14 @@ Entry point: model `op.reverse(officer, date, reason)` or view `operation_revers
 | `reverse` (operation level) | Debtor | — | — | — | — | same counter-tx |
 
 Individual `LOAN_PAYMENT` / `LOAN_REPAYMENT` reversals are allowed; operation-level reversal only reverses the non-cash issuance, so it has no cash, obligation, or stock effect.
+
+---
+
+## 11. Repayment operations (2.28.0)
+
+- Each repayment creates a linked `LoanRepaymentOperation` (`OperationType.LOAN_REPAYMENT`, `parent_operation` = the loan) with debtor → creditor direction.
+- The repayment operation writes a non-cash `LOAN_REPAYMENT_ISSUANCE` and the cash `LOAN_REPAYMENT` payment on its own date, so the repayment shows in the operation list and end-of-day balance timeline.
+- `LoanOperation.amount_repayed`, `amount_remaining_to_repay`, `is_fully_repayed`, write-off remainder and reversal guards derive from active child repayment operations.
+- Reversing the repayment operation reverses both rows on the repayment date and restores the parent remaining amount; reversing the parent stays blocked while active repayments exist.
+- Reversals always use the original date; no user-selected reversal date, and locked periods block reversal.
+- Legacy direct repayment transactions are migrated with `manage.py migrate_repayment_operations` (dry-run default).

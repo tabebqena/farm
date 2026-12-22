@@ -763,7 +763,7 @@ class OperationListViewTest(TestCase):
         inject("100.00", jan1)
         reversed_op = inject("50.00", jan1)
         inject("25.00", jan10)
-        reversed_op.reverse(officer=self.officer, date=jan10)
+        reversed_op.reverse(officer=self.officer)
 
         self.client.login(username="officer_ops", password="testpass")
         url = reverse("operation_list_view", kwargs={"person_pk": self.person.pk})
@@ -778,7 +778,7 @@ class OperationListViewTest(TestCase):
             }
 
         expected = {
-            jan1: Decimal("150.0000"),
+            jan1: Decimal("100.0000"),
             jan10: Decimal("125.0000"),
         }
         self.assertEqual(balances_for({}), expected)

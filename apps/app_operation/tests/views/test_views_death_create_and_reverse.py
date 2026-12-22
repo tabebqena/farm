@@ -204,16 +204,17 @@ class DeathReverseViewTest(TestCase):
             project=self.project,
         )
 
-    def test_reverse_view_rejects_missing_reason(self):
-        """VR6 — POST without a reason does not reverse the death."""
+    def test_reverse_view_uses_default_reason_when_blank(self):
+        """The direct Reverse button needs no reason form."""
         op = self._make_dead()
         url = reverse("operation_reverse_view", kwargs={"pk": op.pk})
 
         response = self.client.post(url, {"reversal_reason": "   "})
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 302)
         op.refresh_from_db()
-        self.assertFalse(op.is_reversed, "Missing reason must not reverse the death")
+        self.assertTrue(op.is_reversed)
+        self.assertIn("Reversed from operation detail", op.reversed_by.description)
 
     def test_reverse_view_with_reason_reverses_and_flows_reason(self):
         """VR6 + SR — with a reason the death is reversed and the reason is

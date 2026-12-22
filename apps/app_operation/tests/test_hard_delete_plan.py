@@ -309,7 +309,7 @@ class ReverseRelationCompletenessTests(TestCase):
         handled_vetoes = {
             "adjustments", "expense_line_adjustments", "item_adjustments",
             "price_adjustments", "transactions", "settlements",
-            "capital_valuations", "reversed_by",
+            "capital_valuations", "reversed_by", "repayment_operations",
         }
         accessors = {
             f.get_accessor_name()

@@ -644,7 +644,9 @@ def reverse_audit_row(row, *, officer, date=None, reason=""):
     """Reverse one active audit row and refresh the operation header."""
     if officer is None:
         raise ValidationError(_("An officer is required."))
-    date = _resolve_date(date)
+    date = row.date if date is None else date
+    if date is not None:
+        date = _resolve_date(date)
     with db_transaction.atomic():
         operation = _lock_operation(row.operation)
         # Reload row state under lock.

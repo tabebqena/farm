@@ -682,6 +682,14 @@ class Operation(
         blank=True,
         related_name="operations",
     )
+    parent_operation = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="repayment_operations",
+        help_text="The loan/advance operation this repayment operation settles.",
+    )
 
     objects = OperationManager()
 
@@ -1262,6 +1270,7 @@ class Operation(
             raise ValidationError(_("Cannot edit a reversed operation."))
 
         update_fields = []
+        old_date = self.date
         if description is not None:
             self.description = description
             update_fields.append("description")
@@ -1269,7 +1278,52 @@ class Operation(
             self.date = date
             update_fields.append("date")
         if update_fields:
-            self.save(update_fields=update_fields)
+            from django.db import transaction as db_transaction
+
+            from apps.app_base.batch import Origin
+            from apps.app_base.dates import to_utc
+            from apps.app_base.mixins import HasRelatedTransactions
+
+            date_changed = date is not None and to_utc(old_date) != to_utc(date)
+            with db_transaction.atomic():
+                self.save(update_fields=update_fields)
+                if date_changed:
+                    # Keep the operation's creation-batch ledger rows on the
+                    # same date. Manual payments/repayments keep their own
+                    # cash dates.
+                    own_txs = HasRelatedTransactions.get_all_transactions(
+                        self
+                    ).filter(origin=Origin.AUTO)
+                    for tx in own_txs:
+                        if to_utc(tx.date) != to_utc(self.date):
+                            tx.date = self.date
+                            tx.save(update_fields=["date"])
+
+    def get_all_transactions(self):
+        """Return this operation's transactions plus child repayment cash rows.
+
+        Repayment operations own their issuance + repayment transactions. The
+        parent loan/advance still derives ``amount_repayed`` and reversal guards
+        from its repayment rows, so its view of the ledger includes the child
+        repayment *payment* transactions (not the non-cash repayment issuance).
+        """
+        own = super().get_all_transactions()
+        rep_type = getattr(self, "_repayment_transaction_type", None)
+        if not self.pk or rep_type is None:
+            return own
+        child_ids = list(self.repayment_operations.values_list("pk", flat=True))
+        if not child_ids:
+            return own
+        from django.contrib.contenttypes.models import ContentType
+        from django.db.models import Q
+
+        from apps.app_transaction.models import Transaction
+
+        ct = ContentType.objects.get_for_model(self.__class__)
+        return Transaction.objects.filter(
+            Q(content_type=ct, object_id=self.pk)
+            | Q(content_type=ct, object_id__in=child_ids, type=rep_type)
+        )
 
     def save(self, *args, **kwargs):
         """Save the operation and validate its invoice items on creation."""
@@ -1392,6 +1446,8 @@ class Operation(
             and self.repayment_transactions.count()
         ):
             blockers.append(_("Cannot delete: the operation has repayment activity."))
+        if self.repayment_operations.exists():
+            blockers.append(_("Cannot delete: the operation has repayment operations."))
         return blockers
 
     def _origin_product_later_activity(self, product):
@@ -1778,6 +1834,10 @@ class Operation(
     def reverse(self, officer, date=None, reason=None):
         """Reverse an operation with full audit trail."""
         import uuid
+
+        from apps.app_operation.models.proxies import cast_operation
+
+        cast_operation(self)
 
         txn_id = f"reverse_op_{self.pk}_{uuid.uuid4().hex[:8]}"
         audit_logger.info(

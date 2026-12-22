@@ -21,6 +21,7 @@ from .op_cash_withdrawal import CashWithdrawalOperation
 from .op_expense import ExpenseOperation
 from .op_internal_transfer import InternalTransferOperation
 from .op_loan import LoanOperation
+from .op_repayment import LoanRepaymentOperation, WorkerAdvanceRepaymentOperation
 from .op_project_funding import ProjectFundingOperation
 from .op_project_refund import ProjectRefundOperation
 from .op_purchase import PurchaseOperation
@@ -35,6 +36,7 @@ PROXY_MAP: dict[str, type[Operation]] = {
     OperationType.PROJECT_REFUND: ProjectRefundOperation,
     OperationType.INTERNAL_TRANSFER: InternalTransferOperation,
     OperationType.LOAN: LoanOperation,
+    OperationType.LOAN_REPAYMENT: LoanRepaymentOperation,
     OperationType.PURCHASE: PurchaseOperation,
     OperationType.SALE: SaleOperation,
     OperationType.EXPENSE: ExpenseOperation,
@@ -45,6 +47,7 @@ PROXY_MAP: dict[str, type[Operation]] = {
     OperationType.CORRECTION_CREDIT: CorrectionOperation,
     OperationType.CORRECTION_DEBIT: CorrectionOperation,
     OperationType.WORKER_ADVANCE: WorkerAdvanceOperation,
+    OperationType.WORKER_ADVANCE_REPAYMENT: WorkerAdvanceRepaymentOperation,
     OperationType.CONSUMPTION: ConsumptionOperation,
     OperationType.STOCK_TRANSFER: StockTransferOperation,
 }
@@ -107,7 +110,9 @@ __all__ = [
     "ProjectRefundOperation",
     "InternalTransferOperation",
     "LoanOperation",
+    "LoanRepaymentOperation",
     "WorkerAdvanceOperation",
+    "WorkerAdvanceRepaymentOperation",
     "PurchaseOperation",
     "SaleOperation",
     "ExpenseOperation",

@@ -166,52 +166,47 @@ class BalancesByDateTest(TestCase):
 
     def test_reversed_and_reversal_dates(self):
         original = self.injection("100.00", datetime.date(2024, 1, 1))
-        # Real reversals are dated today; their mirror transactions land
-        # today too, so today's end-of-day balance is back to 0 while the
-        # original date still shows the pre-reversal 100.
-        original.reverse(officer=self.officer, date=datetime.date.today())
+        # A reversal always lands on the original record's date, so the
+        # reversed injection no longer affects Jan 1 or today.
+        original.reverse(officer=self.officer, reason="Mistake")
 
         balances = balances_by_date(
             self.person,
             [datetime.date(2024, 1, 1), datetime.date.today()],
         )
 
-        self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("100.0000"))
+        self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("0.0000"))
         self.assertEqual(balances[datetime.date.today()], Decimal("0.0000"))
 
-    def test_backdated_reversal_mirror_lands_on_reversal_date(self):
-        """A reversal's mirror transaction uses the reversal date, not today."""
+    def test_reversal_mirror_matches_original_transaction_date(self):
+        """Reversal mirror transactions use the exact original transaction date."""
         original = self.injection("100.00", datetime.date(2024, 1, 1))
-        reversal_date = datetime.date(2024, 1, 10)
 
         original.reverse(
             officer=self.officer,
-            date=reversal_date,
-            reason="Backdated correction",
+            reason="Same-day reversal",
         )
 
         mirror = original.get_all_transactions().get(
             type=TransactionType.CASH_INJECTION_PAYMENT,
             reversal_of__isnull=False,
         )
-        self.assertEqual(as_business_date(mirror.date), reversal_date)
-        self.assertIn("Backdated correction", mirror.description)
+        self.assertEqual(mirror.date, original.date)
+        self.assertIn("Same-day reversal", mirror.description)
 
         balances = balances_by_date(
             self.person,
             [
                 datetime.date(2024, 1, 1),
                 datetime.date(2024, 1, 5),
-                reversal_date,
             ],
         )
 
-        self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("100.0000"))
-        self.assertEqual(balances[datetime.date(2024, 1, 5)], Decimal("100.0000"))
-        self.assertEqual(balances[reversal_date], Decimal("0.0000"))
+        self.assertEqual(balances[datetime.date(2024, 1, 1)], Decimal("0.0000"))
+        self.assertEqual(balances[datetime.date(2024, 1, 5)], Decimal("0.0000"))
 
-    def test_reversal_cannot_precede_original_operation(self):
-        """An operation reversal cannot be dated before the original operation."""
+    def test_reversal_with_different_date_is_rejected(self):
+        """A different reversal date is rejected; reversal must match origin."""
         from django.core.exceptions import ValidationError
 
         original = self.injection("100.00", datetime.date(2024, 1, 10))
@@ -234,8 +229,8 @@ class BalancesByDateTest(TestCase):
             Decimal("100.0000"),
         )
 
-    def test_reversal_cannot_precede_original_same_day_timestamp(self):
-        """Same-day reversal must not be earlier than the original timestamp."""
+    def test_same_day_different_timestamp_is_rejected(self):
+        """A reversal must match the original timestamp, not just its day."""
         from django.core.exceptions import ValidationError
 
         from apps.app_base.dates import BUSINESS_TZ

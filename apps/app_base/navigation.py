@@ -196,7 +196,6 @@ NAVIGATION_MAP = {
             ("source_entity", _("Source Entity"), "entity_detail", {"pk": "pk"}),
             ("destination_entity", _("Destination Entity"), "entity_detail", {"pk": "pk"}),
             ("edit", _("Edit"), "operation_update_view", {"pk": "pk"}),
-            ("reverse", _("Reverse"), "operation_reverse_view", {"pk": "pk"}),
         ],
     },
     "operation_update_view": {

@@ -79,9 +79,23 @@ def _ultimate_obligation_keys(annotated_transactions):
         if operation_field is None and not is_operation_model:
             continue
         manager = model.objects
-        rows = manager.filter(pk__in=object_ids).values_list(
-            "pk", operation_field or "pk"
-        )
+        if operation_field is not None:
+            rows = [
+                (doc_pk, op_pk)
+                for doc_pk, op_pk in manager.filter(pk__in=object_ids).values_list(
+                    "pk", operation_field
+                )
+            ]
+        elif is_operation_model:
+            parent_field = "parent_operation_id"
+            rows = [
+                (doc_pk, parent_pk or doc_pk)
+                for doc_pk, parent_pk in manager.filter(
+                    pk__in=object_ids
+                ).values_list("pk", parent_field)
+            ]
+        else:
+            continue
         for doc_pk, operation_pk in rows:
             resolved_operation_pk[(content_type_id, doc_pk)] = operation_pk
 

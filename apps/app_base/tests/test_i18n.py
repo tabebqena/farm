@@ -112,7 +112,7 @@ class NavigationTranslationTests(SimpleTestCase):
         )
         keys = [view["key"] for view in context["related_views"]]
         self.assertEqual(
-            keys, ["source_entity", "destination_entity", "edit", "reverse"]
+            keys, ["source_entity", "destination_entity", "edit"]
         )
 
     def test_navigation_title_translates(self):

@@ -707,6 +707,20 @@ class LinkedRePaymentTransactionMixin(
 
         self.validate_repayement_amount(amount)
 
+        from apps.app_operation.models.operation_type import OperationType
+        from apps.app_operation.models.proxies import PROXY_MAP
+
+        rep_types = {
+            OperationType.LOAN: OperationType.LOAN_REPAYMENT,
+            OperationType.WORKER_ADVANCE: OperationType.WORKER_ADVANCE_REPAYMENT,
+        }
+        rep_op_type = rep_types.get(self.operation_type)
+        if rep_op_type is None:
+            raise ValidationError(
+                _("This operation type does not record repayments.")
+            )
+        rep_cls = PROXY_MAP[rep_op_type]
+
         with db_transaction.atomic(), provenance.derived(
             reasons.ROLE_REPAYMENT_TXN, reasons.REASON_AUTO_REPAYMENT
         ):
@@ -717,16 +731,20 @@ class LinkedRePaymentTransactionMixin(
             validate_entry_dates(
                 (self.payment_source_fund, self.payment_target_fund), date
             )
-            return Transaction.create(
+            repayment_op = rep_cls(
+                operation_type=rep_op_type,
                 source=self.payment_target_fund,
-                target=self.payment_source_fund,
-                document=self,
-                tx_type=self._repayment_transaction_type,
+                destination=self.payment_source_fund,
                 amount=amount,
-                officer=officer or self.officer,
-                description=description
-                or _("RePayment transaction for (%(class)s) (%(pk)s)")
-                % {"class": self.__class__.__name__, "pk": self.pk},
-                note=note,
                 date=date or timezone.now(),
+                description=description
+                or _("Repayment operation for (%(class)s) (%(pk)s)")
+                % {"class": self.__class__.__name__, "pk": self.pk},
+                officer=officer or self.officer,
+                parent_operation=self,
+            )
+            repayment_op.save()
+            return repayment_op.get_all_transactions().get(
+                type=self._repayment_transaction_type,
+                reversal_of__isnull=True,
             )
